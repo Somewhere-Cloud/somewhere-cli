@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.177
+
+- Retry interrupted static uploads before completing a deploy.
+
 ## 0.38.176
 
 - Upload large static sites faster and show hashing and upload times with `deploy --timing`.

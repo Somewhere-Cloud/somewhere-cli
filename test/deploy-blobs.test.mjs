@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { uploadDeployBlobs } from '../dist/lib/deploy-blobs.js';
+import { CliApiError } from '../dist/lib/client.js';
 import { collectFiles } from '../dist/lib/files.js';
 
 const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
@@ -35,9 +37,12 @@ test('large deploy uploads missing files and small deploy keeps its request shap
       if (path === '/v1/deploy/blobs/check') {
         const body = JSON.parse(bytes);
         assert.equal(body.project_id, projectId);
-        data = { missing: body.files.map(file => file.sha256).filter(hash => !objects.has(hash)) };
+        assert.equal(body.upload_grants, true);
+        const missing = body.files.map(file => file.sha256).filter(hash => !objects.has(hash));
+        data = { missing, upload_grant: { project_id: projectId, proofs: Object.fromEntries(missing.map(hash => [hash, 'grant-' + hash])) } };
       } else if (path.startsWith('/v1/deploy/blobs/')) {
         const hash = path.split('/').at(-1);
+        assert.equal(req.headers['x-sw-deploy-upload-grant'], 'grant-' + hash);
         assert.equal(Number(req.headers['content-length']), bytes.length);
         assert.equal(createHash('sha256').update(bytes).digest('hex'), hash);
         objects.add(hash);
@@ -141,4 +146,59 @@ test('keeps resolved module and CSS assets inline while hashing runtime URLs', (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('uploads retry 503, 429 and an interrupted connection; exhausted files are named', async () => {
+  const hashes = { 'public/a.dat': 'a'.repeat(64), 'public/b.dat': 'b'.repeat(64) };
+  const paths = new Map(Object.keys(hashes).map(path => [path, 8]));
+  const attempts = new Map();
+  const response = (status, data) => Response.json(data, { status });
+  const client = {
+    async call() {
+      return { missing: Object.values(hashes), upload_grant: { project_id: projectId, proofs: Object.fromEntries(Object.values(hashes).map(hash => [hash, 'proof-' + hash])) } };
+    },
+    async callStream(method, path, _body, options) {
+      assert.equal(method, 'PUT');
+      const digest = path.split('/').at(-1).split('?')[0];
+      assert.equal(options.headers['x-sw-deploy-upload-grant'], 'proof-' + digest);
+      const attempt = (attempts.get(digest) ?? 0) + 1;
+      attempts.set(digest, attempt);
+      if (digest === hashes['public/a.dat'] && attempt === 1) return response(429, { error: 'RATE_LIMITED', message: 'Retry' });
+      if (digest === hashes['public/a.dat'] && attempt === 2) throw new CliApiError('NETWORK_ERROR', 'Connection interrupted', 0);
+      if (digest === hashes['public/a.dat']) return response(200, { ok: true });
+      return response(503, { error: 'TEMPORARY_FAILURE', message: 'Retry' });
+    },
+  };
+  await assert.rejects(uploadDeployBlobs(client, '/unused', projectId, paths, hashes), error => {
+    assert.match(error.message, /Nothing was published/);
+    assert.match(error.message, /public\/b\.dat/);
+    assert.doesNotMatch(error.message, /public\/a\.dat/);
+    return true;
+  });
+  assert.deepEqual([...attempts.values()], [3, 3]);
+});
+
+test('repeated transient refusals shrink the live PUT window', async () => {
+  const files = Array.from({ length: 64 }, (_, i) => [`public/${i}.dat`, i.toString(16).padStart(64, '0')]);
+  const missing = files.map(([, hash]) => hash);
+  const paths = new Map(files.map(([path]) => [path, 8]));
+  let active = 0, started = 0, initialPeak = 0, laterPeak = 0;
+  const client = {
+    async call() {
+      return { missing, upload_grant: { project_id: projectId, proofs: Object.fromEntries(missing.map(hash => [hash, 'proof'])) } };
+    },
+    async callStream() {
+      const ordinal = started++;
+      active++;
+      initialPeak = Math.max(initialPeak, active);
+      if (ordinal >= 24) laterPeak = Math.max(laterPeak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return ordinal < 2 ? Response.json({ error: 'TEMPORARY_FAILURE' }, { status: 503 }) : Response.json({ ok: true });
+    },
+  };
+  await uploadDeployBlobs(client, '/unused', projectId, paths, Object.fromEntries(files));
+  assert.equal(started, 66);
+  assert.equal(initialPeak, 24);
+  assert.ok(laterPeak <= 12, `later PUTs peaked at ${laterPeak}`);
 });

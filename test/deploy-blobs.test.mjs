@@ -191,7 +191,7 @@ test('repeated transient refusals shrink the live PUT window', async () => {
       const ordinal = started++;
       active++;
       initialPeak = Math.max(initialPeak, active);
-      if (ordinal >= 24) laterPeak = Math.max(laterPeak, active);
+      if (ordinal >= 32) laterPeak = Math.max(laterPeak, active);
       await new Promise(resolve => setTimeout(resolve, 5));
       active--;
       return ordinal < 2 ? Response.json({ error: 'TEMPORARY_FAILURE' }, { status: 503 }) : Response.json({ ok: true });
@@ -199,6 +199,6 @@ test('repeated transient refusals shrink the live PUT window', async () => {
   };
   await uploadDeployBlobs(client, '/unused', projectId, paths, Object.fromEntries(files));
   assert.equal(started, 66);
-  assert.equal(initialPeak, 24);
-  assert.ok(laterPeak <= 12, `later PUTs peaked at ${laterPeak}`);
+  assert.equal(initialPeak, 32);
+  assert.ok(laterPeak <= 16, `later PUTs peaked at ${laterPeak}`);
 });

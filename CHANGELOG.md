@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.178
+
+- Speed up the upload step when deploying many static files.
+
 ## 0.38.177
 
 - Retry interrupted static uploads before completing a deploy.

@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { retryAfterMs } from './poll-delay.js';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from './client.js';
 
-const GRANTED_PARALLEL_UPLOADS = 24;
+const GRANTED_PARALLEL_UPLOADS = 32;
 const LEGACY_PARALLEL_UPLOADS = 8;
 const UPLOAD_ATTEMPTS = 3;
 

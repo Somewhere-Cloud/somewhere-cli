@@ -214,6 +214,19 @@ test('somewhere test with no file runs the platform checks with no local browser
     assert.equal(scopedJson.status, 0);
     assert.deepEqual(JSON.parse(scopedJson.stdout).not_checked, coverage);
 
+    custom = { status: 'checked', passed: true, not_checked: coverage, checks: [{
+      name: 'Refuse a create without access in tasks',
+      as: 'user_a', method: 'POST', path: '/__sw/data', status: 403,
+      expected: 'create access refused', pass: true, outcome: 'passed',
+      responses: [{ status: 403, observed: 'Create access refused' }],
+    }] };
+    const refused = await run([]);
+    assert.equal(refused.status, 0);
+    assert.match(refused.stdout, /^PASS Refuse a create without access in tasks .*HTTP 403.*Create access refused$/m);
+    const refusedJson = await run(['--json']);
+    assert.equal(refusedJson.status, 0);
+    assert.deepEqual(JSON.parse(refusedJson.stdout).counts, { passed: 1, failed: 0, could_not_check: 0, warnings: 0 });
+
     custom = { status: 'checked', passed: false, checks: [], sentence: 'Warning: A server function crashed: GET /favicon.ico. A test row could not be removed after the check.',
       findings: [{ kind: 'crash', via: 'GET /favicon.ico' }, { kind: 'cleanup', table: 'bookings', left_behind: 'Test row bookings / test-42 may remain.' }] };
     const cleanup = await run([]);

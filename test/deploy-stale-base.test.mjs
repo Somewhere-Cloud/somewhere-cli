@@ -925,7 +925,14 @@ test('stale-release-base refusal names live, what shipped it, the files, and pul
   assert.match(rendered, /Live is v2, deployed by an agent through the connector \(MCP\); this folder came from v1\./);
   assert.match(rendered, /Files that differ between v1 and live: index\.html, src\/App\.tsx\./);
   assert.match(rendered, /Next step: run `somewhere pull`/);
-  assert.doesNotMatch(rendered, /--force|another machine/);
+  assert.doesNotMatch(rendered, /another machine/);
+  assert.match(rendered.split('\n').at(-1), /deploy --force.*overwrite or remove/);
+  const attributed = formatStaleReleaseBaseExplanation({
+    active_version: 2, base_version: 1, active_release_deployer: 'editor@example.com',
+    active_release_created_at: new Date().toISOString(), active_release_note: 'Update the homepage',
+  });
+  assert.match(attributed, /deployed by editor@example\.com just now \(\d{4}-/);
+  assert.match(attributed, /Update the homepage/);
   const own = formatStaleReleaseBaseExplanation({ changed_files: ['api/hello.ts'], active_version: 1, base_version: 2, active_release_activation: 'rollback', active_release_id: 'rel_1' }, false, { kind: 'rollback', release_id: 'rel_1' });
   assert.match(own, /Live is v1, put back by this folder's own `somewhere rollback`; this folder still holds v2\./);
   assert.match(own, /^Not deployed: live was moved to a different version than the one this folder came from\./);

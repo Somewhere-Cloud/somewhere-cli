@@ -13,6 +13,7 @@ export interface BaseFiles {
   project_id: string;
   release_id: string | null;
   files: Record<string, string>;
+  scaffolds?: Record<string, string>;
 }
 
 const BASE_FILES = join('.somewhere', 'base-files.json');

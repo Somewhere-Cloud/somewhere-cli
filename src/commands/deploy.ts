@@ -11,6 +11,7 @@ import { announceNpxTypeScriptFetch, typecheckCompilerSource, missingProjectDepe
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
 import { reportTypecheck } from './typecheck.js';
 import { DEPLOY_CHECKS_RUNNING, type AccessCheck, type DeployChecks } from '../lib/deploy-checks.js';
+import { unchangedPullScaffolds } from '../lib/scaffold.js';
 import { clearBaseFiles, hashFiles, loadBaseFiles, loadLastActivation, saveBaseFiles } from '../lib/base-files.js';
 import { withVerifyProgress } from '../lib/verify-progress.js';
 import { Command, Option } from 'commander';
@@ -50,7 +51,7 @@ import { CLI_VERSION } from '../lib/version.js';
 import { mintTempAccount } from '../lib/temp-auth.js';
 import { recordPinIfMissing } from '../lib/project-pin.js';
 import { ensureClaimHandoff } from '../lib/claim-handoff.js';
-import { dim, error, green, info, noteFailure, platformErrorEnvelope, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
+import { dim, error, formatUserSuppliedNote, green, info, noteFailure, platformErrorEnvelope, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
 import type { CliConfig, ProjectConfig } from '../types.js';
 import { showProjectNotices } from '../lib/project-notices.js';
 import { prepareRunner } from '../lib/test-run.js';
@@ -335,6 +336,10 @@ export interface StaleReleaseDetails {
   active_version?: number;
   base_version?: number;
   active_release_source?: string;
+  active_release_deployer?: string;
+  active_release_note?: string;
+  active_release_created_at?: string;
+  changed_files_truncated?: boolean;
   active_release_activation?: 'publish' | 'rollback';
   active_release_activated_at?: string;
 }
@@ -358,6 +363,10 @@ export function readStaleReleaseDetails(data: Record<string, unknown> | undefine
     active_version: num(d.active_version),
     base_version: num(d.base_version),
     active_release_source: str(d.active_release_source),
+    active_release_deployer: str(d.active_release_deployer),
+    active_release_note: str(d.active_release_note),
+    active_release_created_at: str(d.active_release_created_at),
+    changed_files_truncated: d.changed_files_truncated === true,
     active_release_activation: d.active_release_activation === 'rollback' || d.active_release_activation === 'publish' ? d.active_release_activation : undefined,
     active_release_activated_at: str(d.active_release_activated_at),
   };
@@ -378,25 +387,31 @@ export function formatStaleReleaseBaseExplanation(
   const live = d.active_version !== undefined ? `v${d.active_version}` : 'a newer version';
   const folder = d.base_version !== undefined ? `v${d.base_version}` : 'an earlier version';
   const own = ownActivation && d.active_release_id && ownActivation.release_id === d.active_release_id ? ownActivation : null;
-  const when = d.active_release_activated_at ? ` at ${d.active_release_activated_at}` : '';
+  const at = d.active_release_activated_at ?? d.active_release_created_at;
+  const elapsed = formatElapsed(at);
+  const when = elapsed ? `${elapsed} (${at})` : '';
   const how = own
     ? `Live is ${live}, put back by this folder's own \`somewhere ${own.kind}\`${when}; this folder still holds ${folder}.`
     : d.active_release_activation === 'rollback'
       ? `Live is ${live}, put back by a rollback or restore${when}; this folder came from ${folder}.`
-      : d.active_release_source
+      : d.active_release_deployer
+        ? `Live is ${live}, deployed by ${d.active_release_deployer}${when}; this folder came from ${folder}.`
+        : d.active_release_source
         ? `Live is ${live}, deployed by ${SOURCE_WORDS[d.active_release_source] ?? `"${d.active_release_source}"`}${when}; this folder came from ${folder}.`
         : `Live is ${live}; this folder came from ${folder}.`;
   const list = changed.slice(0, 10).join(', ');
   const more = changed.length > 10 ? `, and ${changed.length - 10} more` : '';
   return [
     `${own || d.active_release_activation === 'rollback' ? 'Not deployed: live was moved to a different version than the one this folder came from.' : 'Not deployed: live is newer than this folder.'} Nothing was changed. ${how}`,
+    d.active_release_note ? formatUserSuppliedNote(d.active_release_note) : null,
     changed.length > 0
-      ? `Files that differ between ${folder} and live: ${list}${more}.`
+      ? `Files that differ between ${folder} and live: ${list}${more}.${d.changed_files_truncated ? ' The list is incomplete.' : ''}`
       : d.history_unavailable ? 'The earlier version is no longer available to compare, so the differing files cannot be listed.' : null,
     '',
     own
       ? `Next step: run \`${cliInvocation()} pull\` to bring this folder to live (local-only files are kept), or \`${cliInvocation()} restore ${d.base_version ?? '<version>'}\` to make ${folder} live again.`
-      : `Next step: run \`${cliInvocation()} pull\`. It brings the published files up to live, keeps local-only files and your local edits, and stops on a file changed both here and live. Then deploy again.`,
+      : `Next step: run \`${cliInvocation()} pull\`. It brings the published files up to live, keeps your edits to other files, and stops if you both changed the same file so you can reconcile it. Then deploy again.`,
+    `Use \`${cliInvocation()} deploy --force\` only to replace live source in the selected scope with this folder, which can overwrite or remove someone else’s changes.`,
   ].filter((line): line is string => line !== null).join('\n');
 }
 
@@ -728,7 +743,13 @@ export function registerDeploy(program: Command) {
       // error arrives after all of those side effects and gives a first-time
       // caller no useful next step.
       const collectionStartedAt = performance.now();
+      const localLink = loadProjectConfigEntry(targetDir);
+      const localBase = localLink && resolve(localLink.dir) === resolve(targetDir)
+        ? loadBaseFiles(targetDir, localLink.config.project_id, readSourceBase(localLink.config, localLink.config.project_id)?.releaseId)
+        : null;
+      const localScaffolds = unchangedPullScaffolds(targetDir, localBase);
       const collected = collectFiles(targetDir, {
+        localScaffolds: new Set(Object.keys(localScaffolds)),
         include: (opts.include as string[] | undefined) ?? [],
         deployBlobs: process.env.SOMEWHERE_DEPLOY_BLOBS === '1' && !opts.dryRun && opts.scope !== 'functions',
       });
@@ -1292,7 +1313,7 @@ export function registerDeploy(program: Command) {
         }
         const baseDir = deployStateEntry?.dir ?? targetDir;
         saveSourceBase(baseDir, deployedProject, releaseId);
-        if (resolve(baseDir) === resolve(targetDir)) saveBaseFiles(baseDir, { project_id: deployedProject, release_id: releaseId, files: publishedHashes });
+        if (resolve(baseDir) === resolve(targetDir)) saveBaseFiles(baseDir, { project_id: deployedProject, release_id: releaseId, files: publishedHashes, scaffolds: localScaffolds });
         else clearBaseFiles(baseDir);
       };
       // The platform's answer to the publish, once it gave one: a refusal raised after it (the post-live
@@ -1553,6 +1574,8 @@ export function registerDeploy(program: Command) {
           info(dim(formatUploadInventory(inventory)));
           if (formatted.projectRef) info(`Project: ${teal(formatted.projectRef)}`);
         }
+
+        if (result.collaborators_behind_note) info(result.collaborators_behind_note);
 
         // Build log: entry chunk, chunks + sizes, functions + sizes (returned
         // by the worker since ). Surface it instead of a bare
@@ -1854,6 +1877,7 @@ export interface DeployResult {
   previous?: { version: number; rollback_available: boolean; note?: string; message: string };
   schema_notes?: string[];
   privacy_lines?: string[];
+  collaborators_behind_note?: string;
   unassigned_app_roles?: Array<{ role: string; sign_in_url?: string; command: string }>;
   project_id?: string;
   version?: number;

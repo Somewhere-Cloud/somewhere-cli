@@ -137,6 +137,7 @@ export const SENSITIVE_FILE_REASON = 'blocked by the sensitive-path policy — n
 export interface CollectOptions {
   /** Root files to publish on purpose (`somewhere deploy --include NOTES.md`). */
   include?: string[];
+  localScaffolds?: ReadonlySet<string>;
   /** Read binary assets into base64 (deploy needs them). Lint only reads
    * text, so it passes false and binaries are recorded with empty content. */
   readBinary?: boolean;
@@ -193,6 +194,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   const deferred: string[] = [];
   const operational = new Map<string, string>();
   for (const relPath of candidates) {
+    if (options.localScaffolds?.has(relPath) && !optIn.has(relPath) && !ignore.reincludes(relPath)) continue;
     // Tests are not part of the app (, ): a test
     // source file (`*.test.ts`, `*.spec.tsx`, …) under api/ would deploy as a
     // live route, and anything in a `tests/` or `__tests__/` folder is held back

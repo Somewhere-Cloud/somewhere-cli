@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.179
+
+- Test your app as named users with the testing kit and run the starter checks with `npm test`.
+- Typecheck flags unsupported filters in data requests.
+- Deploy output and history show who shipped, and pull keeps unrelated local edits.
+- The smoke check counts a create correctly refused by access rules as a pass.
+
 ## 0.38.178
 
 - Speed up the upload step when deploying many static files.

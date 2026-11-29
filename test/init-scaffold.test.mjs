@@ -180,7 +180,7 @@ test('minimal starter is a small typed frontend, function, and schema', () => {
   assert.match(agents, /staff by invitation.*setRoles.*sign-up route/);
   assert.match(agents, /public pages from private drafts.*120 seconds/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
-  assert.match(agents, /Prove the brief with a check list in `checks\/<name>\.json`/);
+  assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*save a check list in `checks\/<name>\.json`/);
   assert.match(agents, /The list reruns after every deploy if it only reads/);
   assert.match(agents, /"as": "signed_out"/);
   assert.match(agents, /preserve edits when a late response arrives/);
@@ -547,7 +547,7 @@ test('one generated template consumes the SDK auth adapter and server data/files
   assert.doesNotMatch(guide, /You do not need a separate browser script/);
   assert.doesNotMatch(guide, /allow-type-errors/);
   // What the platform checks after every deploy, and where a journey goes.
-  assert.match(guide, /Prove the brief with a check list in `checks\/<name>\.json`/);
+  assert.match(guide, /Prove the brief in `tests\/starter\.mjs`[\s\S]*save a check list in `checks\/<name>\.json`/);
   assert.match(guide, /uploads raw source directly to production/);
   assert.doesNotMatch(guide, /worker\/src\/runtime\/auth\.ts/);
   assert.equal(

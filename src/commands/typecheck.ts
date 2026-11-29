@@ -125,6 +125,9 @@ export function registerTypecheck(program: Command) {
           ok: false as const,
           error: failure instanceof Error ? failure.message : String(failure),
         }));
+        // Equality-only data filters fail every time they run, so typecheck fails on them too.
+        const refusedFilters = 'error' in sourceLint ? 0 : sourceLint.findings.filter((finding) => finding.rule === 'somewhere/data-filter').length;
+        if (refusedFilters) result.ok = false;
         if (opts.json) {
           const lintOutput = 'error' in sourceLint ? sourceLint : { ...sourceLint, contract: publicContractVerdict(sourceLint.contract) };
           printJson({ ...result, contract: publicContractVerdict(result.contract), sourceLint: lintOutput });
@@ -134,6 +137,7 @@ export function registerTypecheck(program: Command) {
           else reportTypecheck(result);
           if ('error' in sourceLint) warn(`Source lint failed: ${sourceLint.error}`);
           else printLintFindings(sourceLint);
+          if (refusedFilters) error(`${refusedFilters} data filter${refusedFilters === 1 ? '' : 's'} the platform refuses live (somewhere/data-filter above).`);
         }
         return result;
       };

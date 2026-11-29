@@ -2,6 +2,8 @@ import { CLI_PACKAGE_ROOT } from './package-root.js';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { genericLint, type GenericLintResult } from './generic-lint.js';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { collectFiles } from './files.js';
 import { API_BASE_URL } from './client.js';
 import { platformContractVerdict, type ContractVerdict } from './platform-contract.js';
@@ -55,6 +57,7 @@ export async function lintProject(directory: string, options: { generic?: boolea
   const generic: GenericLintResult = options.generic ? genericLint(directory) : { status: 'not-requested', findings: [] };
   return {
     ...report,
+    findings: [...report.findings, ...dataFilterFindings({ ...collected.files, ...collected.functions, ...readHeldBackTests(directory, collected.excluded.map((entry) => entry.path)) })],
     ok: collected.skipped.length === 0 && !['failed', 'unavailable'].includes(generic.status),
     duration_ms: Math.round((performance.now() - started) * 1000) / 1000,
     checked_files: Object.keys(collected.files).length + Object.keys(collected.functions).length,
@@ -62,4 +65,94 @@ export async function lintProject(directory: string, options: { generic?: boolea
     generic,
     contract,
   };
+}
+
+
+/**
+ * The app data endpoint (browser `data.<table>.list/aggregate` from 'somewhere:data', and the
+ * test helpers' `.data(table, { operation: 'list', where })`) filters by equality only. Anything
+ * else is refused live with 400 DATA_INPUT_INVALID. The generated types refuse an operator in a
+ * literal, but a cast or a loosely typed variable hides it until the app runs, and test scripts
+ * are not type-checked at all. Server code (sw.db.from) accepts these operators and is not checked.
+ */
+const OPERATORS = new Set(['in', 'ne', 'gt', 'gte', 'lt', 'lte', 'like', 'contains', 'startsWith', 'endsWith', 'not']);
+const CALL = /\bdata\.[A-Za-z_$][\w$]*\.(?:list|aggregate)\s*\(|\.data\s*\(/g;
+const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+
+/** The text from an opening bracket to its match, skipping strings and comments; null when unbalanced. */
+function balanced(text: string, start: number): string | null {
+  const open = text[start];
+  const close = open === '(' ? ')' : open === '{' ? '}' : ']';
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      for (i++; i < text.length && text[i] !== c; i++) if (text[i] === '\\') i++;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '/') { i = text.indexOf('\n', i); if (i < 0) return null; continue; }
+    if (c === '/' && text[i + 1] === '*') { i = text.indexOf('*/', i + 2); if (i < 0) return null; i++; continue; }
+    if (c === open) depth++;
+    else if (c === close && --depth === 0) return text.slice(start, i + 1);
+  }
+  return null;
+}
+
+/** The first operator used as a column's condition in a `where` object literal. */
+function operatorIn(where: string): { column: string; operator: string } | null {
+  const pattern = /([A-Za-z_$][\w$]*|"[^"]+"|'[^']+')\s*:\s*\{\s*([A-Za-z_$][\w$]*|"[^"]+"|'[^']+')\s*:/g;
+  for (let m; (m = pattern.exec(where));) {
+    const operator = m[2].replace(/^["']|["']$/g, '');
+    if (OPERATORS.has(operator)) return { column: m[1].replace(/^["']|["']$/g, ''), operator };
+  }
+  return null;
+}
+
+export function dataFilterFindings(files: Record<string, string>): LintFinding[] {
+  const findings: LintFinding[] = [];
+  for (const [file, text] of Object.entries(files)) {
+    if (!SOURCE.test(file) || file.endsWith('.d.ts') || file.startsWith('node_modules/')) continue;
+    if (!text.includes('somewhere:data') && !text.includes('@somewhere-cloud/cli/testing') && !text.includes('/__sw/data')) continue;
+    for (const call of text.matchAll(CALL)) {
+      const args = balanced(text, call.index! + call[0].length - 1);
+      if (!args) continue;
+      const key = /\bwhere\s*(:\s*)?/.exec(args);
+      if (!key) continue;
+      let where: string | null = null;
+      const after = args.slice(key.index + key[0].length);
+      if (key[1] && after.startsWith('{')) where = balanced(after, 0);
+      else {
+        // `{ where }` or `{ where: filter }`: follow a same-file `const filter = { … }`.
+        const name = key[1] ? /^[A-Za-z_$][\w$]*/.exec(after)?.[0] : 'where';
+        const declared = name ? new RegExp(`\\b(?:const|let|var)\\s+${name}\\b[^=]*=\\s*\\{`).exec(text) : null;
+        if (declared) where = balanced(text, declared.index + declared[0].length - 1);
+      }
+      const hit = where && operatorIn(where);
+      if (!hit) continue;
+      findings.push({
+        rule: 'somewhere/data-filter',
+        severity: 'warning',
+        file,
+        line: text.slice(0, call.index).split('\n').length,
+        message: `where.${hit.column} uses { ${hit.operator}: … }. The app data endpoint filters by equality only, so this call is refused live with 400 DATA_INPUT_INVALID.`,
+        fix: `Filter with equal values (one list per value), or move the read into a server function: sw.db.from() accepts ${hit.operator}.`,
+        docs: 'https://somewhere.cloud/docs/declared-data.txt',
+      });
+    }
+  }
+  return findings;
+}
+
+/** Test files deploy leaves out (tests/, *.test.ts, …) still call the app: read them for this rule only. */
+export function readHeldBackTests(root: string, paths: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const visit = (rel: string) => {
+    if (Object.keys(out).length >= 500 || rel.split('/').includes('node_modules')) return;
+    const full = join(root, rel);
+    const stat = statSync(full, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) { for (const name of readdirSync(full)) visit(rel.replace(/\/$/, '') + '/' + name); return; }
+    if (stat?.isFile() && SOURCE.test(rel) && stat.size <= 1024 * 1024) out[rel] = readFileSync(full, 'utf8');
+  };
+  for (const path of paths) visit(path);
+  return out;
 }

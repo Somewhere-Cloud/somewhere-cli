@@ -39,7 +39,9 @@ Use \`client.intake\` for public submissions to a private parent row. See
 
 ### Run and verify
 
-Prove the brief with a check list in \`checks/<name>.json\` and run \`somewhere test\`. The platform makes the named users itself (no sign-up form, browser or contract digest), runs each step on the live app as that user, prints PASS or FAIL per step with the expected and actual answer and the request ID, then deletes the users and the rows it can prove it created, naming anything it leaves. The list reruns after every deploy if it only reads, or if it sets \`"rerun_after_deploy": true\`.
+Prove the brief in \`tests/starter.mjs\` (\`npm test\`, from the app folder, after deploy). \`app.users('owner', 'member', 'outsider')\` makes signed-in test users with no sign-up form, and \`app.users({ agent: { roles: ['staff'] } })\` gives a role. Each user, and \`app.signedOut\`, has \`get\`, \`post\`, \`put\`, \`patch\`, \`delete\` and \`data(table, request)\`, each answering \`{ status, body, text, requestId }\`. \`app.expect(reply, 403, label)\` and \`app.check(label, ok)\` print PASS or FAIL without stopping the run. \`app.page(user, path)\` opens a signed-in Playwright page for the few checks that need the screen. \`app.done()\` deletes the users and sets the exit code. Keep the file to your assertions.
+
+For the smoke check the platform reruns after every deploy, save a check list in \`checks/<name>.json\` and run \`somewhere test\`. The platform makes the named users itself (no sign-up form, browser or contract digest), runs each step on the live app as that user, prints PASS or FAIL per step with the expected and actual answer and the request ID, then deletes the users and the rows it can prove it created, naming anything it leaves. The list reruns after every deploy if it only reads, or if it sets \`"rerun_after_deploy": true\`.
 
 \`\`\`json
 {
@@ -99,7 +101,7 @@ Download Markdown to \`.somewhere/docs/\` with \`somewhere docs pull\`.
 Without a global CLI, use \`npx @somewhere-cloud/cli deploy\` and \`npx @somewhere-cloud/cli test\`.
 
 For Node or Playwright tests, see [Testing your app](https://somewhere.cloud/docs/test).
-In a generated starter, run \`npm test\` after its first deploy to verify the signed-in session.
+In a generated starter, \`npm test\` runs \`tests/starter.mjs\` against the deployed app.
 
 ${PORTABILITY_POINTER}
 ${MCP_POINTER}

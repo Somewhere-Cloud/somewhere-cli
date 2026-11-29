@@ -39,28 +39,11 @@ Use \`client.intake\` for public submissions to a private parent row. See
 
 ### Run and verify
 
-Prove the brief with a check list in \`checks/<name>.json\` and run \`somewhere test\`. The platform makes the named users itself (no sign-up form, browser or contract digest), runs each step on the live app as that user, prints PASS or FAIL per step with the expected and actual answer and the request ID, then deletes the users and the rows it can prove it created, naming anything it leaves. The list reruns after every deploy if it only reads, or if it sets \`"rerun_after_deploy": true\`.
+Prove the brief in \`tests/starter.mjs\` (\`npm test\`, from the app folder, after deploy). \`app.users('owner', 'member', 'outsider')\` makes signed-in test users with no sign-up form, and \`app.users({ agent: { roles: ['staff'] } })\` gives a role. Each user, and \`app.signedOut\`, has \`get\`, \`post\`, \`put\`, \`patch\`, \`delete\` and \`data(table, request)\`, each answering \`{ status, body, text, requestId }\`. \`app.expect(reply, 403, label)\` and \`app.check(label, ok)\` print PASS or FAIL without stopping the run. \`await app.refuse([outsider, app.signedOut], [['GET', path], ['DELETE', path]], { lacks: secretText })\` checks that each of them is refused each request, all at once. \`app.page(user, path)\` opens a signed-in Playwright page for the few checks that need the screen. \`app.done()\` deletes the users and sets the exit code. Keep the file to your assertions.
 
-\`\`\`json
-{
-  "users": ["owner", "member", { "name": "carol", "roles": ["staff"] }],
-  "steps": [
-    { "as": "owner", "post": "/api/teams", "body": { "name": "T" }, "expect": 201, "save": { "team": "id" } },
-    { "as": "owner", "post": "/api/teams/{team}/members", "body": { "email": "{member.email}" } },
-    { "as": "member", "data": { "table": "tasks", "operation": "create", "values": { "team_id": "{team}", "title": "x" } }, "save": { "task": "id" } },
-    { "as": "carol", "delete": "/api/tasks/{task}", "expect": [403, 404] },
-    { "as": "signed_out", "get": "/api/teams/{team}/tasks", "expect": 401, "lacks": "{member.email}" },
-    { "run": "daily-summary" }
-  ],
-  "cleanup": [{ "as": "owner", "delete": "/api/teams/{team}" }]
-}
-\`\`\`
+Tests that write change rows in the live app. For an app with real customers, test on a preview instead: \`somewhere preview\`, then \`openTestApp({ preview: true })\`. After every deploy the platform also runs its own smoke check, plus any check lists saved in \`checks/\`; \`somewhere test\` shows the result.
 
-- A step is \`as\` (a name from \`users\`, or \`signed_out\`) and one of: \`get\`, \`post\`, \`put\`, \`patch\` or \`delete\` with a path (and \`body\`); \`data\` with the data endpoint's request (\`table\`, \`operation\`, \`values\`, \`id\`, \`where\`); or \`run\` with a schedule name, which runs it now and waits for its job.
-- \`expect\` is a status or a list of them (default: any 2xx). \`has\` and \`lacks\` take text; \`has_fields\` and \`lacks_fields\` take JSON field names. \`save\` keeps a field of the answer (of the row, for \`data\`) as \`{name}\` for later steps. \`wait: 10\` retries the step for up to 10 seconds.
-- \`{alice.email}\` and \`{alice.id}\` are each user's address and ID. \`roles\` gives roles your schema declares \`assignedBy: 'server'\`. Up to 6 users and 60 steps per list. \`cleanup\` steps run last, even after a failure. \`wait\` retries only reads. A failing step's output from a run you start can show data from the app; stored results keep only the step, status, request ID and failed expectation.
-
-Run \`somewhere typecheck\` before deploying. \`somewhere deploy-check\` checks compilation and schema without publishing. \`somewhere deploy\` uploads raw source directly to production. When testing changes with real users or data, use \`somewhere preview\`, test with \`somewhere test --preview\`, then promote. See \`somewhere docs dev-environments\`. Inspect failures with \`somewhere errors\` and \`somewhere logs\`. For a check that needs a rendered page, save a browser flow with \`actions\` in \`checks/<name>.json\`, using \`checks/add-a-note.json\` from the notes starter as a model. Keep test IDs when restyling. See \`somewhere docs test\`.
+Run \`somewhere typecheck\` before deploying. \`somewhere deploy-check\` checks compilation and schema without publishing. \`somewhere deploy\` uploads raw source directly to production. When testing changes with real users or data, use \`somewhere preview\`, test with \`somewhere test --preview\`, then promote. See \`somewhere docs dev-environments\`. Inspect failures with \`somewhere errors\` and \`somewhere logs\`. Keep test IDs when restyling. See \`somewhere docs test\`.
 
 Use \`somewhere docs <topic> --section <id>\` for one section or \`--full\` for all examples. Ask before destructive or paid actions unless the user already authorized them.
 `;
@@ -99,7 +82,7 @@ Download Markdown to \`.somewhere/docs/\` with \`somewhere docs pull\`.
 Without a global CLI, use \`npx @somewhere-cloud/cli deploy\` and \`npx @somewhere-cloud/cli test\`.
 
 For Node or Playwright tests, see [Testing your app](https://somewhere.cloud/docs/test).
-In a generated starter, run \`npm test\` after its first deploy to verify the signed-in session.
+In a generated starter, \`npm test\` runs \`tests/starter.mjs\` against the deployed app.
 
 ${PORTABILITY_POINTER}
 ${MCP_POINTER}

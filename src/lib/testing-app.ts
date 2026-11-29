@@ -9,19 +9,56 @@ import { loadTestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
 import { managedFileSession, UserSession } from './test-session.js';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import type { DataRequest } from './test-session.js';
+import { rememberSecrets, scrub } from './test-diagnostics.js';
+import { CliApiError } from './client.js';
 
-export interface TestActor {
+/** A person in the test: a managed test user (no sign-up form), already signed in. */
+export interface TestActor extends Caller {
+  /** The name it was made under (`users('owner')` → 'owner'), or 'user 1', 'user 2'… for users(count). */
+  name: string;
   id: string;
   email: string;
+  /** App roles granted before users() returned. */
+  roles: string[];
   session: UserSession;
 }
+
+/** users() by name: `users('owner', 'member')`, or with roles: `users({ agent: { roles: ['staff'] }, customer: {} })`. */
+export type UserSpec = Record<string, { roles?: string[] }>;
+/** `show: true` prints the reply body (or the detail) on a FAIL, with secret-shaped fields hidden. */
+export interface ShowOptions { show?: boolean }
+/** `['DELETE', '/api/comments/1']` or `['POST', '/api/tasks/1/comments', { body: 'x' }]`. */
+export type RefusedRequest = readonly [method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown];
+export interface RefuseOptions { status?: number | readonly number[]; lacks?: string | readonly string[]; label?: string }
+type Named<K extends string> = { [P in K]: TestActor };
 
 export interface TestInboxMessage extends InboxMessage { links: string[] }
 
 export interface TestApp {
   origin: string;
   anonymous: UserSession;
+  /** The same calls as a signed-out visitor. */
+  signedOut: Caller;
   users(count: number): Promise<TestActor[]>;
+  users<K extends string>(...names: [K, ...K[]]): Promise<Named<K>>;
+  users<S extends UserSpec>(spec: S): Promise<Named<Extract<keyof S, string>>>;
+  /** Records PASS or FAIL for the run and returns ok. Never throws. A FAIL shows an Error's message or a
+   *  string, scrubbed; other details only with `{ show: true }`. */
+  check(label: string, ok: unknown, detail?: unknown, options?: ShowOptions): boolean;
+  /** PASS when the reply's status is one of `status`; returns the reply's JSON body either way. A FAIL shows the
+   *  status, request id and the body's error code and message; `{ show: true }` also prints the body, scrubbed. */
+  expect(reply: Reply, status: number | readonly number[], label: string, options?: ShowOptions): any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Sends every request as every user in parallel and records one PASS or FAIL per pair: PASS when the answer is
+   *  a refusal (401, 403 or 404 unless `status` says otherwise) and contains none of `lacks`. Returns whether all passed. */
+  refuse(who: Caller | readonly Caller[], requests: readonly RefusedRequest[], options?: RefuseOptions): Promise<boolean>;
+  /** A Playwright page on `path`, signed in as `user` (or signed out with null), after the app's sign-in state settles. */
+  page(user: TestActor | null, path?: string): Promise<import('@playwright/test').Page>;
+  /** Cleanup, then one summary line; sets the exit status: 2 while any cleanup is unconfirmed, else 1 if a check
+   *  failed, else 0. Calling it again retries only what is still unconfirmed. */
+  done(): Promise<void>;
   inboxAddress(name?: string): string;
   testInbox(email: string): Promise<TestInboxMessage[]>;
   signInWithLink(url: string): Promise<TestActor>;
@@ -68,9 +105,13 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const signInLinks = new Map<string, string>();
   const cleanupSteps: Array<{ label: string; action: () => Promise<void> }> = [];
   let closed = false;
+  let lostCreates = 0;
+  let routeWrites = 0;
   const open = () => { if (closed) throw new Error('This test app has already been cleaned up.'); };
-  const add = (id: string, email: string, session: UserSession): TestActor => {
-    const actor = { id, email, session };
+  const results = new Results();
+  const pages = new Pages(root, origin);
+  const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
+    const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
     actors.add(actor);
     managedFileSession(session, root, id);
     return actor;
@@ -110,44 +151,155 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     });
     return id;
   };
+  // Users are made on the platform directly (no sign-up form), five per call, the calls in parallel.
+  const makeUsers = async (count: number, rolesOf: (index: number) => string[], nameOf: (index: number) => string | undefined = () => undefined): Promise<TestActor[]> => {
+    if (!Number.isInteger(count) || count < 1 || count > 25) throw new Error('Choose 1 to 25 test users.');
+    const since = Date.now();
+    if (control) {
+      const out: TestActor[] = [];
+      for (let i = 0; i < count; i++) {
+        if (rolesOf(i).length) throw new Error('Roles are granted in production test runs only. In a preview, your app grants roles through its own server code.');
+        const user = await control.createManagedUser!();
+        ids.add(user.id);
+        rememberSecrets(user.password);
+        const session = new UserSession(origin, { target, storageState: emptyState });
+        const login = await session.post('/api/auth/login', { email: user.email, password: user.password });
+        if (!login.ok) throw new Error(`Could not sign in preview test user ${user.id} (HTTP ${login.status}).`);
+        managedRecipients.set(user.email.toLowerCase(), { id: user.id, since });
+        out.push(add(user.id, user.email, session, [], nameOf(i)));
+      }
+      return out;
+    }
+    const batches: number[] = [];
+    for (let left = count; left > 0; left -= MAX_PER_CREATE) batches.push(Math.min(MAX_PER_CREATE, left));
+    const settled = await Promise.allSettled(batches.map((size) => createTestIdentities(client!, projectId, 'user', size, 'script', { sweep: false })));
+    const issued = [];
+    let failure: unknown;
+    for (const [index, result] of settled.entries()) {
+      if (result.status === 'fulfilled') { for (const identity of result.value.issued) issued.push({ identity, receivedAt: result.value.receivedAt }); continue; }
+      failure ??= result.reason;
+      const partial = result.reason as { createdIds?: unknown[] };
+      const named = (partial?.createdIds ?? []).filter((id): id is string => typeof id === 'string');
+      for (const id of named) ids.add(id);
+      // A platform refusal (4xx) created nobody. Anything else (a lost answer, a 5xx) may have created users
+      // this run cannot name, so cleanup can never be confirmed for them.
+      const refused = result.reason instanceof CliApiError && result.reason.statusCode >= 400 && result.reason.statusCode < 500;
+      if (!refused && named.length < batches[index]) lostCreates++;
+    }
+    for (const { identity } of issued) { ids.add(identity.user.id); rememberSecrets(identity.access_token, identity.refresh_token); }
+    if (failure instanceof CliApiError && failure.code === 'TEST_USERS_CAP_REACHED') {
+      throw new Error(`This app already has 25 live test users, from other or unfinished runs, so none were made. A test user stops counting 24 hours after it was made. `
+        + `To make room now, list them with somewhere api GET "/v1/auth/test-users?project_id=${projectId}" and delete the ones no run is using: `
+        + `somewhere api DELETE /v1/auth/test-users -d '{"project_id":"${projectId}","ids":["<id>"]}'.`);
+    }
+    if (failure) throw new Error(scrub(failure instanceof Error ? failure.message : String(failure)));
+    const out = issued.map(({ identity, receivedAt }, i) => {
+      const state = buildStorageState(origin, new URL(origin).hostname, identity, expiryOf(identity, receivedAt));
+      managedRecipients.set(identity.user.email.toLowerCase(), { id: identity.user.id, since });
+      return add(identity.user.id, identity.user.email, new UserSession(origin, { target, storageState: state }), rolesOf(i), nameOf(i));
+    });
+    await Promise.all(out.flatMap((actor) => actor.roles.map(async (role) => {
+      try { await client!.call('POST', '/auth/app-roles/grant', { project_id: projectId, user_id: actor.id, role }); }
+      catch (error) { throw new Error(scrub(`Could not give test user ${actor.id} the role "${role}" (declare it in db/schema.ts appRoles with assignedBy: 'server'): ${describeCallError(error)}`)); }
+    })));
+    return out;
+  };
+  // Cleanup is retried, never assumed: each call works only on what is still unconfirmed, and what it cannot
+  // confirm stays unconfirmed for the next call. Concurrent calls share one attempt.
+  let attempt: Promise<string[]> | undefined;
+  const attemptCleanup = async (): Promise<string[]> => {
+    signInLinks.clear();
+    const remains: string[] = [];
+    try { await pages.close(); } catch { remains.push('the test browser'); }
+    for (const step of [...cleanupSteps].reverse()) {
+      try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch { remains.push(step.label); }
+    }
+    if (invitees.size) {
+      // Invitees are ordinary sign-ups: delete only the accounts, never a team, which may predate the run.
+      try {
+        const result = await inbox.deleteSignups([...invitees], { groups: false });
+        for (const id of [...invitees]) if (!result.kept.has(id)) invitees.delete(id);
+        for (const [id, why] of result.kept) remains.push(`invited test user ${id} (${why})`);
+      } catch (error) { remains.push(`invited test users ${[...invitees].join(', ')} (${describeCallError(error)})`); }
+    }
+    if (control) {
+      for (const id of [...ids]) {
+        const reason = await control.deleteManagedUser!(id);
+        if (reason) remains.push(`test user ${id} (${reason})`); else ids.delete(id);
+      }
+      if (!ids.size && !remains.length) await control.close();
+    } else if (ids.size) {
+      try {
+        await client!.call('DELETE', '/auth/test-users', { project_id: projectId, ids: [...ids] });
+        const { identities } = await client!.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId });
+        const left = new Set(identities.map((user) => user.id));
+        for (const id of [...ids]) if (left.has(id)) remains.push(`test user ${id}`); else ids.delete(id);
+      } catch (error) {
+        remains.push(`test users ${[...ids].join(', ')} (${describeCallError(error)})`);
+      }
+    }
+    if (lostCreates) remains.push(`test users from ${lostCreates} create request(s) whose answer was lost (GET /v1/auth/test-users lists them)`);
+    return remains.map(scrub);
+  };
+  const cleanup = async () => {
+    closed = true;
+    const remains = await (attempt ??= attemptCleanup().finally(() => { attempt = undefined; }));
+    if (remains.length) throw new Error(`Could not confirm cleanup of ${remains.join(', ')}.`);
+  };
+  const anonymous = new UserSession(origin, { target, storageState: emptyState });
+  const signedOut = callerOf(anonymous, () => { routeWrites++; });
+  const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
   return {
     origin,
-    anonymous: new UserSession(origin, { target, storageState: emptyState }),
-    async users(count) {
+    anonymous,
+    signedOut,
+    check: (label, ok, detail, options) => results.check(label, ok, detail, options),
+    expect: (reply, status, label, options) => results.expect(reply, status, label, options),
+    async refuse(who, requests, options = {}) {
       open();
-      if (!Number.isInteger(count) || count < 1 || count > 25) throw new Error('Choose 1 to 25 test users.');
-      const since = Date.now();
-      if (control) {
-        const out: TestActor[] = [];
-        for (let i = 0; i < count; i++) {
-          const user = await control.createManagedUser!();
-          ids.add(user.id);
-          const session = new UserSession(origin, { target, storageState: emptyState });
-          const login = await session.post('/api/auth/login', { email: user.email, password: user.password });
-          if (!login.ok) throw new Error(`Could not sign in preview test user ${user.id} (HTTP ${login.status}).`);
-          managedRecipients.set(user.email.toLowerCase(), { id: user.id, since });
-          out.push(add(user.id, user.email, session));
-        }
-        return out;
-      }
-      const out: TestActor[] = [];
-      try {
-        for (let offset = 0; offset < count; offset += MAX_PER_CREATE) {
-          const { issued, receivedAt } = await createTestIdentities(client!, projectId, 'user', Math.min(MAX_PER_CREATE, count - offset), 'script');
-          for (const identity of issued) ids.add(identity.user.id);
-          for (const identity of issued) {
-            const state = buildStorageState(origin, new URL(origin).hostname, identity, expiryOf(identity, receivedAt));
-            managedRecipients.set(identity.user.email.toLowerCase(), { id: identity.user.id, since });
-            out.push(add(identity.user.id, identity.user.email, new UserSession(origin, { target, storageState: state })));
-          }
-        }
-        return out;
-      } catch (error) {
-        if (error && typeof error === 'object' && 'createdIds' in error && Array.isArray(error.createdIds)) {
-          for (const id of error.createdIds) if (typeof id === 'string') ids.add(id);
-        }
-        throw error;
-      }
+      const callers = Array.isArray(who) ? who as readonly Caller[] : [who as Caller];
+      const allowed = options.status === undefined ? [401, 403, 404] : typeof options.status === 'number' ? [options.status] : options.status;
+      const lacks = options.lacks === undefined ? [] : typeof options.lacks === 'string' ? [options.lacks] : options.lacks;
+      const label = options.label ?? 'refused';
+      const pairs = callers.flatMap((caller) => requests.map(([method, path, body]) => ({ caller, method, path, body })));
+      const replies = await Promise.allSettled(pairs.map(({ caller, method, path, body }) => {
+        const call = caller[method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'] as (path: string, body?: unknown) => Promise<Reply>;
+        return call(path, body);
+      }));
+      let all = true;
+      replies.forEach((settled, i) => {
+        const { caller, method, path } = pairs[i];
+        const line = `${label}: ${nameOf(caller)} ${method} ${path}`;
+        if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
+        const reply = settled.value;
+        const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
+        if (!allowed.includes(reply.status)) { results.expect(reply, allowed, line); all = false; return; }
+        if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
+      });
+      return all;
+    },
+    async page(user, path = '/') {
+      open();
+      if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
+      return pages.open(user ? await user.session.storageState() : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
+    },
+    async done() {
+      let left: string | undefined;
+      try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
+      const rows = routeWrites ? ' Rows your app\'s routes created during the run stay in its tables unless removed in app.onCleanup().' : '';
+      console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
+      process.exitCode = left ? 2 : results.failed ? 1 : 0;
+    },
+    async users(...args: unknown[]): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+      open();
+      if (typeof args[0] === 'number') return makeUsers(args[0], () => []);
+      const spec: UserSpec = typeof args[0] === 'object' && args[0] !== null
+        ? args[0] as UserSpec
+        : Object.fromEntries(args.map((name) => [String(name), {}]));
+      const names = Object.keys(spec);
+      if (!names.length || new Set(names).size !== names.length) throw new Error('Name each test user once, for example users(\'owner\', \'member\', \'outsider\').');
+      const made = await makeUsers(names.length, (i) => spec[names[i]].roles ?? [], (i) => names[i]);
+      return Object.fromEntries(names.map((name, i) => [name, made[i]]));
     },
     inboxAddress(name = 'invite') {
       open();
@@ -212,34 +364,152 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       open();
       return runTestJob(target, job, opts, setup?.credential);
     },
-    async cleanup() {
-      if (closed) return;
-      closed = true;
-      signInLinks.clear();
-      const remains: string[] = [];
-      for (const { label, action } of cleanupSteps.reverse()) {
-        try { await action(); } catch { remains.push(label); }
-      }
-      if (invitees.size) {
-        const result = await inbox.deleteSignups([...invitees]);
-        for (const [id, why] of result.kept) remains.push(`invited test user ${id} (${why})`);
-      }
-      if (control) {
-        for (const id of ids) {
-          const reason = await control.deleteManagedUser!(id);
-          if (reason) remains.push(`test user ${id} (${reason})`);
-        }
-        await control.close();
-      } else if (ids.size) {
-        try {
-          await client!.call('DELETE', '/auth/test-users', { project_id: projectId, ids: [...ids] });
-          const { identities } = await client!.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId });
-          for (const user of identities) if (ids.has(user.id)) remains.push(`test user ${user.id}`);
-        } catch (error) {
-          remains.push(`test users ${[...ids].join(', ')} (${describeCallError(error)})`);
-        }
-      }
-      if (remains.length) throw new Error(`Could not confirm cleanup of ${remains.join(', ')}.`);
+    cleanup,
+  };
+}
+
+
+/** An app's answer, already read: the status, the parsed JSON body (or null) and the raw text. */
+export interface Reply {
+  status: number;
+  ok: boolean;
+  body: any; // eslint-disable-line @typescript-eslint/no-explicit-any -- the app's own JSON, whatever its shape
+  text: string;
+  requestId: string | null;
+}
+
+/** What every person in a test can do: call the app's routes and its data endpoint as themselves. */
+export interface Caller {
+  get(path: string): Promise<Reply>;
+  post(path: string, body?: unknown): Promise<Reply>;
+  put(path: string, body?: unknown): Promise<Reply>;
+  patch(path: string, body?: unknown): Promise<Reply>;
+  delete(path: string, body?: unknown): Promise<Reply>;
+  data(table: string, request: DataRequest): Promise<Reply>;
+}
+
+export async function readReply(response: Response): Promise<Reply> {
+  const text = await response.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  return {
+    status: response.status, ok: response.ok, body, text,
+    requestId: response.headers.get('x-request-id') ?? response.headers.get('cf-ray'),
+  };
+}
+
+export function callerOf(session: UserSession, onWrite: () => void = () => {}): Caller {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const reply = await readReply(await session.request(path, body === undefined
+      ? { method }
+      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    if (method !== 'GET' && reply.ok) onWrite();
+    return reply;
+  };
+  return {
+    get: (path) => send('GET', path),
+    post: (path, body) => send('POST', path, body ?? {}),
+    put: (path, body) => send('PUT', path, body ?? {}),
+    patch: (path, body) => send('PATCH', path, body ?? {}),
+    delete: (path, body) => send('DELETE', path, body),
+    data: async (table, request) => {
+      const reply = await readReply(await session.data(table, request));
+      if (request.operation !== 'list' && request.operation !== 'get' && reply.ok) onWrite();
+      return reply;
     },
   };
+}
+
+/** PASS/FAIL lines and the run's exit status. Checks never throw, so one run reports every result. */
+const SECRET_KEY = /token|secret|password|passcode|cookie|authorization|session|api[_-]?key|signature|otp|code_verifier|magic|credential/i;
+/** A body for the agent's own eyes: secret-shaped fields hidden, known credentials and capability links scrubbed. */
+function shown(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) return depth > 6 ? '[…]' : value.map((item) => shown(item, depth + 1));
+  if (value && typeof value === 'object') {
+    if (depth > 6) return '{…}';
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_KEY.test(key) ? '[hidden]' : shown(item, depth + 1)]));
+  }
+  return value;
+}
+const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) + '…' : text);
+function showBody(reply: Reply): string {
+  return cut(scrub(reply.body === null ? reply.text : JSON.stringify(shown(reply.body))), 2000);
+}
+
+/** PASS/FAIL lines and the run's exit status. Checks never throw, so one run reports every result. A FAIL line
+ *  never carries a raw body, headers, tokens or cookies unless the call asks with { show: true }. */
+export class Results {
+  passed = 0;
+  failed = 0;
+  private line(label: string, ok: boolean, detail?: string): boolean {
+    if (ok) { this.passed++; console.log(`PASS ${scrub(label)}`); return true; }
+    this.failed++;
+    console.log(`FAIL ${scrub(label)}${detail ? ` — ${cut(scrub(detail), 600)}` : ''}`);
+    return false;
+  }
+  check(label: string, ok: unknown, detail?: unknown, options: ShowOptions = {}): boolean {
+    if (ok) return this.line(label, true);
+    let text: string | undefined;
+    if (detail === undefined || detail === null) text = undefined;
+    else if (detail instanceof Error) text = detail.message;
+    else if (typeof detail !== 'object') text = String(detail);
+    else if (isReply(detail)) text = replySummary(detail) + (options.show ? `: ${showBody(detail)}` : '');
+    else text = options.show ? JSON.stringify(shown(detail)) : 'details hidden; pass { show: true } to print them';
+    return this.line(label, false, text);
+  }
+  expect(reply: Reply, status: number | readonly number[], label: string, options: ShowOptions = {}): any { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const wanted = typeof status === 'number' ? [status] : status;
+    const ok = wanted.includes(reply.status);
+    this.line(label, ok, ok ? undefined
+      : `expected ${wanted.join(' or ')}, got ${replySummary(reply)}${options.show ? `: ${showBody(reply)}` : ''}`);
+    return reply.body;
+  }
+}
+function isReply(value: object): value is Reply {
+  return typeof (value as Reply).status === 'number' && typeof (value as Reply).text === 'string';
+}
+/** Status, request id, and the body's typed error code and message, which apps write to be shown. */
+function replySummary(reply: Reply): string {
+  const body = reply.body && typeof reply.body === 'object' ? reply.body as Record<string, unknown> : {};
+  const code = typeof body.error === 'string' ? body.error : typeof body.code === 'string' ? body.code : undefined;
+  const message = typeof body.message === 'string' ? body.message : undefined;
+  return `${reply.status}${reply.requestId ? ` (request ${reply.requestId})` : ''}${code ? ` ${code}` : ''}${message ? `: ${cut(message, 200)}` : ''}`;
+}
+
+/** Minimal Playwright shapes, so the CLI never depends on Playwright. */
+interface PwLocator { count(): Promise<number>; waitFor(options: { state: 'detached'; timeout: number }): Promise<void> }
+interface PwPage { goto(url: string): Promise<unknown>; locator(selector: string): PwLocator; context(): PwContext }
+interface PwContext { newPage(): Promise<PwPage>; close(): Promise<void> }
+interface PwBrowser { newContext(options: { baseURL: string; storageState: PlaywrightStorageState }): Promise<PwContext>; close(): Promise<void> }
+interface Pw { chromium: { launch(): Promise<PwBrowser> } }
+
+/** One headless browser per test app, from the app folder's own Playwright install. */
+export class Pages {
+  private browser?: Promise<PwBrowser>;
+  constructor(private readonly root: string, private readonly origin: string) {}
+  async open(state: PlaywrightStorageState, path: string): Promise<PwPage> {
+    this.browser ??= (() => {
+      const require = createRequire(join(this.root, 'package.json'));
+      let pw: Pw;
+      try { pw = require('playwright') as Pw; } catch {
+        try { pw = require('@playwright/test') as Pw; } catch {
+          throw new Error('app.page() uses Playwright from this folder: npm install -D playwright && npx playwright install chromium');
+        }
+      }
+      return pw.chromium.launch();
+    })();
+    const context = await (await this.browser).newContext({ baseURL: this.origin, storageState: state });
+    const page = await context.newPage();
+    await page.goto(path);
+    // Apps on the SDK mark <html data-sw-auth>; wait until it has settled, so a check never races "Loading…".
+    if (await page.locator('html[data-sw-auth]').count()) {
+      await page.locator('html[data-sw-auth="checking"]').waitFor({ state: 'detached', timeout: 10_000 });
+    }
+    return page;
+  }
+  async close(): Promise<void> {
+    const browser = this.browser;
+    this.browser = undefined;
+    if (browser) await (await browser).close();
+  }
 }

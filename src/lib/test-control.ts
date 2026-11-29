@@ -31,7 +31,7 @@ export interface TestControl {
   inbox(address: string, wait?: { since: number; ms?: number }): Promise<InboxMessage[]>;
   /** Delete the accounts this run signed up through the app's form, together and by exact id, with
    *  the teams only they belong to (form-accounts.ts SignupDeletion). */
-  deleteSignups(ids: string[]): Promise<SignupDeletion>;
+  deleteSignups(ids: string[], options?: { groups?: boolean }): Promise<SignupDeletion>;
   /** Where sign-up attempts are recorded for exact-id cleanup (separate per environment and preview). */
   journalDir(root: string): string;
   /** Make a browser context able to reach the target (preview: the run's pinned session). */
@@ -57,7 +57,7 @@ export function productionControl(client: ApiClient, target: TestTarget, options
         { project_id: projectId, address, limit: 20, ...(options.liveInboxOnly ? { environment: 'production' } : {}), ...(wait ? { wait_ms: wait.ms ?? 10_000, since: wait.since } : {}) });
       return messagesAfter(body.messages, address, 0);
     },
-    deleteSignups: (ids) => deleteAccounts(client, projectId, ids),
+    deleteSignups: (ids, options) => deleteAccounts(client, projectId, ids, options),
     journalDir: (root) => accountsDir(root, projectId),
     async prepareContext() {},
     currentRelease: () => liveReleaseId(client, projectId),
@@ -150,10 +150,10 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
       } catch (error) { throw previewFailure(error, 'The preview\'s captured mail could not be read'); }
       return messagesAfter(body.messages, address, 0);
     },
-    deleteSignups(ids) {
+    deleteSignups(ids, { groups = true } = {}) {
       return inBatches(ids, async (batch) => {
         try {
-          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, delete_groups_only_they_belong_to: true }));
+          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, delete_groups_only_they_belong_to: groups }));
         } catch (error) {
           // A closed, promoted or expired preview took its accounts with it: nothing is left to delete,
           // and no later run can reach that preview, so the record is dropped, not retried for ever.

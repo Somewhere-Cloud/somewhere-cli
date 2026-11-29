@@ -236,8 +236,10 @@ export function expiryOf(issued: IssuedIdentity, receivedAt: number): { accessEx
   return { accessExpiresAt: receivedAt + issued.expires_in * 1000, sessionExpiresAt: receivedAt + issued.session_ttl_seconds * 1000, source: 'response' };
 }
 
-export async function createTestIdentities(client: ApiClient, projectId: string, role: TestRole, count: number, label: string): Promise<{ issued: IssuedIdentity[]; receivedAt: number }> {
-  const body = await client.call<{ identities?: unknown[] }>('POST', '/auth/test-users', { project_id: projectId, count, label, role, include_tokens: true });
+/** `sweep: false` (the testing kit): the platform skips its project-wide expiry of test users older than 24 h,
+ *  so one run never deletes another run's users. */
+export async function createTestIdentities(client: ApiClient, projectId: string, role: TestRole, count: number, label: string, options: { sweep?: false } = {}): Promise<{ issued: IssuedIdentity[]; receivedAt: number }> {
+  const body = await client.call<{ identities?: unknown[] }>('POST', '/auth/test-users', { project_id: projectId, count, label, role, include_tokens: true, ...options });
   const receivedAt = Date.now();
   const entries = Array.isArray(body?.identities) ? body.identities : [];
   // Parse each entry on its own, so identities the platform did create are kept even if a later one is malformed.

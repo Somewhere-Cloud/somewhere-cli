@@ -1,0 +1,171 @@
+// openTestApp() cleanup against a stubbed platform (no network): done() tells the truth.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const testing = fileURLToPath(new URL('../dist/testing.js', import.meta.url));
+const formAccounts = fileURLToPath(new URL('../dist/lib/form-accounts.js', import.meta.url));
+const clientModule = fileURLToPath(new URL('../dist/lib/client.js', import.meta.url));
+const PROJECT = '11111111-2222-4333-8444-555555555555';
+
+async function platform(handler) {
+  const seen = [];
+  const live = new Set();
+  const server = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const url = new URL(req.url, 'http://stub');
+    const body = raw ? JSON.parse(raw) : undefined;
+    seen.push({ method: req.method, path: url.pathname, body });
+    const answer = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status < 300 ? { ok: true, data } : { ok: false, ...data })); };
+    if (handler && await handler(req, url, body, res, answer, live)) return;
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) return answer(200, { prod_fallback: 'https://swtest-stub.somewhere.site' });
+    if (url.pathname === '/v1/db/access-map') return answer(200, { release: { id: 'rel_1' }, browser_data: { contract_digest: 'd1' } });
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') {
+      const identities = Array.from({ length: body.count }, (_, i) => {
+        const id = `00000000-0000-4000-8000-00000000000${live.size + i}`;
+        return { user: { id, email: `t-${i}@swtest-stub.test.somewhere.site`, test: true }, access_token: 'access-secret-' + id, refresh_token: 'refresh-secret-' + id, expires_in: 60, session_ttl_seconds: 3600 };
+      });
+      for (const identity of identities) live.add(identity.user.id);
+      return answer(201, { identities });
+    }
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'DELETE') { for (const id of body.ids) live.delete(id); return answer(200, { ids: body.ids }); }
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'GET') return answer(200, { identities: [...live].map((id) => ({ id })) });
+    answer(404, { error: 'NOT_FOUND', message: 'stub' });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { base: `http://127.0.0.1:${server.address().port}`, seen, live, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+function run(base, script) {
+  const root = mkdtempSync(join(tmpdir(), 'kit-cleanup-'));
+  const config = join(root, 'config'); mkdirSync(config);
+  writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_stub_token' }));
+  writeFileSync(join(root, '.somewhere.json'), JSON.stringify({ project_id: PROJECT }));
+  const env = { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_NO_UPDATE_CHECK: '1' };
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `import { openTestApp } from ${JSON.stringify(testing)};\n${script}`], { cwd: root, env });
+    let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (code) => resolve({ code, out }));
+  });
+}
+
+test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() retries it before reporting success', async () => {
+  const stub = await platform();
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('a');
+      let calls = 0;
+      app.onCleanup('offline action', async () => { calls++; if (calls === 1) throw new Error('refused'); });
+      await app.done(); console.log('EXIT1', process.exitCode);
+      await app.done(); console.log('EXIT2', process.exitCode, 'CALLS', calls);
+      await app.done(); console.log('EXIT3', process.exitCode, 'CALLS', calls);
+      process.exitCode = 0;`);
+    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action\.\nEXIT1 2/);
+    assert.match(out, /0 passed, 0 failed\. Test users deleted\.\nEXIT2 0 CALLS 2/);
+    assert.match(out, /EXIT3 0 CALLS 2/, 'a confirmed step is not run again');
+    assert.equal(stub.live.size, 0);
+    assert.deepEqual(stub.seen.find((call) => call.method === 'POST').body.sweep, false, 'creates never sweep other runs’ users');
+  } finally { await stub.close(); }
+});
+
+test('a callback that keeps failing never turns exit 2 into 0, and a failed check does not mask it', async () => {
+  const stub = await platform();
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('a');
+      app.onCleanup('stuck action', async () => { throw new Error('refused'); });
+      app.check('a failing check', false);
+      await app.done(); console.log('EXIT1', process.exitCode);
+      await app.done(); console.log('EXIT2', process.exitCode);
+      process.exitCode = 0;`);
+    assert.match(out, /EXIT1 2/);
+    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action\.\nEXIT2 2/);
+    assert.doesNotMatch(out, /Test users deleted/);
+  } finally { await stub.close(); }
+});
+
+test('a create whose answer was lost leaves cleanup unconfirmed even though no id came back', async () => {
+  const stub = await platform(async (req, url, body, res) => {
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { res.destroy(); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      try { await app.users('a'); } catch (error) { app.check('users made', false, error); }
+      await app.done(); console.log('EXIT1', process.exitCode);
+      await app.done(); console.log('EXIT2', process.exitCode);
+      process.exitCode = 0;`);
+    assert.match(out, /create request\(s\) whose answer was lost/);
+    assert.match(out, /EXIT1 2/);
+    assert.match(out, /EXIT2 2/);
+    assert.doesNotMatch(out, /Test users deleted/);
+  } finally { await stub.close(); }
+});
+
+test('a platform refusal of the create is not counted as unknown users', async () => {
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'nothing was created' }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      try { await app.users('a'); } catch (error) { app.check('users made', false, error); }
+      await app.done(); console.log('EXIT', process.exitCode);
+      process.exitCode = 0;`);
+    assert.match(out, /FAIL users made — .*nothing was created/);
+    assert.match(out, /0 passed, 1 failed\. Test users deleted\.\nEXIT 1/);
+  } finally { await stub.close(); }
+});
+
+test('FAIL lines carry no raw body, issued token or cookie; { show: true } prints a scrubbed body', async () => {
+  const stub = await platform();
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { a } = await app.users('a');
+      const reply = { status: 200, ok: true, requestId: 'req-9', text: '', body: { note: 'PRIVATE-RECORD', session_token: 'abc', link: 'https://x.example/reset/abcdef', who: 'access-secret-' + a.id } };
+      reply.text = JSON.stringify(reply.body);
+      app.expect(reply, 403, 'refused');
+      app.expect({ ...reply, status: 400, body: { error: 'BAD', message: 'Pick a title.' }, text: '{"error":"BAD"}' }, 200, 'typed error');
+      app.expect(reply, 403, 'shown', { show: true });
+      app.check('object detail', false, reply.body);
+      app.check('error detail', false, new Error('token access-secret-' + a.id + ' leaked'));
+      await app.done();
+      process.exitCode = 0;`);
+    const fail = (label) => out.split('\n').find((line) => line.startsWith(`FAIL ${label}`));
+    assert.equal(fail('refused'), 'FAIL refused — expected 403, got 200 (request req-9)');
+    assert.equal(fail('typed error'), 'FAIL typed error — expected 200, got 400 (request req-9) BAD: Pick a title.');
+    assert.match(fail('shown'), /"note":"PRIVATE-RECORD","session_token":"\[hidden\]","link":"https:\/\/x\.example\/\[redacted-url\]","who":"\[redacted\]"/);
+    assert.equal(fail('object detail'), 'FAIL object detail — details hidden; pass { show: true } to print them');
+    assert.equal(fail('error detail'), 'FAIL error detail — token [redacted] leaked');
+    assert.equal(out.match(/PRIVATE-RECORD/g).length, 1, 'only the explicit show prints the record');
+    assert.doesNotMatch(out, /access-secret-/);
+  } finally { await stub.close(); }
+});
+
+test('invitee cleanup deletes accounts without deleting any team', async () => {
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/auth/users/delete') { answer(200, { deleted: body.ids, ids: body.ids }); return true; }
+    return false;
+  });
+  try {
+    const root = mkdtempSync(join(tmpdir(), 'kit-invitee-'));
+    const config = join(root, 'config'); mkdirSync(config);
+    writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_stub_token' }));
+    const script = `const { deleteAccounts } = await import(${JSON.stringify(formAccounts)}); const { ApiClient } = await import(${JSON.stringify(clientModule)});
+      await deleteAccounts(new ApiClient('smt_stub_token'), '${PROJECT}', ['u1'], { groups: false });`;
+    await new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: root, env: { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${stub.base}/v1` } }).on('close', resolve));
+    const call = stub.seen.find((entry) => entry.path === '/v1/auth/users/delete');
+    assert.equal(call.body.delete_groups_only_they_belong_to, false);
+    assert.deepEqual(call.body.ids, ['u1']);
+  } finally { await stub.close(); }
+});

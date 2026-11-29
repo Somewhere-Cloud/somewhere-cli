@@ -25,7 +25,7 @@ test('checks report PASS and FAIL lines without throwing', (t) => {
   results.check('plain', true);
   assert.deepEqual([results.passed, results.failed], [2, 1]);
   assert.equal(lines[0], 'PASS refused');
-  assert.equal(lines[1], 'FAIL allowed — expected 200, got 403 (request r1): {"error":"NO"}');
+  assert.equal(lines[1], 'FAIL allowed — expected 200, got 403 (request r1) NO');
 });
 
 test('caller methods send JSON and read the reply', async (t) => {

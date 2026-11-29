@@ -26,7 +26,7 @@ import { CliApiError } from './client.js';
 import { ensurePrivateDir, writePrivateFile } from './test-identities.js';
 
 /** The part of a test control the sweep needs (lib/test-control.ts). */
-export interface SweepControl { environment: 'production' | 'preview'; projectId: string; target: { previewSessionId?: string }; journalDir(root: string): string; deleteSignups(ids: string[]): Promise<SignupDeletion> }
+export interface SweepControl { environment: 'production' | 'preview'; projectId: string; target: { previewSessionId?: string }; journalDir(root: string): string; deleteSignups(ids: string[], options?: { groups?: boolean }): Promise<SignupDeletion> }
 
 /**
  * What one cleanup did with each listed id. The runner
@@ -158,12 +158,12 @@ export function recordId(path: string, id: string): void {
 
 export function forgetRecord(path: string): void { rmSync(path, { force: true }); }
 
-/** Delete the accounts this run created together, by exact id, with the developer delete, and the
- *  teams only they belong to. An id that is already gone counts as done. */
-export function deleteAccounts(client: ApiClient, projectId: string, ids: string[]): Promise<SignupDeletion> {
+/** Delete the accounts this run created together, by exact id, with the developer delete, and (unless
+ *  `groups: false`) the teams only they belong to. An id that is already gone counts as done. */
+export function deleteAccounts(client: ApiClient, projectId: string, ids: string[], { groups = true }: { groups?: boolean } = {}): Promise<SignupDeletion> {
   return inBatches(ids, async (batch) => {
     try {
-      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, delete_groups_only_they_belong_to: true }, { project_id: projectId }));
+      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, delete_groups_only_they_belong_to: groups }, { project_id: projectId }));
     } catch (error) {
       return failedDeletion(batch, describeCallError(error));
     }

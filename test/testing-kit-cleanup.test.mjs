@@ -121,7 +121,7 @@ test('a platform refusal of the create is not counted as unknown users', async (
       try { await app.users('a'); } catch (error) { app.check('users made', false, error); }
       await app.done(); console.log('EXIT', process.exitCode);
       process.exitCode = 0;`);
-    assert.match(out, /FAIL users made — .*nothing was created/);
+    assert.match(out, /FAIL users made — This app already has 25 live test users/);
     assert.match(out, /0 passed, 1 failed\. Test users deleted\.\nEXIT 1/);
   } finally { await stub.close(); }
 });
@@ -167,5 +167,56 @@ test('invitee cleanup deletes accounts without deleting any team', async () => {
     const call = stub.seen.find((entry) => entry.path === '/v1/auth/users/delete');
     assert.equal(call.body.delete_groups_only_they_belong_to, false);
     assert.deepEqual(call.body.ids, ['u1']);
+  } finally { await stub.close(); }
+});
+
+test('refuse() checks every user against every request in parallel, one line each, and done() names rows routes created', async () => {
+  const app = createServer((req, res) => {
+    const signedIn = (req.headers.cookie ?? '').includes('access-secret');
+    const [status, text] = req.url === '/api/notes/1' && req.method === 'GET' && signedIn ? [200, '{"secret":"PRIVATE"}']
+      : req.url === '/api/leaky' ? [403, '{"error":"NO","note":"PRIVATE"}']
+      : req.method === 'POST' && req.url === '/api/notes' ? [201, '{"id":"1"}']
+      : [signedIn ? 404 : 401, '{"error":"NOPE"}'];
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(text);
+  });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.address().port}`;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) { answer(200, { prod_fallback: origin }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { owner, outsider } = await app.users('owner', 'outsider');
+      await owner.post('/api/notes', { title: 'x' });
+      const ok = await app.refuse([outsider, app.signedOut], [['DELETE', '/api/notes/1'], ['PATCH', '/api/notes/1', { title: 'y' }]], { label: 'only the owner' });
+      const bad = await app.refuse(outsider, [['GET', '/api/notes/1'], ['GET', '/api/leaky']], { lacks: 'PRIVATE', label: 'reads' });
+      console.log('RESULT', ok, bad);
+      await app.done();
+      process.exitCode = 0;`);
+    assert.match(out, /PASS only the owner: outsider DELETE \/api\/notes\/1/);
+    assert.match(out, /PASS only the owner: signed out PATCH \/api\/notes\/1/);
+    assert.equal(out.match(/PASS only the owner/g).length, 4);
+    assert.match(out, /FAIL reads: outsider GET \/api\/notes\/1 — expected 401 or 403 or 404, got 200/);
+    assert.match(out, /FAIL reads: outsider GET \/api\/leaky — answered 403 but contains lacks\[0\]/);
+    assert.match(out, /RESULT true false/);
+    assert.doesNotMatch(out, /PRIVATE/);
+    assert.match(out, /Test users deleted\. Rows your app's routes created during the run stay in its tables unless removed in app\.onCleanup\(\)\./);
+  } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
+});
+
+test('a full cap says what to do, with this app’s own commands', async () => {
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'cap' }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      try { await app.users('a'); } catch (error) { console.log('ERR', error.message); }
+      await app.done(); process.exitCode = 0;`);
+    assert.match(out, /ERR This app already has 25 live test users, from other or unfinished runs, so none were made\. A test user stops counting 24 hours after it was made\./);
+    assert.match(out, new RegExp(`somewhere api DELETE /v1/auth/test-users -d '\\{"project_id":"${PROJECT}"`));
   } finally { await stub.close(); }
 });

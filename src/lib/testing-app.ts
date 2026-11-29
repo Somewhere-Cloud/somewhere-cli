@@ -17,6 +17,8 @@ import { CliApiError } from './client.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
 export interface TestActor extends Caller {
+  /** The name it was made under (`users('owner')` → 'owner'), or 'user 1', 'user 2'… for users(count). */
+  name: string;
   id: string;
   email: string;
   /** App roles granted before users() returned. */
@@ -28,6 +30,9 @@ export interface TestActor extends Caller {
 export type UserSpec = Record<string, { roles?: string[] }>;
 /** `show: true` prints the reply body (or the detail) on a FAIL, with secret-shaped fields hidden. */
 export interface ShowOptions { show?: boolean }
+/** `['DELETE', '/api/comments/1']` or `['POST', '/api/tasks/1/comments', { body: 'x' }]`. */
+export type RefusedRequest = readonly [method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown];
+export interface RefuseOptions { status?: number | readonly number[]; lacks?: string | readonly string[]; label?: string }
 type Named<K extends string> = { [P in K]: TestActor };
 
 export interface TestInboxMessage extends InboxMessage { links: string[] }
@@ -46,6 +51,9 @@ export interface TestApp {
   /** PASS when the reply's status is one of `status`; returns the reply's JSON body either way. A FAIL shows the
    *  status, request id and the body's error code and message; `{ show: true }` also prints the body, scrubbed. */
   expect(reply: Reply, status: number | readonly number[], label: string, options?: ShowOptions): any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** Sends every request as every user in parallel and records one PASS or FAIL per pair: PASS when the answer is
+   *  a refusal (401, 403 or 404 unless `status` says otherwise) and contains none of `lacks`. Returns whether all passed. */
+  refuse(who: Caller | readonly Caller[], requests: readonly RefusedRequest[], options?: RefuseOptions): Promise<boolean>;
   /** A Playwright page on `path`, signed in as `user` (or signed out with null), after the app's sign-in state settles. */
   page(user: TestActor | null, path?: string): Promise<import('@playwright/test').Page>;
   /** Cleanup, then one summary line; sets the exit status: 2 while any cleanup is unconfirmed, else 1 if a check
@@ -98,11 +106,12 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const cleanupSteps: Array<{ label: string; action: () => Promise<void> }> = [];
   let closed = false;
   let lostCreates = 0;
+  let routeWrites = 0;
   const open = () => { if (closed) throw new Error('This test app has already been cleaned up.'); };
   const results = new Results();
   const pages = new Pages(root, origin);
-  const add = (id: string, email: string, session: UserSession, roles: string[] = []): TestActor => {
-    const actor = { id, email, roles, session, ...callerOf(session) };
+  const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
+    const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
     actors.add(actor);
     managedFileSession(session, root, id);
     return actor;
@@ -143,7 +152,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     return id;
   };
   // Users are made on the platform directly (no sign-up form), five per call, the calls in parallel.
-  const makeUsers = async (count: number, rolesOf: (index: number) => string[]): Promise<TestActor[]> => {
+  const makeUsers = async (count: number, rolesOf: (index: number) => string[], nameOf: (index: number) => string | undefined = () => undefined): Promise<TestActor[]> => {
     if (!Number.isInteger(count) || count < 1 || count > 25) throw new Error('Choose 1 to 25 test users.');
     const since = Date.now();
     if (control) {
@@ -157,7 +166,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         const login = await session.post('/api/auth/login', { email: user.email, password: user.password });
         if (!login.ok) throw new Error(`Could not sign in preview test user ${user.id} (HTTP ${login.status}).`);
         managedRecipients.set(user.email.toLowerCase(), { id: user.id, since });
-        out.push(add(user.id, user.email, session));
+        out.push(add(user.id, user.email, session, [], nameOf(i)));
       }
       return out;
     }
@@ -178,11 +187,16 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       if (!refused && named.length < batches[index]) lostCreates++;
     }
     for (const { identity } of issued) { ids.add(identity.user.id); rememberSecrets(identity.access_token, identity.refresh_token); }
+    if (failure instanceof CliApiError && failure.code === 'TEST_USERS_CAP_REACHED') {
+      throw new Error(`This app already has 25 live test users, from other or unfinished runs, so none were made. A test user stops counting 24 hours after it was made. `
+        + `To make room now, list them with somewhere api GET "/v1/auth/test-users?project_id=${projectId}" and delete the ones no run is using: `
+        + `somewhere api DELETE /v1/auth/test-users -d '{"project_id":"${projectId}","ids":["<id>"]}'.`);
+    }
     if (failure) throw new Error(scrub(failure instanceof Error ? failure.message : String(failure)));
     const out = issued.map(({ identity, receivedAt }, i) => {
       const state = buildStorageState(origin, new URL(origin).hostname, identity, expiryOf(identity, receivedAt));
       managedRecipients.set(identity.user.email.toLowerCase(), { id: identity.user.id, since });
-      return add(identity.user.id, identity.user.email, new UserSession(origin, { target, storageState: state }), rolesOf(i));
+      return add(identity.user.id, identity.user.email, new UserSession(origin, { target, storageState: state }), rolesOf(i), nameOf(i));
     });
     await Promise.all(out.flatMap((actor) => actor.roles.map(async (role) => {
       try { await client!.call('POST', '/auth/app-roles/grant', { project_id: projectId, user_id: actor.id, role }); }
@@ -233,12 +247,37 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     if (remains.length) throw new Error(`Could not confirm cleanup of ${remains.join(', ')}.`);
   };
   const anonymous = new UserSession(origin, { target, storageState: emptyState });
+  const signedOut = callerOf(anonymous, () => { routeWrites++; });
+  const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
   return {
     origin,
     anonymous,
-    signedOut: callerOf(anonymous),
+    signedOut,
     check: (label, ok, detail, options) => results.check(label, ok, detail, options),
     expect: (reply, status, label, options) => results.expect(reply, status, label, options),
+    async refuse(who, requests, options = {}) {
+      open();
+      const callers = Array.isArray(who) ? who as readonly Caller[] : [who as Caller];
+      const allowed = options.status === undefined ? [401, 403, 404] : typeof options.status === 'number' ? [options.status] : options.status;
+      const lacks = options.lacks === undefined ? [] : typeof options.lacks === 'string' ? [options.lacks] : options.lacks;
+      const label = options.label ?? 'refused';
+      const pairs = callers.flatMap((caller) => requests.map(([method, path, body]) => ({ caller, method, path, body })));
+      const replies = await Promise.allSettled(pairs.map(({ caller, method, path, body }) => {
+        const call = caller[method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'] as (path: string, body?: unknown) => Promise<Reply>;
+        return call(path, body);
+      }));
+      let all = true;
+      replies.forEach((settled, i) => {
+        const { caller, method, path } = pairs[i];
+        const line = `${label}: ${nameOf(caller)} ${method} ${path}`;
+        if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
+        const reply = settled.value;
+        const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
+        if (!allowed.includes(reply.status)) { results.expect(reply, allowed, line); all = false; return; }
+        if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
+      });
+      return all;
+    },
     async page(user, path = '/') {
       open();
       if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
@@ -247,7 +286,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async done() {
       let left: string | undefined;
       try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
-      console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}`);
+      const rows = routeWrites ? ' Rows your app\'s routes created during the run stay in its tables unless removed in app.onCleanup().' : '';
+      console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
     },
     async users(...args: unknown[]): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -258,7 +298,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         : Object.fromEntries(args.map((name) => [String(name), {}]));
       const names = Object.keys(spec);
       if (!names.length || new Set(names).size !== names.length) throw new Error('Name each test user once, for example users(\'owner\', \'member\', \'outsider\').');
-      const made = await makeUsers(names.length, (i) => spec[names[i]].roles ?? []);
+      const made = await makeUsers(names.length, (i) => spec[names[i]].roles ?? [], (i) => names[i]);
       return Object.fromEntries(names.map((name, i) => [name, made[i]]));
     },
     inboxAddress(name = 'invite') {
@@ -358,17 +398,25 @@ export async function readReply(response: Response): Promise<Reply> {
   };
 }
 
-export function callerOf(session: UserSession): Caller {
-  const send = async (method: string, path: string, body?: unknown) => readReply(await session.request(path, body === undefined
-    ? { method }
-    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+export function callerOf(session: UserSession, onWrite: () => void = () => {}): Caller {
+  const send = async (method: string, path: string, body?: unknown) => {
+    const reply = await readReply(await session.request(path, body === undefined
+      ? { method }
+      : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    if (method !== 'GET' && reply.ok) onWrite();
+    return reply;
+  };
   return {
     get: (path) => send('GET', path),
     post: (path, body) => send('POST', path, body ?? {}),
     put: (path, body) => send('PUT', path, body ?? {}),
     patch: (path, body) => send('PATCH', path, body ?? {}),
     delete: (path, body) => send('DELETE', path, body),
-    data: async (table, request) => readReply(await session.data(table, request)),
+    data: async (table, request) => {
+      const reply = await readReply(await session.data(table, request));
+      if (request.operation !== 'list' && request.operation !== 'get' && reply.ok) onWrite();
+      return reply;
+    },
   };
 }
 

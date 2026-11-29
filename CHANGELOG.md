@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.180
+
+- Keep the CLI’s runtime types aligned with the email verification response.
+
 ## 0.38.179
 
 - Test your app as named users with the testing kit and run the starter checks with `npm test`.

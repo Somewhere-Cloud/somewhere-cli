@@ -1660,7 +1660,8 @@ interface SomewhereRuntimeAuth {
   reset(options: { token: string; new_password: string }): Promise<SomewhereAuthMessage>;
   requestEmailVerification(token: string): Promise<SomewhereAuthVerificationSent>;
   resendVerification(token: string): Promise<SomewhereAuthVerificationSent>;
-  verifyEmail(token: string, options: { code: string }): Promise<{ verified: true }>;
+  // session_renewed false: this token keeps reading email_verified false for up to a minute.
+  verifyEmail(token: string, options: { code: string }): Promise<{ verified: true; session_renewed: boolean }>;
   updatePassword(token: string, options: { new_password: string; current_password?: string }): Promise<{ updated: true }>;
   updateProfile(token: string, options: SomewhereAuthProfileUpdate): Promise<{ user: SomewhereAuthUpdatedUser }>;
   // Email change is verify-gated: sends a code, never writes the address immediately.
@@ -1672,7 +1673,10 @@ interface SomewhereRuntimeAuth {
   verifyEmailChangeWithCookie(req: Request, options: { change_id: string; code: string }): Promise<{ changed: true; email: string }>;
   // Email verification for the request's own session (cookie or Bearer); no token in app code.
   requestEmailVerificationWithCookie(req: Request): Promise<SomewhereAuthVerificationSent>;
-  verifyEmailWithCookie(req: Request, options: { code: string }): Promise<{ verified: true }>;
+  // Renews the session when the request carries its refresh token (cookie, or X-Refresh-Token with Bearer):
+  // the new pair reads email_verified true at once. A Bearer caller adopts X-New-Access-Token / X-New-Refresh-Token
+  // from the response; the earlier pair stops working within a minute.
+  verifyEmailWithCookie(req: Request, options: { code: string }): Promise<{ verified: true; session_renewed: boolean }>;
   deleteUser(token: string, options?: { erase?: 'owned' }): Promise<SomewhereAuthUserDeletion>;
   /** The signed-in person's own copy of their data. */
   exportUser(token: string): Promise<SomewhereAuthUserCopy>;
@@ -4577,8 +4581,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 51,
-      digest: "29479fae2abafc9e8b276f55c9ac84c46a1be218a2da3f33be5797b8c0a7bfab"
+      version: 52,
+      digest: "105a0ce3ded44ed90e1403c6b6651586deed0e5411686ba7198b32f37a8ffd9c"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

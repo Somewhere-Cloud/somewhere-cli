@@ -23,7 +23,9 @@ import {
   buildScaffoldPackageJson,
   buildScaffoldTsconfig,
   extractDeps,
+  unchangedPullScaffolds,
 } from '../lib/scaffold.js';
+import { shellQuote } from '../lib/next-actions.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 
 interface SourceResponse {
@@ -115,9 +117,11 @@ export function registerPull(program: Command) {
       const base = deployStateEntry
         ? loadBaseFiles(outDir, body.project_id, deployStateEntry.config.source_base?.release_id ?? undefined)
         : null;
+      const localScaffolds = unchangedPullScaffolds(outDir, base);
       const overwrite = new Set<string>();
       const keptEdits: string[] = [];
       const conflicts: string[] = [];
+      let removals: ReturnType<typeof planRemovedFiles>;
       // Preflight the entire export before touching local source or its base.
       const source = new Map<string, Buffer>();
       const addSource = (path: string, content: Buffer | string) => {
@@ -146,20 +150,36 @@ export function registerPull(program: Command) {
             }
           }
           const target = join(outDir, path);
-          if (!existsSync(target)) continue;
+          const was = base?.files[path];
+          if (!existsSync(target)) {
+            if (!opts.force && was !== undefined) {
+              if (was === sha256(contents)) keptEdits.push(path);
+              else conflicts.push(path);
+            }
+            continue;
+          }
           const local = readFileSync(target);
           if (local.equals(contents)) continue;
-          if (opts.force) { overwrite.add(path); continue; }
-          const was = base?.files[path];
+          if (opts.force || Object.hasOwn(localScaffolds, path)) { overwrite.add(path); continue; }
           if (was !== undefined && was === sha256(local)) overwrite.add(path); // unedited here: bring it to live
           else if (was !== undefined && was === sha256(contents)) keptEdits.push(path); // edited here only: keep it
           else conflicts.push(path);
         }
+        removals = planRemovedFiles(outDir, new Set(source.keys()), Boolean(opts.force), base);
+        if (base) conflicts.push(...removals.skipped);
         if (conflicts.length > 0) {
-          const list = conflicts.slice(0, 10).join(', ') + (conflicts.length > 10 ? `, and ${conflicts.length - 10} more` : '');
-          throw new Error(base
-            ? `Pull stopped: changed both in this folder and on live: ${list}. Nothing was written. Move your edits aside and pull again, or run \`${cliInvocation()} pull --force\` to replace them with live.`
-            : `Pull stopped: these local files differ from live and this folder has no record of the version it came from, so local edits cannot be told apart: ${list}. Nothing was written. Pull into a fresh folder, or run \`${cliInvocation()} pull --force\` to replace them with live.`);
+          const reason = base
+            ? 'changed both in this folder and on live'
+            : 'these local files differ from live and this folder has no saved base';
+          const out = shellQuote(outDir);
+          const live = `${cliInvocation()} pull ${shellQuote(body.project_id)} --env ${envSlot} --out <new-folder>`;
+          const finish = `${cliInvocation()} pull ${shellQuote(body.project_id)} --env ${envSlot} --out ${out}`;
+          throw new Error([
+            `Pull stopped: ${reason}: ${conflicts.join(', ')}. Nothing was written.`,
+            `Run \`${live}\` with an unused directory to fetch the deployed copies.`,
+            `Save your local copies outside the app. Copy the deployed versions over the conflicting paths, or remove a path if it was deleted live. Then run \`${finish}\`. Reapply your edits to the pulled files and deploy.`,
+            `Use \`${finish} --force\` only to discard conflicting local edits and take the deployed copies.`,
+          ].join('\n'));
         }
       } catch (err) {
         error(err instanceof Error ? err.message : String(err));
@@ -167,10 +187,11 @@ export function registerPull(program: Command) {
       }
 
       const written: string[] = [];
+      const editsToKeep = new Set(keptEdits);
 
       const writeOne = (relPath: string, contents: Buffer | string) => {
         const target = join(outDir, relPath);
-        if (existsSync(target) && !overwrite.has(relPath)) {
+        if (editsToKeep.has(relPath) || (existsSync(target) && !overwrite.has(relPath))) {
           return;
         }
         mkdirSync(dirname(target), { recursive: true });
@@ -180,7 +201,15 @@ export function registerPull(program: Command) {
 
       for (const [path, contents] of source) writeOne(path, contents);
 
-      const removed = reconcileRemovedFiles(outDir, new Set(source.keys()), Boolean(opts.force), base);
+      const removed = { removed: [] as string[], skipped: removals.skipped };
+      for (const path of removals.remove) {
+        try {
+          rmSync(join(outDir, path));
+          removed.removed.push(path);
+        } catch {
+          removed.skipped.push(path);
+        }
+      }
       if (!deployStateEntry && removed.skipped.length === 0) {
         saveProjectConfig(outDir, { project_id: body.project_id, name: body.project_id, subdomain: '' });
       }
@@ -211,12 +240,21 @@ export function registerPull(program: Command) {
         saveSourceBase(linkedOutput.dir, body.project_id, null);
       }
 
+      // Local tooling belongs to this folder. Remember its original bytes so a
+      // later deploy can distinguish a scaffold from an authored config.
+      const scaffolded = scaffoldTypecheckFiles(outDir, body.static_files);
+      for (const path of scaffolded) {
+        if (path !== SCAFFOLD_GITIGNORE_FILENAME) localScaffolds[path] = sha256(readFileSync(join(outDir, path)));
+      }
+      for (const path of source.keys()) delete localScaffolds[path];
+
       // Record live's files as this folder's new base, for the next pull.
       const savedBase = loadProjectConfigEntry(outDir);
       if (savedBase?.config.project_id === body.project_id && savedBase.config.source_base && removed.skipped.length === 0) {
         saveBaseFiles(outDir, {
           project_id: body.project_id,
           release_id: savedBase.config.source_base.release_id,
+          scaffolds: localScaffolds,
           files: Object.fromEntries([...source].map(([path, contents]) => [path, sha256(contents)])),
         });
       }
@@ -240,13 +278,6 @@ export function registerPull(program: Command) {
         if (removed.skipped.length > 10) info(dim(`  ...and ${removed.skipped.length - 10} more`));
       }
 
-      // Scaffold the files a local typecheck needs (tsconfig + package.json)
-      // so `somewhere typecheck` / `tsc --noEmit` can catch a dropped import
-      // BEFORE deploy, plus a .gitignore for the declarations typecheck
-      // generates. Written only when absent — never clobbers a project's
-      // own config, even with --force (that flag is for source files, not
-      // local tooling we're adding on top).
-      const scaffolded = scaffoldTypecheckFiles(outDir, body.static_files);
       if (opts.json) {
         printJson(body);
         return;
@@ -306,13 +337,13 @@ function normalizeRelPath(path: string): string {
   return path.replace(/\\/g, '/');
 }
 
-function reconcileRemovedFiles(
+function planRemovedFiles(
   outDir: string,
   expected: Set<string>,
   force: boolean,
   base: BaseFiles | null = null,
-): { removed: string[]; skipped: string[] } {
-  const removed: string[] = [];
+): { remove: string[]; skipped: string[] } {
+  const remove: string[] = [];
   const skipped: string[] = [];
   // Only a file the publish rules would upload can have been deleted
   // remotely. Local-only files (agent instructions, notes, tests) are never
@@ -340,15 +371,10 @@ function reconcileRemovedFiles(
         skipped.push(relPath);
         continue;
       }
-      try {
-        rmSync(fullPath);
-        removed.push(relPath);
-      } catch {
-        skipped.push(relPath);
-      }
+      remove.push(relPath);
     }
   };
 
   walk(outDir);
-  return { removed, skipped };
+  return { remove, skipped };
 }

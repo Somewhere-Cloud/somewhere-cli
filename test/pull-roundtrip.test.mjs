@@ -74,11 +74,38 @@ test('fresh pull restores normal paths, exact source/assets/schema, and ordinary
     assert.equal(uploads[0].project_id, source.project_id);
     assert.equal(uploads[0].base_release_id, source.active_release_id);
     assert.deepEqual(uploads[0].functions, source.functions);
+    assert.equal(Object.hasOwn(uploads[0].files, 'package.json'), false);
+    assert.equal(Object.hasOwn(uploads[0].files, 'tsconfig.json'), false);
     assert.equal(uploads[0].files['db/schema.ts'], source.static_files['db/schema.ts']);
     assert.equal(uploads[0].files['.well-known/security.txt'], source.static_files['.well-known/security.txt']);
     assert.equal(uploads[0].binary_files['logo.png'], source.binary_files['logo.png']);
     assert.equal(uploads[0].binary_files['.well-known/mark.png'], source.binary_files['.well-known/mark.png']);
   });
+});
+
+test('two differently named pull folders can deploy independent edits without publishing their scaffolds', async () => {
+  const live = structuredClone(source);
+  await fixture(async ({ root, app, env, uploads }) => {
+    const other = join(root, 'collaborator');
+    let result = await run(['pull', 'named-project'], app, env);
+    assert.equal(result.status, 0, result.output);
+    result = await run(['pull', 'named-project', '--out', other], app, env);
+    assert.equal(result.status, 0, result.output);
+    assert.notEqual(readFileSync(join(app, 'package.json'), 'utf8'), readFileSync(join(other, 'package.json'), 'utf8'));
+
+    writeFileSync(join(app, 'index.html'), '<html>A edit</html>');
+    writeFileSync(join(other, 'src/value.ts'), 'export const value = 8; // B edit\n');
+    result = await run(['deploy', '--json'], app, env);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(Object.hasOwn(uploads[0].files, 'package.json'), false);
+    live.static_files = uploads[0].files;
+    live.version = 8;
+    live.active_release_id = 'rel_next';
+    result = await run(['pull'], other, env);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(readFileSync(join(other, 'index.html'), 'utf8'), '<html>A edit</html>');
+    assert.match(readFileSync(join(other, 'src/value.ts'), 'utf8'), /B edit/);
+  }, live);
 });
 
 test('pull --force removes only files a deploy would upload; local-only files stay', async () => {
@@ -127,6 +154,7 @@ test('plain pull is the safe update when live is newer: unedited files move to l
     r = await run(['pull', 'named-project'], app, env);
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /changed both in this folder and on live: src\/value\.ts/);
+    assert.match(r.output, /--out <new-folder>/);
     assert.equal(readFileSync(join(app, 'index.html'), 'utf8'), '<html><body>live v8</body></html>', 'nothing written');
   }, live);
 });

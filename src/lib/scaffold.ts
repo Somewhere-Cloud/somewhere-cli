@@ -14,6 +14,9 @@
  * tsconfig.json / package.json keeps it untouched.
  */
 
+import { lstatSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { sha256, type BaseFiles } from './base-files.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
 
 export const SCAFFOLD_TSCONFIG_FILENAME = 'tsconfig.json';
@@ -124,4 +127,22 @@ export function extractDeps(packageJsonText: string | undefined): Record<string,
     // unparseable — fall through to empty
   }
   return {};
+}
+
+/** A pulled folder can keep its local tooling without publishing it as app source. */
+export function unchangedPullScaffolds(dir: string, base: BaseFiles | null): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  if (!base) return hashes;
+  const defaults = {
+    [SCAFFOLD_PACKAGE_FILENAME]: buildScaffoldPackageJson(basename(dir), {}),
+    [SCAFFOLD_TSCONFIG_FILENAME]: buildScaffoldTsconfig(),
+  };
+  for (const [path, generated] of Object.entries(defaults)) {
+    if (Object.hasOwn(base.files, path)) continue;
+    const local = join(dir, path);
+    if (!lstatSync(local, { throwIfNoEntry: false })?.isFile()) continue;
+    const hash = sha256(readFileSync(local));
+    if (hash === (base.scaffolds ? base.scaffolds[path] : sha256(generated))) hashes[path] = hash;
+  }
+  return hashes;
 }

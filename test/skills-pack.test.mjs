@@ -88,10 +88,11 @@ test('the eight generated skills have valid integrity and matching frontmatter, 
   if (bytes > maxBytes) t.diagnostic(`Skills pack has ${bytes} content bytes (editorial target ${maxBytes})`);
 });
 
-test('init on an empty directory writes the pack, links it for Claude, and pins it to this CLI', () => {
+test('init on an empty directory writes the pack, links it for Claude, and pins it to this CLI when offline', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
   const dir = temp();
   writeInitScaffold(dir, createGreenTemplate());
-  const result = writeInitSkills(dir);
+  const result = await writeInitSkills(dir);
   assert.equal(result.version, BUNDLED_SKILLS_PACK.version);
   for (const name of NAMES) {
     const file = join(dir, '.agents/skills', name, 'SKILL.md');
@@ -117,17 +118,32 @@ test('init on an empty directory writes the pack, links it for Claude, and pins 
   assert.ok(agents.includes(AGENT_WORKFLOW));
 });
 
-test('init never overwrites an existing install or a project skill with a pack name', () => {
+test('init installs the current verified pack from the same host as skills status', async (t) => {
+  const latest = newerPack();
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, 'https://somewhere.cloud/skills/pack.json');
+    return Response.json(latest);
+  });
+  const dir = temp();
+  assert.equal((await writeInitSkills(dir)).version, latest.version);
+  const lock = JSON.parse(readFileSync(join(dir, 'skills-lock.json'), 'utf8'));
+  assert.equal(lock.source, 'docs-host');
+  assert.equal(skillsStatus(dir, BUNDLED_SKILLS_PACK, CLI_VERSION, latest).state, 'current');
+});
+
+test('init never overwrites an existing install or a project skill with a pack name', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(newerPack()));
   const dir = temp();
   mkdirSync(join(dir, '.agents/skills/troubleshooting'), { recursive: true });
   writeFileSync(join(dir, '.agents/skills/troubleshooting/SKILL.md'), 'mine\n');
-  assert.match(writeInitSkills(dir).kept, /troubleshooting already exist/);
+  assert.match((await writeInitSkills(dir)).kept, /troubleshooting already exist/);
   assert.equal(readFileSync(join(dir, '.agents/skills/troubleshooting/SKILL.md'), 'utf8'), 'mine\n');
   assert.equal(existsSync(join(dir, 'skills-lock.json')), false);
 
   const installed = temp();
-  writeInitSkills(installed);
-  assert.match(writeInitSkills(installed).kept, /skills-lock\.json already present/);
+  await writeInitSkills(installed);
+  assert.match((await writeInitSkills(installed)).kept, /skills-lock\.json already present/);
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('status: current, then modified after an edit, stale against a newer pack, missing without a lock', () => {

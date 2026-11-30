@@ -32,7 +32,7 @@ import {
 import { INIT_AGENTS_MD, INIT_CLAUDE_MD } from '../lib/init-agent-guide.js';
 import { createGreenTemplate } from '../lib/init-green-template.js';
 import { BUNDLED_SKILLS_PACK } from '../lib/skills-pack.generated.js';
-import { CLAUDE_SKILLS_DIR, SKILLS_DIR, SKILLS_LOCK, installSkills, readLock, skillNames } from '../lib/skills-pack.js';
+import { CLAUDE_SKILLS_DIR, SKILLS_DIR, SKILLS_LOCK, fetchLatestPack, installSkills, readLock, skillNames } from '../lib/skills-pack.js';
 import { CLI_VERSION } from '../lib/version.js';
 import { readProjectPin, recordPinIfMissing } from '../lib/project-pin.js';
 import { createFeatureTemplate, extensionPoints } from '../lib/init-feature-template.js';
@@ -105,7 +105,7 @@ export function registerInit(program: Command) {
         + '`--template minimal` includes the SDK and auth route without sign-in screens.\n'
         + 'Init installs React, the SDK and editor types. The platform builds your source when you deploy.\n'
         + 'TypeScript is fetched when first needed. Vite and Playwright are installed only if you choose to use them.\n'
-        + `New starters and --bare also install ${skillNames(BUNDLED_SKILLS_PACK).length} agent skills in .agents/skills, pinned by skills-lock.json.\n`
+        + `New starters and --bare also install agent skills in .agents/skills, pinned by skills-lock.json.\n`
         + `\nFor a live app, run \`${cliInvocation()} pull <app>\` to get its source.\n`
         + '\nA directory that already holds an app (package.json, index.html, src/, …) is\n'
         + 'linked and left untouched. A directory holding only other files (notes, a stray\n'
@@ -224,7 +224,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
     }
     try {
       const scaffold = writeInitScaffold(dir, scaffoldFiles(localName));
-      const skills = writeInitSkills(dir);
+      const skills = await writeInitSkills(dir);
       const next = [`${cliInvocation()} deploy`, `${cliInvocation()} docs start`];
       if (!opts.json) info(INSTALL_STARTER_MESSAGE);
       await installInitDependencies({ cwd: dir, quiet: Boolean(opts.json) });
@@ -264,7 +264,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
     try {
       await linkExisting(client, dir, opts.project, Boolean(opts.json), false, shouldScaffold ? async (project) => {
         writeInitScaffold(dir, scaffoldFiles(project.name));
-        writeInitSkills(dir);
+        await writeInitSkills(dir);
         await installInitDependencies({ cwd: dir, quiet: Boolean(opts.json) });
       } : undefined);
     } catch (err) {
@@ -327,11 +327,11 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
       });
       if (shouldScaffold) {
         writeInitScaffold(dir, scaffoldFiles(project.name));
-        writeInitSkills(dir);
+        await writeInitSkills(dir);
         await installInitDependencies({ cwd: dir, quiet: true });
       } else if (opts.bare) {
         writeBareGuide(dir);
-        writeInitSkills(dir);
+        await writeInitSkills(dir);
       }
       recordPinIfMissing(dir, CLI_VERSION);
       printJson({ ...project, app_url: appUrl,
@@ -353,7 +353,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
     if (shouldScaffold) {
       const scaffold = writeInitScaffold(dir, scaffoldFiles(project.name));
       success(`Full-stack starter written to ${dir} (${scaffold.created.length} files)`);
-      reportSkills(writeInitSkills(dir));
+      reportSkills(await writeInitSkills(dir));
       if (template !== 'minimal' || plan) {
         const selection = plan?.selection ?? DEFAULT_AUTH_SELECTION;
         info(`Modules: ${describeSelection(selection)}`);
@@ -365,7 +365,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
     } else if (opts.bare) {
       info('Bare project: no starter source or dependencies were added.');
       const guide = writeBareGuide(dir);
-      reportSkills(writeInitSkills(dir));
+      reportSkills(await writeInitSkills(dir));
       if (guide.created.length) success(`Agent workflow guide written (${guide.created.join(', ')})`);
       if (guide.kept.length) info(`Existing ${guide.kept.join(', ')} kept unchanged.`);
     } else {
@@ -552,12 +552,17 @@ export async function linkExisting(
 }
 
 /** Existing installations and same-name project skills remain unchanged during init. */
-export function writeInitSkills(dir: string): { version: string } | { kept: string } {
+export async function writeInitSkills(dir: string) {
   if (readLock(dir)) return { kept: `${SKILLS_LOCK} already present` };
-  const taken = skillNames(BUNDLED_SKILLS_PACK).filter((name) =>
+  const latest = await fetchLatestPack().catch((err: unknown) => {
+    warn(`Could not fetch the latest skills pack: ${err instanceof Error ? err.message : String(err)} Using this CLI's bundled pack.`);
+    return null;
+  });
+  const pack = latest ?? BUNDLED_SKILLS_PACK;
+  const taken = skillNames(pack).filter((name) =>
     existsSync(join(dir, SKILLS_DIR, name)) || existsSync(join(dir, CLAUDE_SKILLS_DIR, name)));
   if (taken.length) return { kept: `Project skills ${taken.join(', ')} already exist` };
-  return installSkills(dir, BUNDLED_SKILLS_PACK, { cli: CLI_VERSION, source: 'bundled' });
+  return installSkills(dir, pack, { cli: CLI_VERSION, source: latest ? 'docs-host' : 'bundled' });
 }
 
 /** Say which CLI version this folder is now pinned to. */
@@ -567,7 +572,7 @@ function reportPin(dir: string): void {
   if (pin) info(`Pinned to somewhere CLI ${teal(pin.spec)} (${pin.source}); \`${cliInvocation()} upgrade\` moves it.`);
 }
 
-function reportSkills(result: ReturnType<typeof writeInitSkills>): void {
+function reportSkills(result: Awaited<ReturnType<typeof writeInitSkills>>): void {
   if ('version' in result) success(`Agent skills ${teal(result.version)} written to ${SKILLS_DIR}`);
   else info(`Agent skills kept unchanged: ${result.kept}. Run ${cliInvocation()} skills status to inspect them.`);
 }

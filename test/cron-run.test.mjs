@@ -171,6 +171,45 @@ test('cron list and run use canonical cron_id fields and run a named task once',
   ]);
 });
 
+test('cron run --wait defaults to the sole linked-project task and lists ambiguous names', async () => {
+  const home = credentialHome('sw-cron-run-default-home-');
+  const linked = linkedDir('linked-id');
+  let rows = [{ cron_id: 'cron_one', name: 'Morning' }];
+  let starts = 0;
+  await withFixture((params) => {
+    if (params.name === 'cron_list') {
+      assert.equal(params.arguments.project_id, 'linked-id');
+      return toolSuccess({ crons: rows });
+    }
+    if (params.name === 'cron_run') {
+      starts++;
+      assert.equal(params.arguments.cron_id, 'cron_one');
+      return toolSuccess({ cron_id: 'cron_one', job_id: 'job_once', status: 'queued', trigger: 'manual' });
+    }
+    assert.equal(params.name, 'job_get');
+    return toolSuccess({ job_id: 'job_once', status: 'complete' });
+  }, async (url) => {
+    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const command = ['cron', 'run', '--wait', '--json'];
+    const result = await run(command, env, linked);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(JSON.parse(result.stdout).data.cron_id, 'cron_one');
+
+    rows.push({ cron_id: 'cron_two', name: 'Evening' });
+    const ambiguous = await run(command, env, linked);
+    assert.equal(ambiguous.status, 1);
+    assert.equal(JSON.parse(ambiguous.stdout).error, 'CRON_NAME_REQUIRED');
+    assert.match(JSON.parse(ambiguous.stdout).message, /"Morning", "Evening"/);
+
+    rows = [];
+    const empty = await run(command, env, linked);
+    assert.equal(JSON.parse(empty.stdout).error, 'CRON_NOT_FOUND');
+    const unlinked = await run(command, env, home);
+    assert.equal(JSON.parse(unlinked.stdout).error, 'CRON_PROJECT_REQUIRED');
+    assert.equal(starts, 1);
+  });
+});
+
 test('cron run maps rollout 404 and 403 responses to a typed availability error', async () => {
   for (const upstream of [
     { code: 'NOT_FOUND', message: 'POST /v1/cron/cron_daily/run' },

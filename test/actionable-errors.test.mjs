@@ -4,7 +4,7 @@ import { diagnosticHints } from '../dist/lib/typecheck.js';
 import { formatErrorDetail } from '../dist/commands/errors.js';
 
 test('schema-specific transaction diagnostics show the array fix', () => {
-  assert.match(diagnosticHints("Argument of type '() => Promise<void>' is not assignable to parameter of type 'readonly __SomewhereDbIntentFor<\"notes\", \"serverInsert\", \"serverSet\">[]'.").join('\n'), /tx\(\[.*never a callback/);
+  assert.match(diagnosticHints("Argument of type '() => Promise<void>' is not assignable to parameter of type 'readonly __SomewhereDbIntentFor<\"notes\", \"serverInsert\", \"serverSet\">[]'.").join('\n'), /tx\(\[.*satisfies Parameters<typeof sw\.db\.tx>\[0\]/);
   assert.deepEqual(diagnosticHints('SCHEMA_DECLARATION_INVALID client.read must include primary key "id"'), []);
 });
 

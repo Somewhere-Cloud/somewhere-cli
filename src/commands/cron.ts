@@ -400,11 +400,22 @@ async function findNamedCronRow(target: string, explicit: string | undefined, si
   return matchNamedCron(target, project, rows);
 }
 
-async function resolveRunCronId(client: ApiClient, target: string, explicit: string | undefined): Promise<string> {
-  if (target.startsWith('cron_')) return target;
+async function resolveRunCronId(client: ApiClient, target: string | undefined, explicit: string | undefined): Promise<string> {
+  if (target?.startsWith('cron_')) return target;
   const project = cronProjectScope(explicit);
+  if (target === undefined && !project) {
+    throw new Error('CRON_PROJECT_REQUIRED: Run this in a linked project, pass --project, or supply a task name or cron ID.');
+  }
   const rows = cronRows(await client.call('GET', '/cron', undefined, { project_id: project }));
-  return matchNamedCron(target, project, rows).cron_id;
+  if (target !== undefined) return matchNamedCron(target, project, rows).cron_id;
+  if (!rows.length) throw new Error('CRON_NOT_FOUND: This project has no scheduled tasks.');
+  if (rows.length > 1) {
+    const names = rows.map((row) => JSON.stringify(row.name ?? cronRowId(row))).join(', ');
+    throw new Error(`CRON_NAME_REQUIRED: Pass a task name or cron ID. Scheduled tasks: ${names}.`);
+  }
+  const id = cronRowId(rows[0]);
+  if (!id) throw new Error('cron_list returned a scheduled task without a cron_id.');
+  return id;
 }
 
 export async function resolveCronId(target: string, explicit: string | undefined): Promise<string> {
@@ -586,8 +597,8 @@ export function registerCron(program: Command): void {
     });
 
   cron
-    .command('run <cron-id-or-name>')
-    .description('Queue one run of a scheduled task now without changing its schedule; --wait waits for it to finish')
+    .command('run [cron-id-or-name]')
+    .description('Run a scheduled task now without changing its schedule; omit the name when your project has exactly one task')
     .option('-p, --project <project>', 'Project slug or ID used to resolve a task name; defaults to the linked project')
     .option('--wait', 'Wait for the queued job to finish and print its result; exits non-zero on failure or timeout')
     .option('--preview', 'Run the task\'s handler and payload once in this folder\'s open preview instead (its code, data, files and mail); the production schedule never changes')
@@ -599,7 +610,7 @@ export function registerCron(program: Command): void {
       '\nWithout --wait the command returns as soon as the job is queued; the task has not run yet,\n'
         + 'so anything it writes may not be visible for a few seconds. Pass --wait before reading its effects.\n',
     )
-    .action(async (target: string, opts: CronRunOptions) => {
+    .action(async (target: string | undefined, opts: CronRunOptions) => {
       let queued = false;
       try {
         if (opts.twice && (!opts.preview || opts.timeout !== undefined)) {

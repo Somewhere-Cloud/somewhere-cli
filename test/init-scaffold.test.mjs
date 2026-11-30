@@ -173,6 +173,7 @@ test('minimal starter is a small typed frontend, function, and schema', () => {
   const agents = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
   const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf8');
   assert.equal(agents, INIT_AGENTS_MD);
+  assert.doesNotMatch(agents, /src\/(?:routes\.ts|auth\/hooks\.ts|config\.ts)/);
   assert.match(agents, /\| Does your app verify emails\?/);
   assert.match(agents, /invited teams.*group\(\).*team-example/);
   assert.match(agents, /app-managed teams.*member\(\).*teams-without-email-verification/);

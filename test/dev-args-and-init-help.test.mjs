@@ -5,8 +5,6 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUNDLED_SKILLS_PACK } from '../dist/lib/skills-pack.generated.js';
-import { skillNames } from '../dist/lib/skills-pack.js';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
 function run(args) {
@@ -32,8 +30,6 @@ test('dev with its own options still parses (and stops at the missing project li
   assert.doesNotMatch(result.stderr, /too many arguments|unknown option/);
 });
 
-test('init --help names the number of skills it actually installs', () => {
-  const count = skillNames(BUNDLED_SKILLS_PACK).length;
-  assert.ok(count > 0);
-  assert.match(run(['init', '--help']).stdout, new RegExp(`also install ${count} agent skills`));
+test('init --help points to the installed skills and their lock file', () => {
+  assert.match(run(['init', '--help']).stdout, /install agent skills in \.agents\/skills, pinned by skills-lock\.json/);
 });

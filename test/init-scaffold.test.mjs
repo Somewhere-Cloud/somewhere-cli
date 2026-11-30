@@ -181,7 +181,7 @@ test('minimal starter is a small typed frontend, function, and schema', () => {
   assert.match(agents, /public pages from private drafts.*120 seconds/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
   assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
-  assert.match(agents, /After every deploy the platform also runs its own smoke check/);
+  assert.match(agents, /After every deploy the platform runs its own smoke check/);
   assert.match(agents, /app\.refuse\(\[outsider, app\.signedOut\]/);
   assert.match(agents, /preserve edits when a late response arrives/);
   assert.doesNotMatch(agents, /tests\/app-check\.mjs|openAppTest|@playwright\/test/);
@@ -283,7 +283,7 @@ test('the starter teaches one way to test: tests/starter.mjs on the kit, no samp
     const guide = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
     assert.doesNotMatch(guide, /"steps"|"actions"|add-a-note/, 'no check-list or browser-flow tutorial');
     assert.match(guide, /check lists saved in `checks\/`; `somewhere test` shows the result/);
-    assert.match(guide, /test on a preview instead/);
+    assert.match(guide, /for an app with real customers, test on a preview/);
     assert.match(guide, /Keep test IDs when restyling/);
   }
 });

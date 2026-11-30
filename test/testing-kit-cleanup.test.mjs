@@ -202,7 +202,7 @@ test('refuse() checks every user against every request in parallel, one line eac
     assert.match(out, /FAIL reads: outsider GET \/api\/leaky — answered 403 but contains lacks\[0\]/);
     assert.match(out, /RESULT true false/);
     assert.doesNotMatch(out, /PRIVATE/);
-    assert.match(out, /Test users deleted\. Rows your app's routes created during the run stay in its tables unless removed in app\.onCleanup\(\)\./);
+    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables unless removed in app\.onCleanup\(\)\./);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 
@@ -218,5 +218,68 @@ test('a full cap says what to do, with this app’s own commands', async () => {
       await app.done(); process.exitCode = 0;`);
     assert.match(out, /ERR This app already has 25 live test users, from other or unfinished runs, so none were made\. A test user stops counting 24 hours after it was made\./);
     assert.match(out, new RegExp(`somewhere api DELETE /v1/auth/test-users -d '\\{"project_id":"${PROJECT}"`));
+  } finally { await stub.close(); }
+});
+
+test('refuse() covers the data endpoint: an empty scoped read is the refusal, a contract mismatch never is, and a control proves there was something to refuse', async () => {
+  const app = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const owner = (req.headers.cookie ?? '').includes('00000000-0000-4000-8000-000000000000');
+    const signedIn = (req.headers.cookie ?? '').includes('access-secret');
+    let status = 200, text;
+    if (req.url !== '/__sw/data') { status = 404; text = '{}'; }
+    else if (!signedIn) { status = 401; text = '{"error":"AUTH_REQUIRED"}'; }
+    else if (body.table === 'stale') { status = 409; text = '{"error":"DATA_CONTRACT_MISMATCH"}'; }
+    else if (body.operation === 'get') text = JSON.stringify({ data: owner ? { id: '1', title: 'PRIVATE' } : null, access: { filtered: true } });
+    else if (body.operation === 'list') text = JSON.stringify({ data: owner ? [{ id: '1' }] : [], access: { filtered: true } });
+    else { status = 404; text = '{"error":"DATA_NOT_FOUND"}'; }
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(text);
+  });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.address().port}`;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) { answer(200, { prod_fallback: origin }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { owner, outsider } = await app.users('owner', 'outsider');
+      const ok = await app.refuse([outsider, app.signedOut], [['DATA', 'notes', { operation: 'get', id: '1' }], ['DATA', 'notes', { operation: 'list' }],
+        ['DATA', 'notes', { operation: 'delete', id: '1' }]], { lacks: 'PRIVATE', label: 'only the owner', control: owner });
+      const stale = await app.refuse(outsider, [['DATA', 'stale', { operation: 'list' }]], { label: 'stale' });
+      console.log('RESULT', ok, stale);
+      await app.done(); process.exitCode = 0;`);
+    assert.match(out, /PASS only the owner: outsider data notes get/);
+    assert.match(out, /PASS only the owner: signed out data notes list/);
+    assert.match(out, /PASS only the owner: outsider data notes delete/);
+    assert.match(out, /PASS only the owner: control owner data notes get/);
+    assert.match(out, /PASS only the owner: control owner data notes list/);
+    assert.doesNotMatch(out, /control owner data notes delete/, 'a write is never sent as the control');
+    assert.match(out, /FAIL stale: outsider data stale list — expected 401 or 403 or 404, got 409 .*DATA_CONTRACT_MISMATCH/);
+    assert.match(out, /RESULT true false/);
+    assert.doesNotMatch(out, /PRIVATE/);
+  } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
+});
+
+test('app.page() takes Playwright from a path outside the app folder, and says how when it cannot find it', async () => {
+  const stub = await platform();
+  const root = mkdtempSync(join(tmpdir(), 'kit-pw-'));
+  const fake = join(root, 'tools', 'node_modules', 'fake-playwright');
+  mkdirSync(fake, { recursive: true });
+  writeFileSync(join(fake, 'package.json'), JSON.stringify({ name: 'fake-playwright', main: 'index.js' }));
+  writeFileSync(join(fake, 'index.js'), `exports.chromium = { launch: async () => ({ close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {},
+    newPage: async () => ({ goto: async (p) => { console.log('GOTO', baseURL + p); }, locator: () => ({ count: async () => 0, waitFor: async () => {} }) }) }) }) };`);
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp({ playwright: ${JSON.stringify(fake)} });
+      const { a } = await app.users('a');
+      await app.page(a, '/inbox');
+      const missing = await openTestApp();
+      try { await missing.page(null, '/'); } catch (error) { console.log('ERR', error.message); }
+      await missing.done(); await app.done(); process.exitCode = 0;`);
+    assert.match(out, /GOTO https:\/\/swtest-stub\.somewhere\.site\/inbox/);
+    assert.match(out, /ERR app\.page\(\) needs Playwright\. If it is installed outside this folder, pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\)/);
   } finally { await stub.close(); }
 });

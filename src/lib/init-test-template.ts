@@ -19,7 +19,9 @@ try {
   // Your routes, for example:
   // const note = app.expect(await owner.post('/api/notes', { title: 'Draft' }), 200, 'owner adds a note');
   // await app.refuse([outsider, app.signedOut], [['GET', \`/api/notes/\${note.id}\`], ['DELETE', \`/api/notes/\${note.id}\`]], { label: 'only the owner' });
-  // Screen checks (npm install -D playwright): const page = await app.page(owner, '/');
+  // Data endpoint: await app.refuse(outsider, [['DATA', 'notes', { operation: 'get', id: note.id }]], { control: owner });
+  // Screen checks: const page = await app.page(owner, '/'); Playwright comes from this folder, or from
+  // openTestApp({ playwright: '/path/to/node_modules/playwright' }) when it is installed elsewhere.
 } catch (error) {
   app.check('test ran to the end', false, error);
 } finally {

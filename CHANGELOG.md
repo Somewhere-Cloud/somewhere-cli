@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.181
+
+- New projects install the current skills pack.
+- Run the only scheduled task on an app with `somewhere cron run --wait`.
+- Pass Playwright by path to the testing kit, and test denied data reads against an authorized user.
+
 ## 0.38.180
 
 - Keep the CLI’s runtime types aligned with the email verification response.

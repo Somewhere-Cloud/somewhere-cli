@@ -231,11 +231,11 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
   }
   const coverage = check?.not_checked ?? null;
   if (coverage) {
-    if (typeof check?.routes_discovered === 'number') lines.push(`${check.routes_checked ?? 0} of ${check.routes_discovered} app routes had a completed read check.`);
+    if (typeof check?.routes_discovered === 'number') lines.push(check.routes_checked ? `${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.` : `Your ${check.routes_discovered} app routes are checked by your own tests (npm test), not here: this check covers your tables, pages and saved checks/ lists.`);
     const { routes_without_read_check: reads, routes_without_write_check: writes, schedules_not_run: schedules, other } = coverage;
     if (reads === null || writes === null) lines.push('App route coverage could not be listed.');
-    if (reads?.length) lines.push(`${reads.length} ${reads.length === 1 ? 'route' : 'routes'} without a read check (${reads.join(', ')}).`);
-    if (writes?.length) lines.push(`${writes.length} ${writes.length === 1 ? 'route' : 'routes'} without a write check (${writes.join(', ')}).`);
+    if (reads?.length && check?.routes_checked) lines.push(`${reads.length} ${reads.length === 1 ? 'route' : 'routes'} without a read check (${reads.join(', ')}).`);
+    if (writes?.length && check?.routes_checked) lines.push(`${writes.length} ${writes.length === 1 ? 'route' : 'routes'} without a write check (${writes.join(', ')}).`);
     if (schedules === null) lines.push('Registered schedules could not be listed.');
     if (schedules?.length) lines.push(`This check skips scheduled tasks (${schedules.join(', ')}). To verify one on your preview, use ${cliInvocation()} cron run <name> --preview --wait.`);
     if (other.length) lines.push(`Other checks skipped or out of scope: ${other.join(', ')}.`);

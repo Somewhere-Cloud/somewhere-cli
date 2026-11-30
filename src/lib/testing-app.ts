@@ -31,8 +31,14 @@ export type UserSpec = Record<string, { roles?: string[] }>;
 /** `show: true` prints the reply body (or the detail) on a FAIL, with secret-shaped fields hidden. */
 export interface ShowOptions { show?: boolean }
 /** `['DELETE', '/api/comments/1']` or `['POST', '/api/tasks/1/comments', { body: 'x' }]`. */
-export type RefusedRequest = readonly [method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown];
-export interface RefuseOptions { status?: number | readonly number[]; lacks?: string | readonly string[]; label?: string }
+/** A route: `['DELETE', '/api/comments/1']`, `['POST', '/api/tasks/1/comments', { body: 'x' }]`; or the app data
+ *  endpoint: `['DATA', 'contacts', { operation: 'get', id }]`. */
+export type RefusedRequest =
+  | readonly [method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown]
+  | readonly [method: 'DATA', table: string, request: DataRequest];
+/** `control`: a user who must be allowed the same reads (GET routes, data get and list), proving there was something
+ *  to refuse. Writes are never sent as the control. */
+export interface RefuseOptions { status?: number | readonly number[]; lacks?: string | readonly string[]; label?: string; control?: TestActor }
 type Named<K extends string> = { [P in K]: TestActor };
 
 export interface TestInboxMessage extends InboxMessage { links: string[] }
@@ -70,7 +76,9 @@ export interface TestApp {
 }
 
 /** Open the linked deployment or this folder's exact saved preview. */
-export async function openTestApp(options: { preview?: boolean; projectDir?: string } = {}): Promise<TestApp> {
+/** `playwright`: where Playwright is installed when it is not in this folder, e.g. '/opt/tools/node_modules/playwright'
+ *  (or the module itself). Only app.page() uses it. */
+export async function openTestApp(options: { preview?: boolean; projectDir?: string; playwright?: string | object } = {}): Promise<TestApp> {
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
   if (!projectId) throw new Error('Run the test from a linked Somewhere app folder.');
@@ -109,7 +117,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   let routeWrites = 0;
   const open = () => { if (closed) throw new Error('This test app has already been cleaned up.'); };
   const results = new Results();
-  const pages = new Pages(root, origin);
+  const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
     const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
     actors.add(actor);
@@ -261,21 +269,36 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       const allowed = options.status === undefined ? [401, 403, 404] : typeof options.status === 'number' ? [options.status] : options.status;
       const lacks = options.lacks === undefined ? [] : typeof options.lacks === 'string' ? [options.lacks] : options.lacks;
       const label = options.label ?? 'refused';
-      const pairs = callers.flatMap((caller) => requests.map(([method, path, body]) => ({ caller, method, path, body })));
-      const replies = await Promise.allSettled(pairs.map(({ caller, method, path, body }) => {
-        const call = caller[method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'] as (path: string, body?: unknown) => Promise<Reply>;
-        return call(path, body);
-      }));
+      const send = (caller: Caller, request: RefusedRequest): Promise<Reply> => request[0] === 'DATA'
+        ? caller.data(request[1], request[2])
+        : (caller[request[0].toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'] as (path: string, body?: unknown) => Promise<Reply>)(request[1], request[2]);
+      const named = (request: RefusedRequest) => request[0] === 'DATA' ? `data ${request[1]} ${request[2].operation}` : `${request[0]} ${request[1]}`;
+      // A scoped data read answers 200 with nothing in it: that is the refusal. DATA_CONTRACT_* means it never ran.
+      const empty = (reply: Reply) => reply.status === 200 && reply.body && typeof reply.body === 'object'
+        && (reply.body.data === null || (Array.isArray(reply.body.data) && reply.body.data.length === 0));
+      const pairs = callers.flatMap((caller) => requests.map((request) => ({ caller, request })));
+      const replies = await Promise.allSettled(pairs.map(({ caller, request }) => send(caller, request)));
       let all = true;
       replies.forEach((settled, i) => {
-        const { caller, method, path } = pairs[i];
-        const line = `${label}: ${nameOf(caller)} ${method} ${path}`;
+        const { caller, request } = pairs[i];
+        const line = `${label}: ${nameOf(caller)} ${named(request)}`;
         if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
         const reply = settled.value;
         const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
-        if (!allowed.includes(reply.status)) { results.expect(reply, allowed, line); all = false; return; }
+        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply));
+        if (!refused) { results.expect(reply, allowed, line); all = false; return; }
         if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
       });
+      if (options.control) {
+        const reads = requests.filter((request) => request[0] === 'GET' || (request[0] === 'DATA' && (request[2].operation === 'get' || request[2].operation === 'list')));
+        const controls = await Promise.allSettled(reads.map((request) => send(options.control!, request)));
+        controls.forEach((settled, i) => {
+          const line = `${label}: control ${options.control!.name} ${named(reads[i])}`;
+          if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
+          const ok = settled.value.ok && !empty(settled.value);
+          if (!results.check(line, ok, ok ? undefined : settled.value)) all = false;
+        });
+      }
       return all;
     },
     async page(user, path = '/') {
@@ -286,7 +309,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async done() {
       let left: string | undefined;
       try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
-      const rows = routeWrites ? ' Rows your app\'s routes created during the run stay in its tables unless removed in app.onCleanup().' : '';
+      const rows = routeWrites ? ' Rows your app\'s routes created during the run, if any, stay in its tables unless removed in app.onCleanup().' : '';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
     },
@@ -486,15 +509,17 @@ interface Pw { chromium: { launch(): Promise<PwBrowser> } }
 /** One headless browser per test app, from the app folder's own Playwright install. */
 export class Pages {
   private browser?: Promise<PwBrowser>;
-  constructor(private readonly root: string, private readonly origin: string) {}
+  constructor(private readonly root: string, private readonly origin: string, private readonly playwright?: string | object) {}
   async open(state: PlaywrightStorageState, path: string): Promise<PwPage> {
     this.browser ??= (() => {
       const require = createRequire(join(this.root, 'package.json'));
-      let pw: Pw;
-      try { pw = require('playwright') as Pw; } catch {
-        try { pw = require('@playwright/test') as Pw; } catch {
-          throw new Error('app.page() uses Playwright from this folder: npm install -D playwright && npx playwright install chromium');
-        }
+      let pw: Pw | undefined = typeof this.playwright === 'object' ? this.playwright as Pw : undefined;
+      // An explicit path first, then this folder (and NODE_PATH), as Node itself resolves it.
+      for (const name of pw ? [] : [...(typeof this.playwright === 'string' ? [this.playwright] : []), 'playwright', '@playwright/test']) {
+        try { pw = require(name) as Pw; break; } catch { /* try the next */ }
+      }
+      if (!pw?.chromium) {
+        throw new Error('app.page() needs Playwright. If it is installed outside this folder, pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }). Otherwise: npm install -D playwright && npx playwright install chromium');
       }
       return pw.chromium.launch();
     })();

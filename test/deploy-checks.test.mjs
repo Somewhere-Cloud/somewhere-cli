@@ -203,8 +203,8 @@ test('somewhere test with no file runs the platform checks with no local browser
     const scoped = await run([]);
     assert.equal(scoped.status, 0);
     assert.match(scoped.stdout, /^PASS POST \/__sw\/data \(built-in data endpoint\).*HTTP 404.*Access refused\. The owner still sees the same row\.$/m);
-    assert.match(scoped.stdout, /^0 of 1 app routes had a completed read check\.$/m);
-    assert.match(scoped.stdout, /^1 route without a write check \(\/api\/items\/:id\)\.$/m);
+    assert.match(scoped.stdout, /^Your 1 app routes are checked by your own tests \(npm test\), not here: this check covers your tables, pages and saved checks\/ lists\.$/m);
+    assert.doesNotMatch(scoped.stdout, /without a (read|write) check/);
     assert.match(scoped.stdout, /^This check skips scheduled tasks \(daily-digest\)\. To verify one on your preview, use .* cron run <name> --preview --wait\.$/m);
     assert.deepEqual(JSON.parse(scoped.stdout.trim().split('\n').at(-1)), {
       outcome: 'passed', counts: { passed: 1, failed: 0, could_not_check: 0, warnings: 0 },

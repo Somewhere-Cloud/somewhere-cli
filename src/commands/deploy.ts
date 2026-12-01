@@ -1828,7 +1828,9 @@ export function registerDeploy(program: Command) {
         }
         if (err instanceof CliApiError && targetFromLink && !deployAnswered
           && (err.code === 'PROJECT_NOT_FOUND' || (err.code === 'FORBIDDEN' && err.statusCode === 403))) {
-          const message = err.statusCode === 404 ? err.message : formatLinkedProjectAccessRefusal(!tempSession, dir);
+          const message = err.statusCode === 404
+            ? `${err.message} To publish a new project instead and update .somewhere.json, run \`${newProjectCommand(dir)}\`.`
+            : formatLinkedProjectAccessRefusal(!tempSession, dir);
           if (opts.json) {
             printJsonError(err.code, message, {
               ...(platformErrorEnvelope(err)?.extra ?? {}),

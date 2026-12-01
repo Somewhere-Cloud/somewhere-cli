@@ -226,9 +226,10 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     }
   }
 
+  const inlineFileLimit = options.inlineFileLimitBytes ?? MAX_FILE_SIZE;
   // Published text files only; a sensitive file is never a candidate, so its
   // contents are never read here.
-  const corpusFiles = (paths: string[]) => paths.filter((relPath) => isReferenceCorpusPath(relPath) && (sizes.get(relPath) ?? 0) <= MAX_FILE_SIZE).map((relPath) => {
+  const corpusFiles = (paths: string[]) => paths.filter((relPath) => isReferenceCorpusPath(relPath) && (sizes.get(relPath) ?? 0) <= inlineFileLimit).map((relPath) => {
     try {
       return [relPath, readFileSync(join(baseDir, relPath), 'utf-8')] as const;
     } catch {
@@ -286,7 +287,6 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     }
   }
 
-  const inlineFileLimit = options.inlineFileLimitBytes ?? MAX_FILE_SIZE;
   // Size is judged only for files that would be published, after the ignore,
   // privacy and test rules: a large note or log that stays local is not refused.
   for (const relPath of publish) {

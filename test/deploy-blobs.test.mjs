@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { uploadDeployBlobs } from '../dist/lib/deploy-blobs.js';
 import { CliApiError } from '../dist/lib/client.js';
-import { collectFiles } from '../dist/lib/files.js';
+import { collectFiles, MAX_INLINE_DEPLOY_BYTES } from '../dist/lib/files.js';
 
 const cli = fileURLToPath(new URL('../bin/somewhere.js', import.meta.url));
 const projectId = 'swtest-unlisted-blob';
@@ -163,13 +163,13 @@ test('keeps resolved module and CSS assets inline while hashing runtime URLs', (
     writeFileSync(join(dir, 'src/Player.tsx'), `
       import icon from './logo.svg';
       export const Player = () => <video src="/hero.mp4" poster="/logo.svg" />;
-    `);
+    ` + ' '.repeat(6 * 1024 * 1024));
     writeFileSync(join(dir, 'src/site.css'), '.logo { background: url(./pattern.png); }');
     writeFileSync(join(dir, 'src/logo.svg'), '<svg/>');
     writeFileSync(join(dir, 'src/pattern.png'), Buffer.from([1]));
     writeFileSync(join(dir, 'public/logo.svg'), '<svg/>');
     writeFileSync(join(dir, 'public/hero.mp4'), Buffer.alloc(12 * 1024 * 1024));
-    const files = collectFiles(dir, { deployBlobs: true });
+    const files = collectFiles(dir, { deployBlobs: true, inlineFileLimitBytes: MAX_INLINE_DEPLOY_BYTES });
     assert.deepEqual(files.oversize, []);
     assert.deepEqual([...files.blobs.keys()].sort(), ['public/hero.mp4', 'public/logo.svg']);
     assert.ok(files.files['src/logo.svg']);

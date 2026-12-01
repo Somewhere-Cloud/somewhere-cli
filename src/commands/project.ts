@@ -237,7 +237,7 @@ export function registerProject(program: Command) {
         const spinner = opts.json ? null : ora('Restoring...').start();
         try {
           // The deleted project is named the way it was named before: id, subdomain or slug, resolved server-side.
-          const restored = await client.call<{ already_restored?: boolean; note?: string }>(
+          const restored = await client.call<{ restored?: boolean; already_restored?: boolean; note?: string }>(
             'POST',
             `/projects/${encodeURIComponent(nameOrId)}/restore`,
             {},
@@ -247,8 +247,13 @@ export function registerProject(program: Command) {
             printJson(restored);
             return;
           }
-          success(restored?.already_restored ? 'This project is not deleted. Nothing changed.' : 'Restored. It is offline until you deploy it again.');
-          if (!restored?.already_restored && restored?.note) info(restored.note);
+          // Judged by the platform's own field: only a restore that changed the app says "Restored".
+          if (restored?.restored === true) {
+            success('Restored. It is offline until you deploy it again.');
+            if (restored.note) info(restored.note);
+          } else {
+            info(restored?.note ?? 'This project is not deleted. Nothing changed.');
+          }
         } catch (err) {
           spinner?.stop();
           renderDeleteError(err, opts.json);
@@ -275,7 +280,8 @@ export function registerProject(program: Command) {
             printJson(deleted);
             return;
           }
-          success(`Deleted. Restore it within 30 days with ${cliInvocation()} project delete ${project.id} --undo.`);
+          success('Deleted.');
+          printDeleteNote(deleted);
           return;
         }
 
@@ -320,7 +326,8 @@ export function registerProject(program: Command) {
           printJson(deleted);
           return;
         }
-        success(`Deleted. Restore it within 30 days with ${cliInvocation()} project delete ${project.id} --undo.`);
+        success('Deleted.');
+        printDeleteNote(deleted);
       } catch (err) {
         spinner?.stop();
         renderDeleteError(err, opts.json);
@@ -416,6 +423,13 @@ async function requestDeleteConfirmationCode(client: ApiClient, projectId: strin
     'The server did not require a delete confirmation code, so the CLI refused to continue.',
     500,
   );
+}
+
+/** The platform's own sentence about what the delete did and whether it can be restored (it differs for an
+ *  ordinary delete, an immediate erase and an incomplete one), so the CLI never promises more than it. */
+function printDeleteNote(deleted: unknown): void {
+  const note = deleted && typeof deleted === 'object' ? (deleted as { note?: unknown }).note : undefined;
+  if (typeof note === 'string' && note.trim()) info(note);
 }
 
 function confirmProjectDelete(client: ApiClient, projectId: string, code: string): Promise<unknown> {

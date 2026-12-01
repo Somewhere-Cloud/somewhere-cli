@@ -341,7 +341,7 @@ test('project delete --undo restores through POST /projects/:ref/restore, with n
     req.on('end', () => {
       requests.push({ method: req.method, path: new URL(req.url, 'http://127.0.0.1').pathname, body: parseBody(body) });
       if (req.method === 'POST' && req.url === '/v1/projects/swtest-gone/restore') {
-        sendJson(res, 200, { ok: true, data: { restored: true, already_restored: second, project: { id: 'proj_gone', status: 'draft' }, note: 'The app is restored and offline.' } });
+        sendJson(res, 200, { ok: true, data: second ? { restored: false, already_restored: true, note: 'This app is not deleted. Nothing changed.' } : { restored: true, already_restored: false, project: { id: 'proj_gone', status: 'draft' }, note: 'The app is restored and offline.' } });
         second = true;
         return;
       }
@@ -352,9 +352,10 @@ test('project delete --undo restores through POST /projects/:ref/restore, with n
     const first = await run(['project', 'delete', 'swtest-gone', '--undo'], { env });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
     assert.match(first.stdout + first.stderr, /Restored\. It is offline until you deploy it again\./);
-    const again = await run(['project', 'delete', 'swtest-gone', '--undo', '--json'], { env });
+    const again = await run(['project', 'delete', 'swtest-gone', '--undo'], { env });
     assert.equal(again.status, 0);
-    assert.equal(JSON.parse(again.stdout).already_restored, true);
+    assert.doesNotMatch(again.stdout + again.stderr, /Restored\./, 'a repeat is never reported as a restore');
+    assert.match(again.stdout + again.stderr, /Nothing changed/);
   });
   assert.deepEqual(requests.map((r) => `${r.method} ${r.path}`), ['POST /v1/projects/swtest-gone/restore', 'POST /v1/projects/swtest-gone/restore']);
   assert.deepEqual(requests[0].body, {});
@@ -385,4 +386,32 @@ test('project delete --undo with --confirm-code is refused before contacting the
     assert.match(result.stderr, /takes no confirmation code/);
   });
   assert.equal(requests, 0);
+});
+
+test('project delete prints the platform\'s own note, never its own restore promise', async () => {
+  const HOME = mkdtempSync(join(tmpdir(), 'sw-project-delete-note-'));
+  writeConfig(HOME);
+  const note = 'The app is deleted and offline, and its data is being erased for good; this finishes within about an hour, and it cannot be restored.';
+  await withServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/v1/projects/proj_note') {
+        sendJson(res, 200, { ok: true, data: { id: 'proj_note', name: 'Note', subdomain: 'swtest-note', slug: 'swtest-note', is_owner: true } });
+        return;
+      }
+      if (req.method === 'DELETE' && url.pathname === '/v1/projects/proj_note') {
+        sendJson(res, 200, { ok: true, data: { deleted: true, purged: true, note } });
+        return;
+      }
+      sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
+    });
+  }, async (apiUrl) => {
+    const result = await run(['project', 'delete', 'proj_note', '--confirm-code', '123456'], { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    assert.equal(result.status, 0, result.stderr);
+    const out = result.stdout + result.stderr;
+    assert.match(out, /cannot be restored/);
+    assert.doesNotMatch(out, /--undo/);
+  });
 });

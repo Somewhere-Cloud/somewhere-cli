@@ -504,7 +504,7 @@ interface PwLocator { count(): Promise<number>; waitFor(options: { state: 'detac
 interface PwPage { goto(url: string): Promise<unknown>; locator(selector: string): PwLocator; context(): PwContext }
 interface PwContext { newPage(): Promise<PwPage>; close(): Promise<void> }
 interface PwBrowser { newContext(options: { baseURL: string; storageState: PlaywrightStorageState }): Promise<PwContext>; close(): Promise<void> }
-interface Pw { chromium: { launch(): Promise<PwBrowser> } }
+interface Pw { chromium: { launch(options?: { channel: 'chrome' }): Promise<PwBrowser> } }
 
 /** One headless browser per test app, from the app folder's own Playwright install. */
 export class Pages {
@@ -521,7 +521,12 @@ export class Pages {
       if (!pw?.chromium) {
         throw new Error('app.page() needs Playwright. If it is installed outside this folder, pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }). Otherwise: npm install -D playwright && npx playwright install chromium');
       }
-      return pw.chromium.launch();
+      // On macOS the bundled headless shell can launch but fail to render when
+      // its files live on an external volume. Prefer an installed Chrome.
+      const { chromium } = pw;
+      return process.platform === 'darwin'
+        ? chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
+        : chromium.launch();
     })();
     const context = await (await this.browser).newContext({ baseURL: this.origin, storageState: state });
     const page = await context.newPage();

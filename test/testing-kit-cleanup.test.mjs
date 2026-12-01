@@ -270,8 +270,14 @@ test('app.page() takes Playwright from a path outside the app folder, and says h
   const fake = join(root, 'tools', 'node_modules', 'fake-playwright');
   mkdirSync(fake, { recursive: true });
   writeFileSync(join(fake, 'package.json'), JSON.stringify({ name: 'fake-playwright', main: 'index.js' }));
-  writeFileSync(join(fake, 'index.js'), `exports.chromium = { launch: async () => ({ close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {},
-    newPage: async () => ({ goto: async (p) => { console.log('GOTO', baseURL + p); }, locator: () => ({ count: async () => 0, waitFor: async () => {} }) }) }) }) };`);
+  writeFileSync(join(fake, 'index.js'), `exports.chromium = { launch: async (options) => {
+    if (options?.channel === 'chrome') {
+      console.log('CHROME UNAVAILABLE');
+      throw new Error('Chrome is not installed');
+    }
+    return { close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {},
+      newPage: async () => ({ goto: async (p) => { console.log('GOTO', baseURL + p); }, locator: () => ({ count: async () => 0, waitFor: async () => {} }) }) }) };
+  } };`);
   try {
     const { out } = await run(stub.base, `
       const app = await openTestApp({ playwright: ${JSON.stringify(fake)} });
@@ -280,6 +286,7 @@ test('app.page() takes Playwright from a path outside the app folder, and says h
       const missing = await openTestApp();
       try { await missing.page(null, '/'); } catch (error) { console.log('ERR', error.message); }
       await missing.done(); await app.done(); process.exitCode = 0;`);
+    assert.equal(out.includes('CHROME UNAVAILABLE'), process.platform === 'darwin');
     assert.match(out, /GOTO https:\/\/swtest-stub\.somewhere\.site\/inbox/);
     assert.match(out, /ERR app\.page\(\) needs Playwright\. If it is installed outside this folder, pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\)/);
   } finally { await stub.close(); }

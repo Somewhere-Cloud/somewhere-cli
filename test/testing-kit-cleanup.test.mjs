@@ -42,12 +42,12 @@ async function platform(handler) {
   return { base: `http://127.0.0.1:${server.address().port}`, seen, live, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function run(base, script) {
+function run(base, script, extraEnv = {}) {
   const root = mkdtempSync(join(tmpdir(), 'kit-cleanup-'));
   const config = join(root, 'config'); mkdirSync(config);
   writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_stub_token' }));
   writeFileSync(join(root, '.somewhere.json'), JSON.stringify({ project_id: PROJECT }));
-  const env = { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_NO_UPDATE_CHECK: '1' };
+  const env = { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_NO_UPDATE_CHECK: '1', NPM_CONFIG_PREFIX: join(root, 'npm-global'), ...extraEnv };
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', `import { openTestApp } from ${JSON.stringify(testing)};\n${script}`], { cwd: root, env });
     let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
@@ -275,7 +275,7 @@ test('app.page() takes Playwright from a path outside the app folder, and says h
       console.log('CHROME UNAVAILABLE');
       throw new Error('Chrome is not installed');
     }
-    return { close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {},
+    return { close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {}, setDefaultTimeout: (ms) => console.log('TIMEOUT', ms),
       newPage: async () => ({ goto: async (p) => { console.log('GOTO', baseURL + p); }, locator: () => ({ count: async () => 0, waitFor: async () => {} }) }) }) };
   } };`);
   try {
@@ -288,6 +288,59 @@ test('app.page() takes Playwright from a path outside the app folder, and says h
       await missing.done(); await app.done(); process.exitCode = 0;`);
     assert.equal(out.includes('CHROME UNAVAILABLE'), process.platform === 'darwin');
     assert.match(out, /GOTO https:\/\/swtest-stub\.somewhere\.site\/inbox/);
-    assert.match(out, /ERR app\.page\(\) needs Playwright\. If it is installed outside this folder, pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\)/);
+    assert.match(out, /TIMEOUT 10000/, 'a wrong expectation costs 10 s, not 30');
+    assert.match(out, /ERR app\.page\(\) needs Playwright and could not find it here, in NODE_PATH, globally or next to PLAYWRIGHT_BROWSERS_PATH\. Pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\) or set PLAYWRIGHT_MODULE/);
   } finally { await stub.close(); }
+});
+
+test('app.page() finds Playwright installed next to PLAYWRIGHT_BROWSERS_PATH without being told', async () => {
+  const stub = await platform();
+  const tools = mkdtempSync(join(tmpdir(), 'kit-tools-'));
+  const fake = join(tools, 'tools-env', 'node_modules', 'playwright');
+  mkdirSync(fake, { recursive: true });
+  writeFileSync(join(fake, 'package.json'), JSON.stringify({ name: 'playwright', main: 'index.js' }));
+  writeFileSync(join(fake, 'index.js'), `exports.chromium = { launch: async () => ({ close: async () => {}, newContext: async ({ baseURL }) => ({ close: async () => {}, setDefaultTimeout: () => {},
+    newPage: async () => ({ goto: async (p) => { console.log('GOTO', baseURL + p); }, locator: () => ({ count: async () => 0, waitFor: async () => {} }) }) }) }) };`);
+  mkdirSync(join(tools, 'pw-browsers'));
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { a } = await app.users('a');
+      await app.page(a, '/inbox');
+      await app.done(); process.exitCode = 0;`, { PLAYWRIGHT_BROWSERS_PATH: join(tools, 'pw-browsers') });
+    assert.match(out, /GOTO https:\/\/swtest-stub\.somewhere\.site\/inbox/);
+  } finally { await stub.close(); }
+});
+test('refuse() with lacks passes an own-data 200 that leaves the text out, and expectRefused records PASS or FAIL on kit users', async () => {
+  const app = createServer(async (req, res) => {
+    const signedIn = (req.headers.cookie ?? '').includes(fixtureAccessPrefix);
+    const owner = (req.headers.cookie ?? '').includes('00000000-0000-4000-8000-000000000000');
+    let status = 200, text;
+    if (req.url === '/api/me') { status = signedIn ? 200 : 401; text = signedIn ? JSON.stringify({ email: owner ? 'only-for-the-owner' : 'someone-else' }) : '{"error":"AUTH_REQUIRED"}'; }
+    else if (req.url === '/api/notes/1') { status = owner ? 200 : 404; text = owner ? '{"title":"x"}' : '{"error":"NOT_FOUND"}'; }
+    else { status = 404; text = '{}'; }
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(text);
+  });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.address().port}`;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) { answer(200, { prod_fallback: origin }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { owner, outsider } = await app.users('owner', 'outsider');
+      await app.refuse([outsider, app.signedOut], [['GET', '/api/me']], { lacks: 'only-for-the-owner', label: 'own data only' });
+      await app.refuse(owner, [['GET', '/api/me']], { lacks: 'only-for-the-owner', label: 'a leak still fails' });
+      await outsider.session.expectRefused('GET /api/notes/1', undefined, { allowed: owner.session });
+      await owner.session.expectRefused('GET /api/notes/1');
+      await app.done(); process.exitCode = 0;`);
+    assert.match(out, /PASS own data only: outsider GET \/api\/me/);
+    assert.match(out, /PASS own data only: signed out GET \/api\/me/);
+    assert.match(out, /FAIL a leak still fails: owner GET \/api\/me — expected 401 or 403 or 404, got 200/);
+    assert.match(out, /PASS refused: outsider GET \/api\/notes\/1/);
+    assert.match(out, /FAIL refused: owner GET \/api\/notes\/1/);
+    assert.match(out, /3 passed, 2 failed/);
+  } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });

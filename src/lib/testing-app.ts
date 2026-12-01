@@ -10,7 +10,9 @@ import { privateMarker } from './test-response-capture.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
 import { managedFileSession, UserSession } from './test-session.js';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { DataRequest } from './test-session.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
 import { CliApiError } from './client.js';
@@ -120,6 +122,14 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
     const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
+    // On kit users, expectRefused records PASS or FAIL like every other check, instead of passing silently.
+    const refusedAs = session.expectRefused.bind(session) as (...args: unknown[]) => Promise<void>;
+    (session as unknown as { expectRefused: (...args: unknown[]) => Promise<void> }).expectRefused = async (...args: unknown[]) => {
+      const what = typeof args[0] === 'string' ? args[0] : '';
+      const op = args[1] && typeof args[1] === 'object' && 'operation' in (args[1] as object) ? ` ${(args[1] as { operation: string }).operation}` : '';
+      try { await refusedAs(...args); results.check(`refused: ${name} ${what}${op}`, true); }
+      catch (error) { results.check(`refused: ${name} ${what}${op}`, false, error); }
+    };
     actors.add(actor);
     managedFileSession(session, root, id);
     return actor;
@@ -285,7 +295,9 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
         const reply = settled.value;
         const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
-        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply));
+        // With lacks, an own-data answer (2xx) that leaves all of it out counts as hidden.
+        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply))
+          || (lacks.length > 0 && reply.ok && leaked < 0);
         if (!refused) { results.expect(reply, allowed, line); all = false; return; }
         if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
       });
@@ -502,7 +514,7 @@ function replySummary(reply: Reply): string {
 /** Minimal Playwright shapes, so the CLI never depends on Playwright. */
 interface PwLocator { count(): Promise<number>; waitFor(options: { state: 'detached'; timeout: number }): Promise<void> }
 interface PwPage { goto(url: string): Promise<unknown>; locator(selector: string): PwLocator; context(): PwContext }
-interface PwContext { newPage(): Promise<PwPage>; close(): Promise<void> }
+interface PwContext { newPage(): Promise<PwPage>; close(): Promise<void>; setDefaultTimeout(ms: number): void }
 interface PwBrowser { newContext(options: { baseURL: string; storageState: PlaywrightStorageState }): Promise<PwContext>; close(): Promise<void> }
 interface Pw { chromium: { launch(options?: { channel: 'chrome' }): Promise<PwBrowser> } }
 
@@ -512,15 +524,7 @@ export class Pages {
   constructor(private readonly root: string, private readonly origin: string, private readonly playwright?: string | object) {}
   async open(state: PlaywrightStorageState, path: string): Promise<PwPage> {
     this.browser ??= (() => {
-      const require = createRequire(join(this.root, 'package.json'));
-      let pw: Pw | undefined = typeof this.playwright === 'object' ? this.playwright as Pw : undefined;
-      // An explicit path first, then this folder (and NODE_PATH), as Node itself resolves it.
-      for (const name of pw ? [] : [...(typeof this.playwright === 'string' ? [this.playwright] : []), 'playwright', '@playwright/test']) {
-        try { pw = require(name) as Pw; break; } catch { /* try the next */ }
-      }
-      if (!pw?.chromium) {
-        throw new Error('app.page() needs Playwright. If it is installed outside this folder, pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }). Otherwise: npm install -D playwright && npx playwright install chromium');
-      }
+      const pw = findPlaywright(this.root, this.playwright);
       // On macOS the bundled headless shell can launch but fail to render when
       // its files live on an external volume. Prefer an installed Chrome.
       const { chromium } = pw;
@@ -529,6 +533,8 @@ export class Pages {
         : chromium.launch();
     })();
     const context = await (await this.browser).newContext({ baseURL: this.origin, storageState: state });
+    // A wrong expectation costs 10 s, not Playwright's default 30 s.
+    context.setDefaultTimeout(10_000);
     const page = await context.newPage();
     await page.goto(path);
     // Apps on the SDK mark <html data-sw-auth>; wait until it has settled, so a check never races "Loading…".
@@ -542,4 +548,28 @@ export class Pages {
     this.browser = undefined;
     if (browser) await (await browser).close();
   }
+}
+
+/** Playwright, without being told where when it can be found: the path given, PLAYWRIGHT_MODULE or PW_PATH, this
+ *  folder and NODE_PATH (as Node resolves), a tools folder next to PLAYWRIGHT_BROWSERS_PATH, then the global npm folder. */
+function findPlaywright(root: string, given?: string | object): Pw {
+  if (given && typeof given === 'object') return given as Pw;
+  const require = createRequire(join(root, 'package.json'));
+  const load = (name: string) => { try { const pw = require(name) as Pw; return pw?.chromium ? pw : undefined; } catch { return undefined; } };
+  for (const name of [given, process.env.PLAYWRIGHT_MODULE, process.env.PW_PATH, 'playwright', '@playwright/test']) {
+    const pw = name ? load(name) : undefined;
+    if (pw) return pw;
+  }
+  const dirs: string[] = [];
+  const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (browsers) {
+    const parent = dirname(resolve(browsers));
+    dirs.push(join(parent, 'node_modules'), ...readdirSafe(parent).map((entry) => join(parent, entry, 'node_modules')));
+  }
+  try { dirs.push(execFileSync('npm', ['root', '-g'], { encoding: 'utf8', timeout: 5_000 }).trim()); } catch { /* no npm */ }
+  for (const dir of dirs) { const pw = load(join(dir, 'playwright')); if (pw) return pw; }
+  throw new Error('app.page() needs Playwright and could not find it here, in NODE_PATH, globally or next to PLAYWRIGHT_BROWSERS_PATH. Pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }) or set PLAYWRIGHT_MODULE. Or install it: npm install -D playwright && npx playwright install chromium');
+}
+function readdirSafe(dir: string): string[] {
+  try { return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).slice(0, 50); } catch { return []; }
 }

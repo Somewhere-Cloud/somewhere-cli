@@ -87,7 +87,7 @@ const apiUrl = `http://127.0.0.1:${server.address().port}/v1`;
 test.after(() => { server.closeAllConnections(); server.close(); });
 
 function start(args, cwd, HOME) {
-  const child = spawn(process.execPath, [distIndex, ...args], { cwd, env: { ...process.env, HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, NO_COLOR: '1' } });
+  const child = spawn(process.execPath, [distIndex, ...args], { cwd, env: { ...process.env, HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, NO_COLOR: '1' } });
   let out = '';
   child.stdout.on('data', (c) => (out += c));
   child.stderr.on('data', (c) => (out += c));

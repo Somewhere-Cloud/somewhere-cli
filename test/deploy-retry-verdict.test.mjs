@@ -47,7 +47,7 @@ function fixture(name) {
     JSON.stringify({ project_id: `proj_${name}`, name, subdomain: name }) + '\n',
   );
   writeFileSync(join(dir, 'index.html'), `<html><body>${name}</body></html>\n`);
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 
 async function withServer(handler, fn) {
@@ -111,7 +111,7 @@ test('a deploy the platform marks retry:true is sent again, and the second attem
     async (apiUrl) => {
       const result = await run(['deploy'], {
         cwd: dir,
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
       assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
       assert.equal(deployCalls, 2, 'the platform said retry; the CLI must retry exactly once');
@@ -147,7 +147,7 @@ test('retry:false is a refusal — the deploy is not sent twice', async () => {
     async (apiUrl) => {
       const result = await run(['deploy'], {
         cwd: dir,
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
       assert.equal(result.status, 1);
       assert.equal(deployCalls, 1, 'an explicit refusal must never be retried');
@@ -185,7 +185,7 @@ test('publication pending honors Retry-After and confirms the exact release with
     });
   }, async apiUrl => {
     const result = await run(['deploy'], {
-      cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(bodies.length, 3);
@@ -219,7 +219,7 @@ test('publication pending respects a Retry-After date beyond its retry budget', 
     }, { 'Retry-After': new Date(Date.now() + 120_000).toUTCString() });
   }, async apiUrl => {
     const result = await run(['deploy', '--json'], {
-      cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1);
     assert.equal(deployCalls, 1);
@@ -242,7 +242,7 @@ test('a pending response without an exact confirmation target never re-uploads s
     });
   }, async apiUrl => {
     const result = await run(['deploy', '--json'], {
-      cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1);
     assert.equal(deployCalls, 1);
@@ -273,7 +273,7 @@ test('an error body the CLI cannot classify prints the status, the body and the 
     async (apiUrl) => {
       const result = await run(['deploy'], {
         cwd: dir,
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
       const out = result.stdout + result.stderr;
       assert.equal(result.status, 1);
@@ -306,7 +306,7 @@ test('--json carries the correlation ids as machine-readable fields', async () =
     async (apiUrl) => {
       const result = await run(['deploy', '--json'], {
         cwd: dir,
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
       assert.equal(result.status, 1);
       const payload = JSON.parse(result.stdout);

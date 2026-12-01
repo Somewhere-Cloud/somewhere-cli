@@ -113,7 +113,7 @@ test('deploy --json emits the deploy result and exact uploaded paths', async () 
   };
   let deployBody = null;
 
-  const help = await run(['deploy', '--help'], { cwd: fixtureDir, env: { HOME, USERPROFILE: HOME } });
+  const help = await run(['deploy', '--help'], { cwd: fixtureDir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME } });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout.replace(/\s+/g, ' '), /Print the deploy result and its uploaded file list as JSON on stdout/);
 
@@ -131,7 +131,7 @@ test('deploy --json emits the deploy result and exact uploaded paths', async () 
   }, async (apiUrl) => {
     const result = await run(['deploy', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -177,7 +177,7 @@ test('browser --json reports an unhealthy linked-directory URL as EYES passed:fa
   }, async (apiUrl) => {
     const result = await run(['browser', 'https://third-party.test/missing', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 1);
@@ -239,7 +239,7 @@ test('logs --json emits JSONL and maps filters to /logs query params', async () 
       '--endpoint',
       '/api/checkout',
     ], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -301,7 +301,7 @@ test('logs --follow --json suppresses overlapping log IDs across poll cycles', a
     sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
   }, async (apiUrl) => {
     const result = await runFollow(['logs', 'proj_json_logs', '--json', '--follow'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       stop: (fn) => {
         stopFollow = fn;
       },
@@ -349,7 +349,7 @@ test('rollback --json emits JSON errors for API failures', async () => {
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     }, async (apiUrl) => {
       const result = await run(['rollback', 'proj_json_rollback', '--json', '--yes'], {
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
 
       assert.notEqual(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -370,7 +370,7 @@ test('rollback --json emits JSON errors for network failures', async () => {
   const apiUrl = await closedApiUrl();
 
   const result = await run(['rollback', 'proj_json_rollback', '--json', '--yes'], {
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.notEqual(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -404,7 +404,7 @@ test('whoami --json preserves account data without advisor health polling', asyn
     sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
   }, async (apiUrl) => {
     const result = await run(['whoami', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -438,7 +438,7 @@ test('project list --json emits the raw projects response object', async () => {
     sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
   }, async (apiUrl) => {
     const result = await run(['project', 'list', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -459,7 +459,7 @@ test('api accepts explicit --json and emits the parsed response', async () => {
     sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
   }, async (apiUrl) => {
     const result = await run(['api', 'GET', '/v1/projects', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -479,7 +479,7 @@ test('rollback replaces stale snapshot wording while preserving JSON', async () 
     });
   }, async (apiUrl) => {
     const result = await run(['rollback', 'proj_snapshot', '--yes', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     const payload = JSON.parse(result.stdout);
     assert.equal(result.status, 1);
@@ -549,7 +549,7 @@ test('every command advertising --json emits parseable JSON on an error or termi
     for (const args of cases) {
       const result = await run(args, {
         cwd,
-        env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       });
       assert.doesNotThrow(
         () => JSON.parse(result.stdout),
@@ -609,7 +609,7 @@ test('logs --follow keeps polling when the initial query has no matches', async 
     sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
   }, async (apiUrl) => {
     const result = await runFollow(['logs', 'proj_empty', '--json', '--follow', '--since', '15m'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
       stop: (fn) => {
         stopFollow = fn;
       },
@@ -642,7 +642,7 @@ test('init --link --project links an exact existing project non-interactively', 
   }, async (apiUrl) => {
     const result = await run(['init', '--link', '--project', 'existing-app', '--json'], {
       cwd,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -671,7 +671,7 @@ test('init --link refuses to scaffold a live project and leaves existing app fil
     }
     return sendJson(res, 404, { ok: false, error: 'NOT_FOUND' });
   }, async (apiUrl) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() };
     for (const command of [['init', '--link'], ['link']]) {
       const empty = mkdtempSync(join(tmpdir(), 'sw-init-live-link-'));
       const result = await run([...command, '--project', 'live-app', '--json'], { cwd: empty, env });
@@ -731,7 +731,7 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
     });
   }, async (apiUrl) => {
     const env = {
-      HOME,
+      HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
       USERPROFILE: HOME,
       SOMEWHERE_API_URL: apiUrl,
       PATH: starterInstallPath(),
@@ -861,7 +861,7 @@ test('deploy prints a warning once when it also appears in the build log', async
   }, async (apiUrl) => {
     const result = await run(['deploy'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);

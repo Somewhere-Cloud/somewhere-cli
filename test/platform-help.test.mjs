@@ -65,7 +65,7 @@ test('no-config and temporary advisor use the public HTTP contract without proje
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
   };
@@ -134,7 +134,7 @@ test('rejected permanent credential stays on authenticated MCP without anonymous
   const { port } = server.address();
   try {
     const result = await run(['advisor', 'Keep this authenticated', '--no-context'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
     });
@@ -284,7 +284,7 @@ test('advisor, MCP docs topics, and catalog use the authenticated platform help 
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
     SOMEWHERE_DOCS_BASE: `http://127.0.0.1:${port}`,
@@ -509,7 +509,7 @@ test('platform help refreshes an expired access key after an MCP 401 and retries
 
   try {
     const advisor = await run(['advisor', 'Can my session refresh?', '--json'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${mcpPort}/mcp`,
       SOMEWHERE_API_URL: `http://127.0.0.1:${apiPort}`,

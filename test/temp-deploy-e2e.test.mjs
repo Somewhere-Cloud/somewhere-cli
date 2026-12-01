@@ -120,7 +120,7 @@ test('deploy while logged out — mint, auto-create project, claim relay, then s
   const fixtureDir = mkdtempSync(join(tmpdir(), 'sw-temp-e2e-fixture-'));
   writeFileSync(join(fixtureDir, 'index.html'), '<html><body>hi</body></html>\n');
 
-  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+  const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
 
   const first = await run(['deploy'], { cwd: fixtureDir, env });
   assert.equal(first.status, 0, `expected exit 0, got ${first.status}\nstdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -185,7 +185,7 @@ test('deploy --temporary reuses old temp configs without temp_expires_at and kee
   const beforeTempCreateCalls = tempCreateCalls;
   const result = await run(['deploy', '--temporary'], {
     cwd: fixtureDir,
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.equal(result.status, 0, `expected exit 0, got ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -203,7 +203,7 @@ test('deploy --json with no stored credential deploys and emits the anonymous co
 
   const result = await run(['deploy', '--json'], {
     cwd: fixtureDir,
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.equal(result.status, 0, `expected exit 0, got ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -246,7 +246,7 @@ test('--temporary while logged in and unlinked takes the temporary path, no link
 
   const beforeTempCreate = tempCreateCalls;
   const beforeProjects = projectsCalls;
-  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+  const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
 
   const first = await run(['deploy', '--temporary'], { cwd: fixtureDir, env });
   assert.equal(first.status, 0, `expected exit 0, got ${first.status}\nstdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -293,7 +293,7 @@ test('logged in and linked with NO flag still deploys to the account, unchanged'
   const beforeProjects = projectsCalls;
   const result = await run(['deploy'], {
     cwd: fixtureDir,
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.equal(result.status, 0, `expected exit 0, got ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -317,7 +317,7 @@ test('signed-in deploy --json prints the server result unchanged, with no claim 
   const beforeTempCreate = tempCreateCalls;
   const result = await run(['deploy', '--json'], {
     cwd: fixtureDir,
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.equal(result.status, 0, `expected exit 0, got ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -333,7 +333,7 @@ test('deploy rejects an empty directory locally while static-only and functions-
   const emptyDir = mkdtempSync(join(tmpdir(), 'sw-empty-deploy-tree-'));
   const empty = await run(['deploy'], {
     cwd: emptyDir,
-    env: { HOME: emptyHome, USERPROFILE: emptyHome, SOMEWHERE_API_URL: apiUrl },
+    env: { HOME: emptyHome, SOMEWHERE_CONFIG_DIR: `${emptyHome}/.somewhere`, USERPROFILE: emptyHome, SOMEWHERE_API_URL: apiUrl },
   });
 
   assert.equal(empty.status, 1);
@@ -362,7 +362,7 @@ test('deploy rejects an empty directory locally while static-only and functions-
     const beforeDeploys = deployCalls;
     const result = await run(['deploy'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(
       result.status,
@@ -376,7 +376,7 @@ test('deploy rejects an empty directory locally while static-only and functions-
 test('deploy help sends readers to the reported expiry', async () => {
   const home = mkdtempSync(join(tmpdir(), 'sw-temp-help-home-'));
   const result = await run(['deploy', '--help'], {
-    cwd: home, env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+    cwd: home, env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
   });
   assert.equal(result.status, 0, result.stderr);
   const help = result.stdout.replace(/\s+/g, ' ');
@@ -392,7 +392,7 @@ test('the first temporary deploy after signed-out init uses the chosen name on b
     const bin = join(base, 'bin');
     for (const dir of [cwd, home, bin]) mkdirSync(dir);
     writeFileSync(join(bin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl, PATH: bin + ':' + process.env.PATH };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl, PATH: bin + ':' + process.env.PATH };
     if (serverAssignsHostname) {
       projectReply = request => ({ id: 'proj_e2e_1', name: request.name, subdomain: 'planner-notes-0123456789ab', status: 'draft' });
     }
@@ -423,7 +423,7 @@ test('an existing temporary project with the same name is never adopted or overw
   projectReply = request => ({ id: 'already-live', name: request.name, subdomain: 'planner-notes-0123456789ab', status: 'active' });
   const before = deployCalls;
   try {
-    const result = await run(['deploy', '--force'], { cwd, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['deploy', '--force'], { cwd, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, /A temporary project already uses this name/);
     assert.equal(deployCalls, before);

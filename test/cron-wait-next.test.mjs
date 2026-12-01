@@ -84,7 +84,7 @@ async function withTransport(t, handler, fn, options = {}) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}`;
-  try { await fn({ HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: `${url}/mcp`, SOMEWHERE_API_URL: `${url}/v1` }, calls); }
+  try { await fn({ HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: `${url}/mcp`, SOMEWHERE_API_URL: `${url}/v1` }, calls); }
   finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
 

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { packCli } from './pack-cli.mjs';
@@ -18,12 +18,17 @@ try {
   const installed = join(fixture, 'node_modules', '@somewhere-cloud', 'cli');
   console.log(`Testing packed CLI ${tarball} installed in an isolated prefix.`);
   const hook = new URL('./use-packed-entrypoints.mjs', import.meta.url);
+  // Direct imports of private test helpers also get a disposable home.
+  const home = join(fixture, 'home');
+  mkdirSync(home, { mode: 0o700 });
   const result = spawnSync(process.execPath, [
     '--test', '--test-concurrency=1', 'test/*.test.mjs',
   ], {
     stdio: 'inherit',
     env: {
       ...process.env,
+      HOME: home, USERPROFILE: home,
+      SOMEWHERE_CONFIG_DIR: join(home, '.somewhere'),
       SOMEWHERE_TEST_PACKED_CLI: installed,
       SOMEWHERE_TEST_PACKED_TARBALL: tarball,
       NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + hook.href].filter(Boolean).join(' '),

@@ -35,7 +35,7 @@ function setup(prefix) {
     JSON.stringify({ token: 'smt_origins', user: { email: 'dev@example.com', username: 'dev' } }) + '\n',
   );
   const cwd = mkdtempSync(join(tmpdir(), `${prefix}-fixture-`));
-  return { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd };
+  return { env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd };
 }
 
 // Parity finding #3 — the advisor recommended `somewhere project

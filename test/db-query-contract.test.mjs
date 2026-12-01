@@ -35,7 +35,7 @@ test('db query displays canonical rows/writes and preserves JSON and errors', as
     `;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       cwd: new URL('..', import.meta.url),
-      env: { ...process.env, HOME: home, USERPROFILE: home,
+      env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home,
         SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`,
         FIXTURE_ARGS: JSON.stringify(json ? ['--json'] : []), NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],

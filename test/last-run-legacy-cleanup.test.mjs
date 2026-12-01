@@ -37,7 +37,7 @@ function seed(dir) {
 function start(args, { configDir, home }) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`,
     SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1', NO_COLOR: '1' };
-  if (configDir) env.SOMEWHERE_CONFIG_DIR = configDir; else delete env.SOMEWHERE_CONFIG_DIR;
+  env.SOMEWHERE_CONFIG_DIR = configDir;
   const child = spawn(process.execPath, [cli, ...args], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env });
   let out = '';
   child.stdout.on('data', (v) => { out += v; }); child.stderr.on('data', (v) => { out += v; });
@@ -66,10 +66,10 @@ for (const args of [['--help'], ['--version'], ['no-such-command', 'x'], ['deplo
   });
 }
 
-test('default config dir (~/.somewhere) is cleaned too', async () => {
+test('an explicit config dir under the fixture home is cleaned too', async () => {
   const home = mkdtempSync(join(tmpdir(), 'sw-legacy-home-'));
   seed(join(home, '.somewhere'));
-  const result = await start(['--version'], { home }).done;
+  const result = await start(['--version'], { home, configDir: join(home, '.somewhere') }).done;
   assertCleaned(join(home, '.somewhere'), result.out());
 });
 

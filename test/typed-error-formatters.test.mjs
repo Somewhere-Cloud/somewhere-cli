@@ -33,7 +33,7 @@ function run(args, base = `http://127.0.0.1:${server.address().port}`) {
   writeFileSync(join(home, '.somewhere', 'config.json'), JSON.stringify({ token: 'smt_stored', user: { email: 'fmt@example.test' } }));
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cli, ...args], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: {
-      ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: '', SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_MCP_URL: `${base}/mcp`,
+      ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_MCP_URL: `${base}/mcp`,
       SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1', NO_COLOR: '1',
     } });
     let stdout = '', stderr = '';

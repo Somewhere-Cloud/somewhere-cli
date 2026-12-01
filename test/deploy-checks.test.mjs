@@ -76,7 +76,7 @@ test('a deploy with checks returns at once: one line saying the check is running
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const apiUrl = `http://127.0.0.1:${s.address().port}/v1`;
   const run = (extra) => new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, [distIndex, 'deploy', '--project', PROJECT, ...extra], { cwd: dir, env: { ...process.env, HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' } });
+    const child = spawn(process.execPath, [distIndex, 'deploy', '--project', PROJECT, ...extra], { cwd: dir, env: { ...process.env, HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' } });
     let stdout = ''; let stderr = '';
     child.stdout.on('data', (c) => (stdout += c)); child.stderr.on('data', (c) => (stderr += c));
     child.on('close', (status) => resolvePromise({ status, stdout, stderr }));
@@ -171,7 +171,7 @@ test('somewhere test with no file runs the platform checks with no local browser
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const apiUrl = `http://127.0.0.1:${s.address().port}/v1`;
   const run = (extra) => new Promise((resolvePromise) => {
-    const child = spawn(process.execPath, [distIndex, 'test', ...extra], { cwd: dir, env: { ...process.env, HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' } });
+    const child = spawn(process.execPath, [distIndex, 'test', ...extra], { cwd: dir, env: { ...process.env, HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' } });
     let stdout = ''; let stderr = '';
     child.stdout.on('data', (c) => (stdout += c)); child.stderr.on('data', (c) => (stderr += c));
     child.on('close', (status) => resolvePromise({ status, stdout, stderr }));

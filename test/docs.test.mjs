@@ -222,7 +222,7 @@ function emptyCredentialHome() {
 test('docs schema resolves the canonical declared-data page; unknown topics still fail', async () => {
   const home = emptyCredentialHome();
   await withManifest(async (base) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_DOCS_BASE: base,
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_DOCS_BASE: base,
       SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' };
     const result = await run(['docs', 'Schema', '--json'], env);
     assert.equal(result.status, 0, result.stderr);
@@ -240,7 +240,7 @@ test('docs <topic> returns exact manifest pages with NO credential present', asy
   const home = emptyCredentialHome();
   await withManifest(async (base) => {
     const declared = await run(['docs', 'declared-data'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_DOCS_BASE: base,
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -254,7 +254,7 @@ test('docs <topic> returns exact manifest pages with NO credential present', asy
     assert.doesNotMatch(declared.stdout, /Canonical database body/);
 
     const authClient = await run(['docs', 'auth-client'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_DOCS_BASE: base,
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -272,7 +272,7 @@ test('docs <topic> --json returns the exact public manifest page in an envelope'
   const home = emptyCredentialHome();
   await withManifest(async (base) => {
     const result = await run(['docs', 'setup', '--json'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_DOCS_BASE: base,
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -295,7 +295,7 @@ test('an unknown topic names closest topics instead of demanding a login', async
   const home = emptyCredentialHome();
   await withManifest(async (base) => {
     const result = await run(['docs', 'declared-dat'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_DOCS_BASE: base,
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -337,7 +337,7 @@ test('a manifest page without a body fails precisely instead of substituting ano
   const { port } = server.address();
   try {
     const result = await run(['docs', 'auth-client'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_DOCS_BASE: `http://127.0.0.1:${port}`,
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -393,7 +393,7 @@ test('published topic views share plain progress text and allow a summary on cap
 test('default docs summarize for terminals and captured stdout; --full returns the full topic', async () => {
   const home = emptyCredentialHome();
   const env = (base) => ({
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_DOCS_BASE: base,
     SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -513,7 +513,7 @@ test('absent, empty and invalid indexes fail without including body; defaults an
 test('plain and JSON recovery are bounded, deterministic and executable without model calls', async () => {
   const home = emptyCredentialHome();
   await withManifest(async (base) => {
-    const env = { HOME: home, SOMEWHERE_DOCS_BASE: base, SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_DOCS_BASE: base, SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' };
     for (const json of [false, true]) {
       for (const [args, code, hint] of [
         [['sw.data', '--section', 'readz'], 'DOCS_SECTION_NOT_FOUND', 'somewhere docs sw.data --section <id>'],
@@ -609,7 +609,7 @@ test('authenticated sections stay on MCP; failures, old full responses and missi
 test('public command bounds large parents in JSON/plain while exact leaves and full remain retrievable', async () => {
   const home = emptyCredentialHome(), page = largePage();
   await withManifest(async (base) => {
-    const env = { HOME: home, SOMEWHERE_DOCS_BASE: base, SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1' };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_DOCS_BASE: base, SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1' };
     for (const json of [false, true]) {
       for (const args of [['--section', 'database-rows-and-app-responses'], ['--section', 'query-rows-2'], ['--full']]) {
         const result = await run(['docs', 'sw.db', ...args, ...(json ? ['--json'] : [])], env);
@@ -650,7 +650,7 @@ test('docs pull writes every topic explicitly and docs warns when the copy ages'
   const home = emptyCredentialHome();
   const project = mkdtempSync(join(tmpdir(), 'sw-docs-project-'));
   const options = { cwd: project };
-  const env = { HOME: home, SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' };
+  const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' };
   const manifest = { ...MANIFEST };
   manifest.pages = [...manifest.pages, { id: 'sw.rateLimit', title: 'Rate limits', section: null, body: 'Rate limit a request.' }];
   await withManifest(async (base) => {

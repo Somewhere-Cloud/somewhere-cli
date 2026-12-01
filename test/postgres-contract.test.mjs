@@ -73,7 +73,7 @@ function harness(t) {
       env: {
         ...process.env,
         FIXTURE_CWD: cwd ?? home,
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         NO_COLOR: '1',
         CI: '1',

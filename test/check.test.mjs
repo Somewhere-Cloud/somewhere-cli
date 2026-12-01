@@ -304,7 +304,7 @@ test('deploy-check without a project runs locally, needs no login, and never cal
   const dir = mkdtempSync(join(tmpdir(), 'sw-check-app-'));
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>x</title>');
   lastRequest = null;
-  const env = { ...process.env, HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}` };
+  const env = { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}` };
   const local = spawnSync(process.execPath, [cliBin, 'deploy-check', '--json'], { cwd: dir, env, encoding: 'utf8' });
   assert.equal(local.status, 0, local.stderr);
   const body = JSON.parse(local.stdout);

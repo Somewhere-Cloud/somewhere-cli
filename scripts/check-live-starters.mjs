@@ -1,5 +1,6 @@
 // Deploy the exact release tarball with disposable credentials. Only safe
 // status fields are printed: full deploy JSON contains the private claim link.
+import { requireFixtureCliConfig } from './fixture-cli-config.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -28,7 +29,7 @@ function run(label, command, args, cwd, env) {
   console.log(label);
   const start = performance.now();
   return new Promise((resolveResult, reject) => {
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd, env: requireFixtureCliConfig(env), stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '', stderr = '';
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, 240_000);

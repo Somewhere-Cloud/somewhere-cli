@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // SOMEWHERE_CONFIG_DIR selects the CLI config root without changing HOME, so a
@@ -72,14 +72,39 @@ async function installHost(host, extraEnv) {
   return home;
 }
 
-test('mcp install carries SOMEWHERE_CONFIG_DIR into the host entry, and only when set', async () => {
+test('mcp install carries the fixture config directory into the host entry', async () => {
   const root = join(mkdtempSync(join(tmpdir(), 'sw-configdir-mcp-root-')), 'cfg');
   const withOverride = { SOMEWHERE_CONFIG_DIR: root };
-  const withoutOverride = { SOMEWHERE_CONFIG_DIR: '' };
   for (const [host, file] of [['claude-code', '.claude.json'], ['cursor', join('.cursor', 'mcp.json')]]) {
     const scoped = JSON.parse(readFileSync(join(await installHost(host, withOverride), file), 'utf8')).mcpServers.somewhere;
     assert.deepEqual(scoped, { command: 'somewhere', args: ['mcp'], env: { SOMEWHERE_CONFIG_DIR: root } }, host);
-    const plain = JSON.parse(readFileSync(join(await installHost(host, withoutOverride), file), 'utf8')).mcpServers.somewhere;
-    assert.deepEqual(plain, { command: 'somewhere', args: ['mcp'] }, `${host} default entry unchanged`);
+  }
+});
+
+test('the test harness refuses missing or blank CLI config before the executable runs', () => {
+  const hook = fileURLToPath(new URL('../scripts/use-packed-entrypoints.mjs', import.meta.url));
+  const home = mkdtempSync(join(tmpdir(), 'sw-configdir-refusal-home-'));
+  for (const unset of [undefined, '   ']) {
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    if (unset === undefined) delete env.SOMEWHERE_CONFIG_DIR;
+    else env.SOMEWHERE_CONFIG_DIR = unset;
+    if (process.env.SOMEWHERE_TEST_PACKED_CLI) {
+      const launchEnv = { ...env, NODE_OPTIONS: '' };
+      assert.throws(
+        () => spawnSync(process.execPath, [cliBin, '--version'], { env: launchEnv }),
+        /CLI fixture requires SOMEWHERE_CONFIG_DIR/,
+      );
+      assert.throws(
+        () => spawnSync(process.execPath, ['bin/somewhere.js', '--version'], { cwd: new URL('../', import.meta.url), env: launchEnv }),
+        /CLI fixture requires SOMEWHERE_CONFIG_DIR/,
+      );
+    }
+    // An external launcher can still use the loader to guard the child before it loads the CLI.
+    const childSource = `import { spawnSync } from 'node:child_process'; const child = spawnSync(process.execPath, JSON.parse(process.argv[1]), { stdio: 'inherit' }); process.exitCode = child.status;`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', childSource, JSON.stringify(['--import', hook, cliBin, '--version'])], { env: { ...env, NODE_OPTIONS: '' }, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /CLI fixture requires SOMEWHERE_CONFIG_DIR/);
+    assert.equal(result.stdout, '');
+    assert.equal(existsSync(join(home, '.somewhere')), false);
   }
 });

@@ -95,7 +95,7 @@ test('wrong-account preview emits only a typed refusal and never the caller proj
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
     SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
@@ -188,7 +188,7 @@ async function runTypedPreviewRefusal({ projectData, statusData, expected, sourc
   const { port } = server.address();
   try {
     const result = await run(['preview', '--project', 'preview-project', '--json'], source, {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,

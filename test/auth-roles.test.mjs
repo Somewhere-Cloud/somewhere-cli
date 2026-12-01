@@ -61,7 +61,7 @@ test('grant by address: one POST /auth/app-roles/grant with email, role and the 
     calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: await readBody(req) });
     json(res, 201, { ok: true, data: { user_id: 'u1', email: 'ann@example.test', email_verified: false, role: 'staff', granted_by: 'developer', grant_source: 'platform_admin', created_at: 1, already_granted: false } });
   }, async (base) => {
-    const r = await run(['auth', 'roles', 'grant', 'ann@example.test', 'staff', '--project', 'my-app'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base } });
+    const r = await run(['auth', 'roles', 'grant', 'ann@example.test', 'staff', '--project', 'my-app'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base } });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].method, 'POST');
@@ -79,7 +79,7 @@ test('grant by user id uses user_id; a repeat is reported as already held; --jso
     bodies.push(await readBody(req));
     json(res, 200, { ok: true, data: { user_id: 'u1', email: 'ann@example.test', email_verified: true, role: 'staff', granted_by: 'developer', grant_source: 'platform_admin', created_at: 1, already_granted: true } });
   }, async (base) => {
-    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base };
+    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base };
     const r = await run(['auth', 'roles', 'grant', 'u1', 'staff', '-p', 'my-app'], { env });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(bodies[0], { project_id: 'my-app', user_id: 'u1', role: 'staff' });
@@ -97,7 +97,7 @@ test('revoke: POST /auth/app-roles/revoke; revoked:false says nothing changed', 
     assert.equal(req.url, '/v1/auth/app-roles/revoke');
     json(res, 200, { ok: true, data: { user_id: 'u1', email: 'ann@example.test', role: 'staff', revoked: n++ === 0 } });
   }, async (base) => {
-    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base };
+    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base };
     const a = await run(['auth', 'roles', 'revoke', 'ann@example.test', 'staff', '-p', 'my-app'], { env });
     assert.equal(a.status, 0, a.stderr);
     assert.match(a.stdout, /no longer holds the staff role/);
@@ -116,7 +116,7 @@ test('list: GET /auth/app-roles with filters, follows next_cursor, prints every 
       : { items: [{ user_id: 'u2', email: 'bob@example.test', email_verified: true, role: 'staff', granted_by: 'u9', grant_source: 'platform_admin', created_at: 2 }], next_cursor: null, declared_roles: ['staff'] };
     json(res, 200, { ok: true, data: page });
   }, async (base) => {
-    const r = await run(['auth', 'roles', 'list', '-p', 'my-app', '--role', 'staff', '--user', 'ann@example.test'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base } });
+    const r = await run(['auth', 'roles', 'list', '-p', 'my-app', '--role', 'staff', '--user', 'ann@example.test'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base } });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(urls.length, 2, 'both pages were read');
     const first = new URL(`http://x${urls[0]}`);
@@ -137,7 +137,7 @@ test('a platform refusal is the command error with its code, exit 1; --json prin
     await readBody(req);
     json(res, 404, { ok: false, error: 'USER_NOT_FOUND', message: 'No app user signed up with that exact address in this project.' });
   }, async (base) => {
-    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base };
+    const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base };
     const r = await run(['auth', 'roles', 'grant', 'nobody@example.test', 'staff', '-p', 'my-app'], { env });
     assert.equal(r.status, 1);
     assert.match(r.stderr + r.stdout, /USER_NOT_FOUND/);
@@ -150,7 +150,7 @@ test('a platform refusal is the command error with its code, exit 1; --json prin
 test('no project: refused before any request', async () => {
   let called = false;
   await withServer(async (req, res) => { called = true; json(res, 200, { ok: true, data: {} }); }, async (base) => {
-    const r = await run(['auth', 'roles', 'list'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_API_URL: base }, cwd: mkdtempSync(join(tmpdir(), 'sw-auth-roles-unlinked-')) });
+    const r = await run(['auth', 'roles', 'list'], { env: { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base }, cwd: mkdtempSync(join(tmpdir(), 'sw-auth-roles-unlinked-')) });
     assert.equal(r.status, 1);
     assert.match(r.stderr + r.stdout, /No project/);
     assert.equal(called, false);

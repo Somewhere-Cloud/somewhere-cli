@@ -61,7 +61,7 @@ function run(args, { cwd, home, apiUrl }) {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         SOMEWHERE_API_URL: apiUrl,
         CI: '1',

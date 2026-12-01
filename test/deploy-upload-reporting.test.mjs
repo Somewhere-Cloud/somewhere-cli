@@ -57,7 +57,7 @@ function project() {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
   }
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 
 /** One fake platform. `warnings` is what this server version says. */
@@ -101,7 +101,7 @@ for (const [label, warnings] of [['a server that names private files', [SERVER_W
   test(`deploy with ${label}: uploads referenced subfolders, holds back local files, and reports server warnings`, async () => {
     const { HOME, dir } = project();
     await withPlatform(warnings, async (apiUrl, requests) => {
-      const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+      const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
       const first = await run(['deploy'], { cwd: dir, env });
       assert.equal(first.status, 0, first.all);
       assert.equal(first.stdout.split(/\r?\n/).filter(line => line === SCHEMA_NOTE).length, 1);
@@ -148,7 +148,7 @@ for (const [label, warnings] of [['a server that names private files', [SERVER_W
 test('deploy --json prints the raw response plus the exact uploaded paths, warnings included', async () => {
   const { HOME, dir } = project();
   await withPlatform([SERVER_WARNING], async (apiUrl, requests, deployData) => {
-    const result = await run(['deploy', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['deploy', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 0, result.all);
     assert.deepEqual(JSON.parse(result.stdout), { ...deployData, uploaded: { static_files: EXPECTED_UPLOAD, functions: [] } });
     assert.deepEqual(uploaded(requests.find((r) => r.url === '/v1/deploy')), EXPECTED_UPLOAD);
@@ -158,7 +158,7 @@ test('deploy --json prints the raw response plus the exact uploaded paths, warni
 test('deploy --dry-run sends the same upload and prints the server warning as sent', async () => {
   const { HOME, dir } = project();
   await withPlatform([SERVER_WARNING], async (apiUrl, requests) => {
-    const result = await run(['deploy', '--dry-run'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['deploy', '--dry-run'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 0, result.all);
     const dry = requests.find((r) => r.url === '/v1/deploy');
     assert.equal(dry.body.dry_run, true);
@@ -166,7 +166,7 @@ test('deploy --dry-run sends the same upload and prints the server warning as se
     assert.equal(result.all.split(SERVER_WARNING).length - 1, 1);
     assert.doesNotMatch(result.all, /A deploy publishes your app/);
     assert.match(result.all, /Uploaded: index\.html, src\/main\.js/);
-    const json = await run(['deploy', '--dry-run', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const json = await run(['deploy', '--dry-run', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(json.status, 0, json.all);
     assert.deepEqual(JSON.parse(json.stdout).uploaded, { static_files: EXPECTED_UPLOAD, functions: [] });
   });
@@ -175,7 +175,7 @@ test('deploy --dry-run sends the same upload and prints the server warning as se
 test('deploy-check sends the same upload, names held-back root files truthfully, and passes warnings through', async () => {
   const { HOME, dir } = project();
   await withPlatform([SERVER_WARNING], async (apiUrl, requests) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const human = await run(['deploy-check'], { cwd: dir, env });
     assert.equal(human.status, 0, human.all);
     const check = requests.find((r) => r.url === '/v1/deploy/check');
@@ -196,7 +196,7 @@ test('non-TTY deploy prints collection once across all preflight warnings and ke
   writeFileSync(join(dir, 'server.js'), 'const app = {}; app.listen(3000);\n');
   symlinkSync(join(dir, 'index.html'), join(dir, 'linked.html'));
   await withPlatform([SERVER_WARNING], async (apiUrl, requests, deployData) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const human = await run(['deploy'], { cwd: dir, env });
     assert.equal(human.status, 0, human.all);
     assert.equal(human.stderr.split('Collecting files...').length - 1, 1, human.all);
@@ -246,7 +246,7 @@ export const GET = () => { sw.auth.server.grantRole(); return VALUE; };
 `;
     writeFileSync(route, source.replace('VALUE', 'missing'));
     await withPlatform([], async (apiUrl, requests) => {
-      const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+      const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
       const checked = await run(['typecheck', '--project', '--json'], { cwd: dir, env });
       assert.equal(checked.status, 1, checked.all);
       const verdict = JSON.parse(checked.stdout);

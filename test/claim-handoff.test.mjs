@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 const home = mkdtempSync(join(tmpdir(), 'sw-claim-handoff-'));
 process.env.HOME = home;
+process.env.SOMEWHERE_CONFIG_DIR = `${home}/.somewhere`;
 const configDir = join(home, '.somewhere');
 mkdirSync(configDir, { recursive: true });
 const configPath = join(configDir, 'config.json');

@@ -55,7 +55,7 @@ function fixture() {
     source_base: { project_id: PROJECT, release_id: 'rel_old', at: '2026-11-15T00:00:00.000Z' },
     last_deploy: { project_id: PROJECT, last_deployed_version: 7, at: '2026-11-15T00:00:00.000Z', release_id: 'rel_old' },
   }, null, 2) + '\n');
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 const link = (f) => JSON.parse(readFileSync(join(f.dir, '.somewhere.json'), 'utf8'));
 const sendJson = (res, status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
@@ -86,7 +86,7 @@ async function withServer(handler, fn) {
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   try { return await fn(`http://127.0.0.1:${s.address().port}/v1`); } finally { await new Promise((r) => s.close(r)); }
 }
-const deploy = (f, apiUrl, extra = []) => run(['deploy', '--yes', ...extra], { cwd: f.dir, env: { HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+const deploy = (f, apiUrl, extra = []) => run(['deploy', '--yes', ...extra], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
 const corrected = { project_id: PROJECT, version: 9, url: 'https://live-409.somewhere.site', has_functions: false, release_id: 'rel_fix', active_release_id: 'rel_fix', base_release_id: 'rel_new', status: 'success' };
 
 test('live refusals are recognised only when production serves the refused release', () => {

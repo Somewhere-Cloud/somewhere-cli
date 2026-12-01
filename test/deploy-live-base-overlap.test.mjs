@@ -38,7 +38,7 @@ function fixture(link) {
   writeLogin(HOME);
   writeFileSync(join(dir, 'index.html'), '<html><body>live base overlap</body></html>\n');
   if (link) writeFileSync(join(dir, '.somewhere.json'), JSON.stringify(link, null, 2) + '\n');
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 function sendJson(res, status, payload) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); }
 
@@ -86,7 +86,7 @@ async function withServer(handler, fn) {
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   try { return await fn(`http://127.0.0.1:${s.address().port}/v1`); } finally { await new Promise((r) => s.close(r)); }
 }
-const deploy = (f, apiUrl, extra = []) => run(['deploy', '--project', ...extra, '--json'], { cwd: f.dir, env: { HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+const deploy = (f, apiUrl, extra = []) => run(['deploy', '--project', ...extra, '--json'], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
 
 test('uuid --project, unlinked folder, unpublished project: the base read overlaps the resolve and declares the first version', async () => {
   const f = fixture(); const srv = server({ unpublished: [UUID] });
@@ -154,7 +154,7 @@ test('--force, a slug ref and a linked folder with a recorded base keep their ex
   // --force: no live-base read at all.
   { const f = fixture(); const srv = server({ holdResolve: false });
     await withServer(srv.handler, async (apiUrl) => {
-      const r = await run(['deploy', '--project', UUID, '--force', '--yes', '--json'], { cwd: f.dir, env: { HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+      const r = await run(['deploy', '--project', UUID, '--force', '--yes', '--json'], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
       assert.equal(r.status, 0, r.stderr);
       assert.deepEqual(srv.gets(), [`GET /v1/projects/${UUID}`]);
     }); }

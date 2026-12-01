@@ -82,7 +82,7 @@ test('auth export directs owners to migration support when the platform refuses 
     res.writeHead(501, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'AUTH_FEATURE_UNAVAILABLE', message: 'This auth feature is not available.' }));
   }, async (apiUrl) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl };
     const args = ['auth', 'export', 'project-a', '--output', output];
     const text = await run(args, { env });
     assert.equal(text.status, 1);
@@ -121,7 +121,7 @@ test('auth export writes credentials only to a new mode-0600 file', async () => 
     }));
   }), async (apiUrl) => {
     const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: '482917\n',
     });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -181,7 +181,7 @@ test('auth export awaits code supplied through piped stdin after approval comple
     }));
   }), async (apiUrl) => {
     const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: '482917\n',
       inputAfter: approvalCompleted,
     });
@@ -205,7 +205,7 @@ test('auth export refuses overwrite before requesting approval', async () => {
     res.end();
   }, async (apiUrl) => {
     const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: '482917\n',
     });
     assert.notEqual(result.status, 0);
@@ -236,7 +236,7 @@ test('auth export removes its reserved file on denial and never prints response 
     }));
   }), async (apiUrl) => {
     const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: '000000\n',
     });
     assert.notEqual(result.status, 0);
@@ -264,7 +264,7 @@ test('auth export does not replay an ambiguously completed one-time download', a
     req.socket.destroy();
   }), async (apiUrl) => {
     const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: '482917\n',
     });
     assert.notEqual(result.status, 0);

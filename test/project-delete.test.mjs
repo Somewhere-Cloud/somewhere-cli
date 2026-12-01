@@ -125,7 +125,7 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
     });
   }, async (apiUrl) => {
     const first = await run(['project', 'delete', projectName, '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
     assert.deepEqual(JSON.parse(first.stdout), {
@@ -136,7 +136,7 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
 
     const second = await run(
       ['project', 'delete', project.id, '--confirm-code', '482917', '--json'],
-      { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } },
+      { env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } },
     );
     assert.equal(second.status, 0, `stdout:\n${second.stdout}\nstderr:\n${second.stderr}`);
     assert.deepEqual(JSON.parse(second.stdout), { deleted: true, note: 'offline' });
@@ -184,7 +184,7 @@ test('project delete forwards a legitimate 32-character email confirmation token
   }, async (apiUrl) => {
     const result = await run(
       ['project', 'delete', 'email-token', '--confirm-code', emailToken, '--json'],
-      { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } },
+      { env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } },
     );
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stdout), { deleted: true, note: 'offline' });
@@ -219,7 +219,7 @@ test('project delete refuses a confirmation response with no usable code', async
     });
   }, async (apiUrl) => {
     const result = await run(['project', 'delete', 'missing-code', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).error, 'DELETE_CONFIRMATION_MISSING');
@@ -256,7 +256,7 @@ test('project delete still accepts the legacy CONFIRMATION_REQUIRED error shape'
     });
   }, async (apiUrl) => {
     const result = await run(['project', 'delete', 'legacy', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(
@@ -300,7 +300,7 @@ test('project delete surfaces the server error message without adding owner-only
     });
   }, async (apiUrl) => {
     const result = await run(['project', 'delete', 'shared', '--json'], {
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);

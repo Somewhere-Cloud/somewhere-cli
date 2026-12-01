@@ -168,7 +168,7 @@ test('status prints the canonical serving host returned as prod_fallback', async
   const { port } = server.address();
   try {
     const result = await run(['status', 'proj-host'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
@@ -262,7 +262,7 @@ test('status falls back to the project .site host when URL lookup fails', async 
   const { port } = server.address();
   try {
     const result = await run(['status', 'proj-host'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,

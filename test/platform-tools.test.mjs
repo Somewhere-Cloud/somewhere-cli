@@ -111,7 +111,7 @@ test('job creation retains one intent through auth renewal and separates new inv
         user: { email: 'test@example.invalid', username: 'fixture' },
       }));
       const result = await run(['call', name, JSON.stringify(args), '--json'], {
-        HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: `${base}/mcp`, SOMEWHERE_API_URL: base,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: `${base}/mcp`, SOMEWHERE_API_URL: base,
       });
       assert.equal(result.status, 0, result.stderr);
     }
@@ -249,7 +249,7 @@ test('generic and Tier-1 commands are thin adapters over the full MCP tool surfa
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
   };

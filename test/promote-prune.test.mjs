@@ -83,7 +83,7 @@ async function promoteAgainstPlatform(args) {
     const apiUrl = `http://127.0.0.1:${server.address().port}/v1`;
     const result = await run(['promote', SESSION, PREVIEW, '--yes', ...args], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
     return { result, bodies };
   } finally {

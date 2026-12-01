@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.182
+
+- Start a new app without the sample notes table or screen.
+- See which account is signed in when it cannot open the project linked to the current folder.
+
 ## 0.38.181
 
 - New projects install the current skills pack.

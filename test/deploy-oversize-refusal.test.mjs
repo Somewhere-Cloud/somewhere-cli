@@ -59,18 +59,18 @@ function run(args, { app, config }) {
 for (const args of [['deploy'], ['deploy', '--dry-run'], ['deploy', '--force', '--yes']]) {
   test(`\`${args.join(' ')}\`: a published file over the limit refuses before any request`, async () => {
     requests.length = 0;
-    const result = await run(args, project({ 'public/big.bin': Buffer.alloc(BIG, 1) }));
+    const result = await run(args, project({ 'public/big.bin': Buffer.alloc(26 * 1024 * 1024, 1) }));
     assert.equal(result.status, 1, result.out);
-    assert.match(result.out, /Nothing was sent\. This file is over the 5\.0 MB per-file limit/);
-    assert.match(result.out, /public\/big\.bin \(6\.0 MB\)/);
-    assert.match(result.out, /somewhere fs put public\/big\.bin big\.bin/);
+    assert.match(result.out, /public\/big\.bin/);
+    assert.match(result.out, args.includes('--dry-run') ? /20 MiB inline deploy limit/ : /25 MiB static file limit/);
+    assert.match(result.out, /file storage/);
     assert.deepEqual(requests, []);
   });
 }
 
 test('--json refuses with FILE_TOO_LARGE and sends nothing', async () => {
   requests.length = 0;
-  const result = await run(['deploy', '--json'], project({ 'public/big.bin': Buffer.alloc(BIG, 1) }));
+  const result = await run(['deploy', '--json'], project({ 'public/big.bin': Buffer.alloc(26 * 1024 * 1024, 1) }));
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).error, 'FILE_TOO_LARGE');
   assert.deepEqual(requests, []);
@@ -106,7 +106,7 @@ test('a 39 MiB tree of individually allowed files is refused before any request'
   const files = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [
     `public/fixture-${i}.${i % 2 ? 'txt' : 'bin'}`, Buffer.alloc(3 * 1024 * 1024, 65),
   ]));
-  const result = await run(['deploy', '--json'], project(files));
+  const result = await run(['deploy', '--dry-run', '--json'], project(files));
   assert.equal(result.status, 1, result.out);
   const output = JSON.parse(result.stdout);
   assert.equal(output.error, 'DEPLOY_TOO_LARGE');

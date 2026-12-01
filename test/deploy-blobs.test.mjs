@@ -11,8 +11,8 @@ import { uploadDeployBlobs } from '../dist/lib/deploy-blobs.js';
 import { CliApiError } from '../dist/lib/client.js';
 import { collectFiles } from '../dist/lib/files.js';
 
-const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
-const projectId = 'fixture-blob-project';
+const cli = fileURLToPath(new URL('../bin/somewhere.js', import.meta.url));
+const projectId = 'swtest-unlisted-blob';
 
 test('large deploy uploads missing files and small deploy keeps its request shape', async () => {
   const fixture = mkdtempSync(join(tmpdir(), 'deploy-blobs-'));
@@ -24,8 +24,9 @@ test('large deploy uploads missing files and small deploy keeps its request shap
   writeFileSync(join(app, '.somewhere.json'), JSON.stringify({ project_id: projectId }));
   writeFileSync(join(app, 'index.html'), '<!doctype html><title>Static fixture</title>');
   const calls = [];
-  const objects = new Set();
-  let handlerError;
+  const objects = new Map();
+  let enabled = true;
+  let handlerError, standaloneDigest;
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -35,6 +36,11 @@ test('large deploy uploads missing files and small deploy keeps its request shap
       calls.push(path);
       let data = {};
       if (path === '/v1/deploy/blobs/check') {
+        if (!enabled) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ ok: false, error: 'DEPLOY_BLOBS_DISABLED',
+            message: 'Large static uploads are unavailable. Deploy up to 20 MiB of inline files or serve large assets from file storage.' }));
+        }
         const body = JSON.parse(bytes);
         assert.equal(body.project_id, projectId);
         assert.equal(body.upload_grants, true);
@@ -45,10 +51,13 @@ test('large deploy uploads missing files and small deploy keeps its request shap
         assert.equal(req.headers['x-sw-deploy-upload-grant'], 'grant-' + hash);
         assert.equal(Number(req.headers['content-length']), bytes.length);
         assert.equal(createHash('sha256').update(bytes).digest('hex'), hash);
-        objects.add(hash);
+        objects.set(hash, bytes);
+      } else if (path === '/standalone.bin') {
+        return res.end(objects.get(standaloneDigest));
       } else if (path === '/v1/deploy') {
         const body = JSON.parse(bytes);
         assert.match(body.files['index.html'], /Static fixture/);
+        if (body.blob_files?.['public/standalone.bin']) standaloneDigest = body.blob_files['public/standalone.bin'].slice(7);
         assert.equal(body.binary_files, undefined);
         for (const digest of Object.values(body.blob_files ?? {})) assert.ok(objects.has(digest.slice(7)));
         data = { version: 1, url: 'https://fixture.somewhere.site', has_functions: false };
@@ -61,16 +70,15 @@ test('large deploy uploads missing files and small deploy keeps its request shap
     }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  async function deploy(enabled, expectedExit = 0) {
+  async function deploy(expectedExit = 0, entrypoint = cli) {
     calls.length = 0;
     const started = performance.now();
     const result = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, 'deploy', '--json', '--timing'], {
+      const child = spawn(process.execPath, [entrypoint, 'deploy', '--json', '--timing'], {
         cwd: app,
         env: {
           ...process.env, CI: '1', SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_NO_NOTIFICATIONS: '1',
           SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`,
-          SOMEWHERE_DEPLOY_BLOBS: enabled ? '1' : '0',
         },
       });
       let stdout = '', stderr = '';
@@ -84,14 +92,37 @@ test('large deploy uploads missing files and small deploy keeps its request shap
     return { ...result, ms: Math.round(performance.now() - started) };
   }
   try {
-    const baseline = await deploy(false);
-    const inlineCalls = [...calls];
-    const small = await deploy(true);
-    assert.deepEqual(calls.sort(), inlineCalls.sort());
-    assert.equal(calls.filter(path => path === '/v1/deploy').length, 1);
+    const baselineCli = process.env.SWTEST_DEPLOY_BASELINE_CLI;
+    const runs = baselineCli ? 5 : 1;
+    for (let i = 0; i < runs; i++) {
+      const baseline = await deploy(0, baselineCli);
+      const inlineCalls = [...calls].sort();
+      const small = await deploy();
+      assert.deepEqual([...calls].sort(), inlineCalls);
+      assert.equal(calls.filter(path => path === '/v1/deploy').length, 1);
+      assert.ok(calls.every(path => !path.startsWith('/v1/deploy/blobs/')));
+      assert.doesNotMatch(small.stderr, /Static file timings/);
+      console.log(`Small CLI deploy: baseline ${baseline.ms} ms, candidate ${small.ms} ms.`);
+    }
+
+    const pageStart = '<!doctype html><title>Static fixture</title><!--';
+    const page = pageStart.padEnd(7 * 1024 * 1024 - 3, 'x') + '-->';
+    writeFileSync(join(app, 'index.html'), page);
+    await deploy();
     assert.ok(calls.every(path => !path.startsWith('/v1/deploy/blobs/')));
-    assert.doesNotMatch(small.stderr, /Static file timings/);
-    console.log(`Small CLI deploy: baseline ${baseline.ms} ms, pilot ${small.ms} ms.`);
+    writeFileSync(join(app, 'index.html'), '<!doctype html><title>Static fixture</title>');
+
+    const standalone = Buffer.alloc(7 * 1024 * 1024, 69);
+    writeFileSync(join(app, 'public/standalone.bin'), standalone);
+    enabled = false;
+    const off = await deploy(1);
+    assert.match(off.stdout, /DEPLOY_BLOBS_DISABLED/);
+    assert.match(off.stdout, /20 MiB.*file storage/);
+    assert.ok(!calls.includes('/v1/deploy'));
+    enabled = true;
+    await deploy();
+    const served = await fetch(`http://127.0.0.1:${server.address().port}/standalone.bin`);
+    assert.deepEqual(Buffer.from(await served.arrayBuffer()), standalone);
 
     mkdirSync(join(app, 'src'));
     writeFileSync(join(app, 'src/Player.tsx'), 'export default function Player() { return <video src="/hero.mp4" />; }');
@@ -101,20 +132,20 @@ test('large deploy uploads missing files and small deploy keeps its request shap
       bytes.writeUInt32LE(index);
       writeFileSync(join(app, `public/${index}.dat`), bytes);
     }
-    const first = await deploy(true);
+    const first = await deploy();
     assert.equal(calls.filter(path => path === '/v1/deploy/blobs/check').length, 1);
-    assert.equal(objects.size, 3001);
-    assert.equal(JSON.parse(first.stdout).uploaded.static_files.length, 3003);
-    assert.match(first.stderr, /Uploading 3001 of 3001/);
+    assert.equal(objects.size, 3002);
+    assert.equal(JSON.parse(first.stdout).uploaded.static_files.length, 3004);
+    assert.match(first.stderr, /Uploading 3001 of 3002/);
     assert.match(first.stderr, /Static file timings .* hash \d+, check \d+, upload \d+/);
     writeFileSync(join(app, 'public/1.dat'), 'replacement');
-    const redeploy = await deploy(true);
-    assert.match(redeploy.stderr, /Uploading 1 of 3001/);
-    assert.equal(objects.size, 3002);
+    const redeploy = await deploy();
+    assert.match(redeploy.stderr, /Uploading 1 of 3002/);
+    assert.equal(objects.size, 3003);
     console.log(`Large CLI deploy: first ${first.ms} ms, one-file redeploy ${redeploy.ms} ms.`);
 
     writeFileSync(join(app, 'public/too-large.mp4'), Buffer.alloc(26 * 1024 * 1024));
-    const refused = await deploy(true, 1);
+    const refused = await deploy(1);
     assert.match(refused.stdout, /too-large\.mp4.*25 MiB/);
     assert.equal(calls.length, 0);
   } finally {

@@ -181,6 +181,7 @@ export type DataRequest =
   | { operation: 'list'; limit?: number; after?: string | number; where?: Record<string, unknown> }
   | { operation: 'get' | 'delete'; id: string | number }
   | { operation: 'create'; values: Record<string, unknown> }
+  /** Send the updated fields in values. */
   | { operation: 'update'; id: string | number; values: Record<string, unknown> };
 
 export async function expectStatus(response: Response, expected: number): Promise<void> {

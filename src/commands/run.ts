@@ -123,7 +123,7 @@ export function registerRun(program: Command) {
         error('This command sends one script. Inline local helpers or bundle them into a single ES module, then run that file.');
         process.exit(1);
       }
-      const client = new ApiClient(getToken());
+      const client = new ApiClient(getToken(), opts.project ? undefined : projectId);
 
       let timeoutMs: number | undefined;
       if (opts.timeout !== undefined) {

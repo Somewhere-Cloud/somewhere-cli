@@ -66,8 +66,8 @@ export function productionControl(client: ApiClient, target: TestTarget, options
 }
 
 /** The production control the runner and fixtures always used: your sign-in, the live release. */
-export async function openProductionControl(projectId: string, target?: TestTarget): Promise<TestControl> {
-  const client = new ApiClient(getToken());
+export async function openProductionControl(projectId: string, target?: TestTarget, fromProjectFile = false): Promise<TestControl> {
+  const client = new ApiClient(getToken(), fromProjectFile ? projectId : undefined);
   return productionControl(client, target ?? await loadTestTarget(client, projectId));
 }
 

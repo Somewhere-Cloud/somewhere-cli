@@ -1143,7 +1143,7 @@ type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I>
   columns?: C | null;
   include?: I | null;
 } & NoInfer<string extends C[number] ? unknown
-  : Exclude<C[number], SomewhereDbColumn<T>> extends never ? unknown : { columns: never }>;
+  : { [K in Exclude<C[number], SomewhereDbColumn<T>> as \`Unknown column \${K} on \${T}\`]: never }>;
 type SomewhereDbIncrementFor<T extends string> = T extends keyof SomewhereDeclaredTables
   ? { readonly [K in __SomewhereDeclared<T, 'numeric', never>]?: number }
   : SomewhereDbIncrement;
@@ -1206,9 +1206,11 @@ interface SomewhereServerDb {
   tx(intents: readonly SomewhereDbWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
 }
 interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | 'insert' | 'update' | 'tx'> {
+  // Insert returns the inserted rows in data. Read data[0] for a single row.
   // The platform composes row identity from the verified user.
   insert<T extends SomewhereDbTable>(table: T, values: __SomewhereDeclared<T, 'insert', SomewhereDbValues>, options?: SomewhereDbCallerInsertOptions<T> | null): Promise<SomewhereDbInsertResult<SomewhereDbRow<T>>>;
   update<T extends SomewhereDbTable>(table: T, spec: SomewhereDbUpdateFor<T, 'set'>): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
+  /** For an array declared separately, use satisfies readonly SomewhereDbCallerWriteIntent[]. */
   tx(intents: readonly SomewhereDbCallerWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
   // can: true (signed-in callers only; never with asServer): each row also carries the row hints.
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly SomewhereDbColumn<T>[], const I extends readonly SomewhereDbRelationName<T>[] = []>(
@@ -4581,8 +4583,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 52,
-      digest: "105a0ce3ded44ed90e1403c6b6651586deed0e5411686ba7198b32f37a8ffd9c"
+      version: 53,
+      digest: "ca888b2463a0886d9784a801dd33fb8d0af53b32bf0c027f06e57c3aa957a145"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

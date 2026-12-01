@@ -168,7 +168,6 @@ export function registerStatus(program: Command) {
     .option('--json', 'Print the raw status responses as JSON')
     .action(async (projectArg: string | undefined, opts) => {
       const token = getToken();
-      const client = new ApiClient(token);
       const claimConnection = Boolean(loadConfig()?.claim_access);
 
       const chosen = chooseProjectRef(projectArg, opts.project);
@@ -186,6 +185,7 @@ export function registerStatus(program: Command) {
         projectId = config.project_id;
       }
 
+      const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
       let projectStatus: {
         name: string;
         status: string;

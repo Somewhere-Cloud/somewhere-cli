@@ -345,7 +345,7 @@ export function registerCheck(program: Command) {
         projectId = config.project_id;
       }
 
-      const client = new ApiClient(getToken());
+      const client = new ApiClient(getToken(), opts.project ? undefined : projectId);
       const collected = collectFiles(targetDir);
       const sensitiveRefusal = sensitiveReferenceRefusal(collected);
       if (sensitiveRefusal) {

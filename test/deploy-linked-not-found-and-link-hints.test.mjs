@@ -64,7 +64,7 @@ test('signed in, linked project not found: gives one adoption command and keeps 
   const before = readFileSync(join(app, '.somewhere.json'), 'utf8');
   const r = await run(['deploy'], app, configDir);
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /This folder is linked to a project this account cannot deploy to\. Run `somewhere deploy --new` to publish a new project in your account and update \.somewhere\.json\./);
+  assert.match(r.stderr, /Check whether the folder was linked with a different account or CLI configuration\. To publish a new project instead and update \.somewhere\.json, run `somewhere deploy --new`\./);
   assert.doesNotMatch(r.stderr, /Deploy failed|Project not found|init --link/);
   assert.equal(readFileSync(join(app, '.somewhere.json'), 'utf8'), before, 'the link file is never rewritten');
   assert.ok(!requests.some((x) => x.startsWith('POST /projects')), requests.join(', '));

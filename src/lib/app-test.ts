@@ -205,7 +205,7 @@ export class AppTest {
     const preview = options.preview !== undefined && options.preview !== false;
     const control = preview
       ? await openPreviewControl({ root, projectId, ...(typeof options.preview === 'string' ? { previewSessionId: options.preview } : {}) })
-      : await openProductionControl(projectId);
+      : await openProductionControl(projectId, undefined, true);
     const target = control.target;
     if ((options.undeployed ?? 'refuse') === 'refuse') {
       const local = undeployedChanges(root, projectId, preview);

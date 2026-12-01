@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -747,7 +748,6 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
     for (const file of ['.claude/settings.json', '.codex/hooks.json', '.mcp.json']) assert.equal(existsSync(join(empty, file)), false);
     assert.match(readFileSync(join(empty, 'src/auth/hooks.ts'), 'utf8'), /useAuthState as useSdkAuthState/);
     assert.match(readFileSync(join(empty, 'src/config.ts'), 'utf8'), /APP_NAME = "Scaffold App"/);
-    assert.match(readFileSync(join(empty, 'db/schema.ts'), 'utf8'), /notes: table\([\s\S]*scope: owner\(\)/);
     const guide = readFileSync(join(empty, 'AGENTS.md'), 'utf8');
     assert.match(guide, /`somewhere test` shows the result/);
     assert.equal(existsSync(join(empty, 'checks/add-a-note.json')), false);
@@ -766,6 +766,8 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
     assert.deepEqual(JSON.parse(checked.stdout), { ok: true, errors: [] });
     assert.ok(deployCheckBody.files['src/main.tsx']);
     assert.ok(deployCheckBody.files['src/ui/AuthCard.tsx']);
+    assert.equal(existsSync(join(empty, 'db/schema.ts')), false);
+    assert.equal(existsSync(join(empty, 'src/services/notes.ts')), false);
     assert.equal(
       readFileSync(join(empty, 'api/auth/[...path].ts'), 'utf8'),
       "export { somewhereAuth as default } from '@somewhere-cloud/sdk/server';\n",
@@ -777,7 +779,8 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
     const minimalResult = await run(['init', '--name', project.name, '--template', 'minimal', '--json'], { cwd: minimal, env });
     assert.equal(minimalResult.status, 0, `stdout:\n${minimalResult.stdout}\nstderr:\n${minimalResult.stderr}`);
     assert.deepEqual(assertInitCreated(minimalResult.stdout, project), { ...project, app_url: null });
-    assert.match(readFileSync(join(minimal, 'api/greeting.ts'), 'utf8'), /auth: 'none'/);
+    assert.equal(existsSync(join(minimal, 'db/schema.ts')), false);
+    assert.equal(existsSync(join(minimal, 'api/greeting.ts')), false);
     assert.equal(readFileSync(join(minimal, 'api/auth/[...path].ts'), 'utf8'),
       "export { somewhereAuth as default } from '@somewhere-cloud/sdk/server';\n");
     assert.equal(existsSync(join(minimal, 'src/ui/AuthCard.tsx')), false);
@@ -863,5 +866,43 @@ test('deploy prints a warning once when it also appears in the build log', async
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(result.stdout.split(warning).length - 1, 1, result.stdout);
+  });
+});
+
+test('a linked-project refusal names only the masked caller, even when an explicit ref equals the link', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'sw-linked-project-refusal-'));
+  const projectId = 'fixture-linked-project';
+  const ownAddress = 'caller@example.test';
+  writeConfig(cwd);
+  writeFileSync(join(cwd, '.somewhere.json'), JSON.stringify({ project_id: projectId, name: 'Untrusted link' }));
+  let identityReads = 0;
+  await withServer((req, res) => {
+    if (req.url === '/v1/auth/whoami') {
+      identityReads++;
+      assert.match(req.headers.authorization ?? '', /^Bearer /);
+      return sendJson(res, 200, { ok: true, data: { user: { email: ownAddress } } });
+    }
+    return sendJson(res, 404, { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' });
+  }, async (url) => {
+    const env = { HOME: cwd, USERPROFILE: cwd, SOMEWHERE_CONFIG_DIR: join(cwd, '.somewhere'), SOMEWHERE_API_URL: url };
+    const explicit = await run(['logs', '--project', projectId, '--json'], { cwd, env });
+    assert.match(explicit.stdout + explicit.stderr, /Project not found/);
+    assert.equal(identityReads, 0, 'an explicit ref does not acquire local provenance by matching the file');
+    for (const args of [['logs', '--json'], ['test', '--again', '--json']]) {
+      const result = await run(args, { cwd, env });
+      const receipt = result.stdout + result.stderr;
+      assert.match(receipt, /Signed in as c…@e…/);
+      assert.match(receipt, /different account or CLI configuration/);
+      assert.ok(!receipt.includes(ownAddress) && !receipt.includes('Untrusted link'));
+    }
+    assert.equal(identityReads, 2);
+    const testing = new URL('../dist/testing.js', import.meta.url).href;
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+      import { openTestApp } from ${JSON.stringify(testing)};
+      try { await openTestApp(); process.exitCode = 1; }
+      catch (error) { console.log(error.code, error.statusCode, error.message); }
+    `], { cwd, env: { ...process.env, ...env } });
+    assert.match(stdout, /PROJECT_NOT_FOUND 404.*Signed in as c…@e…/);
+    assert.ok(!stdout.includes(ownAddress) && !stdout.includes(projectId));
   });
 });

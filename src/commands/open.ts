@@ -21,7 +21,6 @@ export function registerOpen(program: Command) {
       }
 
       const token = getToken();
-      const client = new ApiClient(token);
 
       const chosen = chooseProjectRef(project, opts.project);
       if (chosen.kind === 'conflict') {
@@ -41,6 +40,7 @@ export function registerOpen(program: Command) {
         process.exit(1);
       }
 
+      const client = new ApiClient(token, chosen.kind === 'none' ? projectRef : undefined);
       try {
         const servingUrl = await getProjectServingUrl(client, projectRef);
         if (!servingUrl) throw new Error('The platform did not return a live URL for this project.');

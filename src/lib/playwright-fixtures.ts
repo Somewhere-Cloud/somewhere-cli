@@ -474,7 +474,7 @@ class FormRun implements FormHost {
       // A preview run uses its worker's preview control; only a production run reads your sign-in.
       const control = this.preview ?? await timed(this.info, 'target snapshot', async () => {
         const projectId = linkedProject();
-        return openProductionControl(projectId, runTarget(projectId) ?? undefined);
+        return openProductionControl(projectId, runTarget(projectId) ?? undefined, true);
       });
       diagnostics(this.info).release = control.target.releaseId;
       return { control };

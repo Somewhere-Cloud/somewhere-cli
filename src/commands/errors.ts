@@ -56,8 +56,7 @@ export function registerErrors(program: Command) {
     .option('--exceptions', 'Hide the 4xx your own handlers returned on purpose; keep exceptions and platform diagnostics.')
     .option('--json', 'Print rows as JSON; platform-generated diagnostics include diagnostic_origin.')
     .action(async (projectArg: string | undefined, opts) => {
-      const client = new ApiClient(getToken());
-
+      const token = getToken();
       const chosen = chooseProjectRef(projectArg, opts.project);
       if (chosen.kind === 'conflict') {
         error(projectRefConflictMessage(chosen));
@@ -73,6 +72,7 @@ export function registerErrors(program: Command) {
         projectId = config.project_id;
       }
 
+      const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
       const limit = Math.min(parseInt(String(opts.limit), 10) || 20, 100);
 
       let rows: ErrorRow[];

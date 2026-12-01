@@ -139,7 +139,7 @@ test('somewhere test reads the stored result of the last deploy; waits only whil
   const report = formatChecksReport(pending);
   assert.equal(report[0], 'App smoke check');
   assert.match(report[1], /did not finish within 150 s/);
-  assert.match(report.at(-2), /check list in checks\/<name>\.json/);
+  assert.doesNotMatch(report.join('\n'), /checks\/<name>\.json/);
   assert.equal(checksExitCode(pending), 2);
   assert.equal(checksExitCode({ status: 'checked', sentence: null, passed: false, findings: [] }), 2);
 });
@@ -203,12 +203,13 @@ test('somewhere test with no file runs the platform checks with no local browser
     const scoped = await run([]);
     assert.equal(scoped.status, 0);
     assert.match(scoped.stdout, /^PASS POST \/__sw\/data \(built-in data endpoint\).*HTTP 404.*Access refused\. The owner still sees the same row\.$/m);
-    assert.match(scoped.stdout, /^Your 1 app routes are checked by your own tests \(npm test\), not here: this check covers your tables, pages and saved checks\/ lists\.$/m);
+    assert.match(scoped.stdout, /^Your app's own routes, screens and rules are proven by your own tests \(npm test\), not by this check\.$/m);
+    assert.doesNotMatch(scoped.stdout, /app routes had a completed read check|checks\/<name>\.json/);
     assert.doesNotMatch(scoped.stdout, /without a (read|write) check/);
     assert.match(scoped.stdout, /^This check skips scheduled tasks \(daily-digest\)\. To verify one on your preview, use .* cron run <name> --preview --wait\.$/m);
     assert.deepEqual(JSON.parse(scoped.stdout.trim().split('\n').at(-1)), {
       outcome: 'passed', counts: { passed: 1, failed: 0, could_not_check: 0, warnings: 0 },
-      not_checked: coverage, routes_checked: 0, routes_discovered: 1,
+      not_checked: coverage,
     });
     const scopedJson = await run(['--json']);
     assert.equal(scopedJson.status, 0);

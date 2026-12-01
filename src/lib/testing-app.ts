@@ -62,6 +62,9 @@ export interface TestApp {
   refuse(who: Caller | readonly Caller[], requests: readonly RefusedRequest[], options?: RefuseOptions): Promise<boolean>;
   /** A Playwright page on `path`, signed in as `user` (or signed out with null), after the app's sign-in state settles. */
   page(user: TestActor | null, path?: string): Promise<import('@playwright/test').Page>;
+  /** The screen as that user (null: signed out) on `path`, settled: see, notSee, count, click, fill, select, upload,
+   *  go, in, url, text, attr, lacks, signUp, signIn, signOut. Every check records PASS or FAIL; nothing throws. */
+  screen(user: TestActor | null, path?: string): Promise<Screen>;
   /** Cleanup, then one summary line; sets the exit status: 2 while any cleanup is unconfirmed, else 1 if a check
    *  failed, else 0. Calling it again retries only what is still unconfirmed. */
   done(): Promise<void>;
@@ -120,6 +123,12 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
     const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
+    // On kit users, expectRefused records PASS or FAIL like every other check, instead of passing silently.
+    const refusedAs = session.expectRefused.bind(session) as (...args: unknown[]) => Promise<void>;
+    (session as unknown as { expectRefused: (...args: unknown[]) => Promise<void> }).expectRefused = async (...args: unknown[]) => {
+      const label = `refused: ${name} ${typeof args[0] === 'string' ? args[0] : ''}${args[1] && typeof args[1] === 'object' && 'operation' in (args[1] as object) ? ` ${(args[1] as { operation: string }).operation}` : ''}`;
+      try { await refusedAs(...args); results.check(label, true); } catch (error) { results.check(label, false, error); }
+    };
     actors.add(actor);
     managedFileSession(session, root, id);
     return actor;
@@ -285,7 +294,9 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
         const reply = settled.value;
         const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
-        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply));
+        // With lacks, an own-data answer (2xx) that leaves all of it out counts as hidden.
+        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply))
+          || (lacks.length > 0 && reply.ok && leaked < 0);
         if (!refused) { results.expect(reply, allowed, line); all = false; return; }
         if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
       });
@@ -305,6 +316,22 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       open();
       if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
       return pages.open(user ? await user.session.storageState() : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
+    },
+    async screen(user, path = '/') {
+      open();
+      if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
+      const hooks = { testDomain: inboxDomain, signedUp: (account: ScreenAccount) => { invitees.add(account.id); } };
+      let page: unknown;
+      try {
+        page = await pages.open(user ? await user.session.storageState() : emptyState, path, (opened) => watchTraffic(opened));
+      } catch (error) {
+        results.check(`open ${path}`, false, error);
+        // A screen whose page never opened records FAIL for each later check instead of throwing.
+        return new Screen(new Proxy({}, { get: () => () => Promise.reject(new Error('the page did not open')) }), results, hooks);
+      }
+      const screen = new Screen(page, results, hooks);
+      await screen.settle();
+      return screen;
     },
     async done() {
       let left: string | undefined;
@@ -501,30 +528,33 @@ function replySummary(reply: Reply): string {
 
 /** Minimal Playwright shapes, so the CLI never depends on Playwright. */
 interface PwLocator { count(): Promise<number>; waitFor(options: { state: 'detached'; timeout: number }): Promise<void> }
-interface PwPage { goto(url: string): Promise<unknown>; locator(selector: string): PwLocator; context(): PwContext }
+interface PwPage { goto(url: string): Promise<unknown>; locator(selector: string): PwLocator; context(): PwContext; on(event: string, handler: (value: any) => void): void } // eslint-disable-line @typescript-eslint/no-explicit-any
 interface PwContext { newPage(): Promise<PwPage>; close(): Promise<void> }
 interface PwBrowser { newContext(options: { baseURL: string; storageState: PlaywrightStorageState }): Promise<PwContext>; close(): Promise<void> }
-interface Pw { chromium: { launch(): Promise<PwBrowser> } }
+interface Pw { chromium: { launch(options?: { args?: string[] }): Promise<PwBrowser> } }
 
 /** One headless browser per test app, from the app folder's own Playwright install. */
 export class Pages {
   private browser?: Promise<PwBrowser>;
   constructor(private readonly root: string, private readonly origin: string, private readonly playwright?: string | object) {}
-  async open(state: PlaywrightStorageState, path: string): Promise<PwPage> {
+  async open(state: PlaywrightStorageState, path: string, beforeGoto?: (page: PwPage) => void): Promise<PwPage> {
     this.browser ??= (() => {
       const require = createRequire(join(this.root, 'package.json'));
       let pw: Pw | undefined = typeof this.playwright === 'object' ? this.playwright as Pw : undefined;
       // An explicit path first, then this folder (and NODE_PATH), as Node itself resolves it.
-      for (const name of pw ? [] : [...(typeof this.playwright === 'string' ? [this.playwright] : []), 'playwright', '@playwright/test']) {
+      const given = typeof this.playwright === 'string' ? this.playwright : process.env.PLAYWRIGHT_MODULE || process.env.PW_PATH;
+      for (const name of pw ? [] : [...(given ? [given] : []), 'playwright', '@playwright/test']) {
         try { pw = require(name) as Pw; break; } catch { /* try the next */ }
       }
       if (!pw?.chromium) {
-        throw new Error('app.page() needs Playwright. If it is installed outside this folder, pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }). Otherwise: npm install -D playwright && npx playwright install chromium');
+        throw new Error('Screen checks need Playwright. If it is installed outside this folder, pass its path: openTestApp({ playwright: \'/path/to/node_modules/playwright\' }) or set PLAYWRIGHT_MODULE. Otherwise: npm install -D playwright && npx playwright install chromium');
       }
-      return pw.chromium.launch();
+      // --in-process-gpu: headless Chromium whose GPU process cannot start (seen on macOS) still draws.
+      return pw.chromium.launch({ args: ['--in-process-gpu'] });
     })();
     const context = await (await this.browser).newContext({ baseURL: this.origin, storageState: state });
     const page = await context.newPage();
+    beforeGoto?.(page);
     await page.goto(path);
     // Apps on the SDK mark <html data-sw-auth>; wait until it has settled, so a check never races "Loading…".
     if (await page.locator('html[data-sw-auth]').count()) {
@@ -538,3 +568,177 @@ export class Pages {
     if (browser) await (await browser).close();
   }
 }
+
+/** A file for Screen.upload: a path on disk, or a name and its content. */
+export type ScreenFile = string | { name: string; content: string | Uint8Array; type?: string };
+export interface ScreenAccount { id: string; email: string; password: string }
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright objects; the CLI does not depend on Playwright. */
+const SCREEN_TIMEOUT = 10_000;
+const QUIET_MS = 300;
+const RESERVED_EMAIL = /@(?:[^@]+\.)?(?:example|test|invalid)$|@(?:[^@]+\.)?example\.(?:com|org|net)$/i;
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Requests a page has in flight, so "settled" can mean the page stopped loading. Streams never finish and are ignored. */
+const traffic = new WeakMap<object, { inflight: Set<unknown>; last: number }>();
+export function watchTraffic(page: any): void {
+  const state = { inflight: new Set<unknown>(), last: Date.now() };
+  traffic.set(page, state);
+  const done = (request: unknown) => { state.inflight.delete(request); state.last = Date.now(); };
+  page.on('request', (request: any) => {
+    if (['eventsource', 'websocket'].includes(request.resourceType())) return;
+    state.inflight.add(request); state.last = Date.now();
+  });
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+}
+
+/**
+ * What a person sees and clicks, by data-testid, with the waiting built in. Every check records one PASS or
+ * FAIL and never throws; an action that fails records FAIL and the run goes on.
+ */
+export class Screen {
+  constructor(readonly page: any, private readonly results: Results, private readonly hooks: {
+    signedUp(account: ScreenAccount): void; testDomain: string;
+  }, private readonly scope: any = page, private readonly where = '') {}
+
+  private find(testid: string, text?: string): any {
+    const all = this.scope.locator(`[data-testid="${testid.replace(/"/g, '\\"')}"]`);
+    return text === undefined ? all : all.filter({ hasText: text });
+  }
+  private name(verb: string, testid: string, text?: string): string {
+    return `${verb} ${this.where}${testid}${text === undefined ? '' : ` "${text}"`}`;
+  }
+  /** The page stopped loading: sign-in settled, nothing marked data-sw-data="loading", no request for 300 ms. */
+  async settle(timeout = SCREEN_TIMEOUT): Promise<boolean> {
+    const deadline = Date.now() + timeout;
+    const state = traffic.get(this.page);
+    while (Date.now() < deadline) {
+      const quiet = !state || (state.inflight.size === 0 && Date.now() - state.last >= QUIET_MS);
+      const ready = quiet && await this.page.evaluate(`!document.querySelector('html[data-sw-auth="checking"], [data-sw-data="loading"]')`).catch(() => false);
+      if (ready) return true;
+      await pause(100);
+    }
+    return false;
+  }
+  private async describe(testid: string): Promise<string> {
+    const all = this.find(testid);
+    const n = await all.count().catch(() => 0);
+    if (!n) return `no element with data-testid="${testid}" on ${new URL(this.page.url()).pathname}`;
+    const first = (await all.first().innerText({ timeout: 1000 }).catch(() => '')).trim().replace(/\s+/g, ' ');
+    return `${n} with data-testid="${testid}"; the first reads "${first.slice(0, 80)}"`;
+  }
+  private async act(label: string, work: () => Promise<unknown>): Promise<boolean> {
+    try { await work(); await this.settle(); return true; }
+    catch (error) { return this.results.check(label, false, error instanceof Error ? error.message.split('\n')[0] : error); }
+  }
+
+  /** Passes once an element with this test id (containing `text`) is visible; waits up to 10 s. */
+  async see(testid: string, text?: string, label = this.name('see', testid, text)): Promise<boolean> {
+    try { await this.find(testid, text).first().waitFor({ state: 'visible', timeout: SCREEN_TIMEOUT }); return this.results.check(label, true); }
+    catch { return this.results.check(label, false, await this.describe(testid)); }
+  }
+  /** Passes when, once the page has settled, no visible element with this test id (containing `text`) is there. */
+  async notSee(testid: string, text?: string, label = this.name('not see', testid, text)): Promise<boolean> {
+    if (!(await this.settle())) return this.results.check(label, false, 'the page did not settle in 10 s, so absence cannot be told');
+    const all = this.find(testid, text);
+    const n = await all.count();
+    let visible = 0;
+    for (let i = 0; i < n; i++) if (await all.nth(i).isVisible()) visible++;
+    return this.results.check(label, visible === 0, visible ? `${visible} visible` : undefined);
+  }
+  /** Passes when, once the page has settled, its text and markup contain none of `text` (a leak check). */
+  async lacks(text: string, label = `page lacks "${text}"`): Promise<boolean> {
+    if (!(await this.settle())) return this.results.check(label, false, 'the page did not settle in 10 s, so absence cannot be told');
+    const html: string = await this.page.content().catch(() => '');
+    return this.results.check(label, !html.includes(text), html.includes(text) ? 'it is on the page' : undefined);
+  }
+  /** Passes once exactly `n` elements with this test id (containing `text`) are visible; waits up to 10 s. */
+  async count(testid: string, n: number, text?: string, label = `${this.name('count', testid, text)} = ${n}`): Promise<boolean> {
+    const deadline = Date.now() + SCREEN_TIMEOUT;
+    let seen = -1;
+    while (Date.now() < deadline) {
+      const all = this.find(testid, text);
+      const total = await all.count().catch(() => 0);
+      seen = 0;
+      for (let i = 0; i < total; i++) if (await all.nth(i).isVisible().catch(() => false)) seen++;
+      if (seen === n && await this.settle(1000)) return this.results.check(label, true);
+      await pause(150);
+    }
+    return this.results.check(label, false, `saw ${seen}`);
+  }
+  /** Passes once the page address matches. */
+  async url(pattern: RegExp | string, label = `url ${pattern}`): Promise<boolean> {
+    const deadline = Date.now() + SCREEN_TIMEOUT;
+    const matches = () => typeof pattern === 'string' ? this.page.url().includes(pattern) : pattern.test(this.page.url());
+    while (Date.now() < deadline && !matches()) await pause(100);
+    return this.results.check(label, matches(), matches() ? undefined : `at ${new URL(this.page.url()).pathname}`);
+  }
+  /** The visible text of the first element with this test id, once it shows ('' if it never does). */
+  async text(testid: string, text?: string): Promise<string> {
+    const first = this.find(testid, text).first();
+    return first.innerText({ timeout: SCREEN_TIMEOUT }).then((value: string) => value.trim()).catch(() => '');
+  }
+
+  /** An attribute of the first element with this test id, once it shows (null if it never does). */
+  async attr(testid: string, attribute: string, text?: string): Promise<string | null> {
+    const first = this.find(testid, text).first();
+    return first.waitFor({ state: 'visible', timeout: SCREEN_TIMEOUT }).then(() => first.getAttribute(attribute)).catch(() => null);
+  }
+  click(testid: string, text?: string): Promise<boolean> {
+    return this.act(this.name('click', testid, text), () => this.find(testid, text).first().click({ timeout: SCREEN_TIMEOUT }));
+  }
+  fill(testid: string, value: string): Promise<boolean> {
+    return this.act(this.name('fill', testid), () => this.find(testid).first().fill(value, { timeout: SCREEN_TIMEOUT }));
+  }
+  select(testid: string, value: string): Promise<boolean> {
+    return this.act(this.name('select', testid), () => this.find(testid).first().selectOption(value, { timeout: SCREEN_TIMEOUT }));
+  }
+  upload(testid: string, file: ScreenFile): Promise<boolean> {
+    const files = typeof file === 'string' ? file
+      : { name: file.name, mimeType: file.type ?? 'text/plain', buffer: Buffer.from(file.content) };
+    return this.act(this.name('upload', testid), () => this.find(testid).first().setInputFiles(files, { timeout: SCREEN_TIMEOUT }));
+  }
+  /** Go to a path (or reload the current page), then wait until it settles. */
+  go(path?: string): Promise<boolean> {
+    return this.act(`go ${path ?? 'reload'}`, () => path === undefined ? this.page.reload() : this.page.goto(path));
+  }
+  /** The same verbs inside the first element with this test id (containing `text`), e.g. one list item. */
+  in(testid: string, text?: string): Screen {
+    return new Screen(this.page, this.results, this.hooks, this.find(testid, text).first(), `${testid}${text === undefined ? '' : ` "${text}"`} › `);
+  }
+
+  /**
+   * Sign up through the app's own form (auth-email, auth-password, auth-signup; signed in when current-user shows).
+   * The address is a fresh one on the app's test-mail domain unless `email` is at a reserved example domain
+   * (example.com, *.example, *.test, *.invalid). The account is deleted by app.done().
+   */
+  async signUp(options: { email?: string; password?: string } = {}): Promise<ScreenAccount | null> {
+    const email = options.email ?? `signup-${randomTag()}@${this.hooks.testDomain}`;
+    if (options.email && !RESERVED_EMAIL.test(email) && !email.toLowerCase().endsWith('@' + this.hooks.testDomain)) {
+      this.results.check(`sign up ${email}`, false, 'use an address at a reserved domain (example.com, *.example, *.test, *.invalid) or leave email out');
+      return null;
+    }
+    const password = options.password ?? `Kit-${randomTag()}-9a!`;
+    const ok = await this.fill('auth-email', email) && await this.fill('auth-password', password) && await this.click('auth-signup');
+    if (!ok) return null;
+    if (!(await this.see('current-user', undefined, `sign up ${email}`))) return null;
+    const me = await this.page.evaluate(async () => (await fetch('/api/auth/me', { credentials: 'same-origin' })).json()).catch(() => null);
+    const id = me?.user?.id;
+    if (typeof id !== 'string') { this.results.check(`sign up ${email}: read the new account`, false, 'GET /api/auth/me did not name the account, so app.done() cannot delete it'); return null; }
+    const account = { id, email, password };
+    this.hooks.signedUp(account);
+    return account;
+  }
+  /** Sign in through the app's form (auth-email, auth-password, auth-signin); passes when current-user shows. */
+  async signIn(account: { email: string; password: string }, label = `sign in ${account.email}`): Promise<boolean> {
+    const ok = await this.fill('auth-email', account.email) && await this.fill('auth-password', account.password) && await this.click('auth-signin');
+    return ok && this.see('current-user', undefined, label);
+  }
+  /** Sign out with the app's signout control; passes when the sign-in form shows again. */
+  async signOut(label = 'sign out'): Promise<boolean> {
+    return await this.click('signout') && this.see('auth-email', undefined, label);
+  }
+}
+function randomTag(): string { return Math.random().toString(36).slice(2, 10); }
+/* eslint-enable @typescript-eslint/no-explicit-any */

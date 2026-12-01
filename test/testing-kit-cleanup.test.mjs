@@ -280,6 +280,40 @@ test('app.page() takes Playwright from a path outside the app folder, and says h
       try { await missing.page(null, '/'); } catch (error) { console.log('ERR', error.message); }
       await missing.done(); await app.done(); process.exitCode = 0;`);
     assert.match(out, /GOTO https:\/\/swtest-stub\.somewhere\.site\/inbox/);
-    assert.match(out, /ERR app\.page\(\) needs Playwright\. If it is installed outside this folder, pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\)/);
+    assert.match(out, /ERR Screen checks need Playwright\. If it is installed outside this folder, pass its path: openTestApp\(\{ playwright: '\/path\/to\/node_modules\/playwright' \}\) or set PLAYWRIGHT_MODULE/);
   } finally { await stub.close(); }
+});
+
+test('refuse() with lacks passes an own-data 200 that leaves the text out, and expectRefused records PASS or FAIL on kit users', async () => {
+  const app = createServer(async (req, res) => {
+    const signedIn = (req.headers.cookie ?? '').includes('access-secret');
+    const owner = (req.headers.cookie ?? '').includes('00000000-0000-4000-8000-000000000000');
+    let status = 200, text;
+    if (req.url === '/api/me') text = signedIn ? JSON.stringify({ email: owner ? 'owner-secret' : 'someone-else' }) : '{"error":"AUTH_REQUIRED"}', status = signedIn ? 200 : 401;
+    else if (req.url === '/api/notes/1') { status = owner ? 200 : 404; text = owner ? '{"title":"x"}' : '{"error":"NOT_FOUND"}'; }
+    else { status = 404; text = '{}'; }
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(text);
+  });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.address().port}`;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) { answer(200, { prod_fallback: origin }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { owner, outsider } = await app.users('owner', 'outsider');
+      await app.refuse([outsider, app.signedOut], [['GET', '/api/me']], { lacks: 'owner-secret', label: 'own data only' });
+      await app.refuse(owner, [['GET', '/api/me']], { lacks: 'owner-secret', label: 'a leak still fails' });
+      await outsider.session.expectRefused('GET /api/notes/1', undefined, { allowed: owner.session });
+      await owner.session.expectRefused('GET /api/notes/1');
+      await app.done(); process.exitCode = 0;`);
+    assert.match(out, /PASS own data only: outsider GET \/api\/me/);
+    assert.match(out, /PASS own data only: signed out GET \/api\/me/);
+    assert.match(out, /FAIL a leak still fails: owner GET \/api\/me — expected 401 or 403 or 404, got 200/);
+    assert.match(out, /PASS refused: outsider GET \/api\/notes\/1/);
+    assert.match(out, /FAIL refused: owner GET \/api\/notes\/1/);
+    assert.match(out, /3 passed, 2 failed/);
+  } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });

@@ -5,8 +5,8 @@ import { newProjectCommand } from '../lib/link-hint.js';
 import { roleMethodHints } from '../lib/role-method-hints.js';
 import { cliInvocation } from '../lib/cli-invocation.js';
 import { suppressExitNotices } from '../lib/notify/index.js';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { announceNpxTypeScriptFetch, typecheckCompilerSource, missingProjectDependencies, runTypecheck } from '../lib/typecheck.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
 import { reportTypecheck } from './typecheck.js';
@@ -23,6 +23,7 @@ import { awaitPostLiveRender, POST_LIVE_RENDER_STILL_RUNNING, type PostLiveRende
 import { formatLiveRefusalMessage, liveRefusal } from '../lib/live-refusal.js';
 import { isBuildError, renderBuildError } from '../lib/build-errors.js';
 import {
+  cliConfigDir,
   getToken,
   loadConfig,
   loadProjectConfig,
@@ -717,8 +718,24 @@ export function registerDeploy(program: Command) {
         else error(message);
         process.exit(1);
       }
+      const refuseCredential = (path: string): never => {
+        const message = `Nothing was sent. ${JSON.stringify(path)} is a CLI login or key location. Move it outside the deploy folder and try again.`;
+        if (opts.json) printJsonError('CLI_CREDENTIAL_IN_DEPLOY', message);
+        else error(message);
+        process.exit(1);
+      };
+      const configDir = cliConfigDir();
+      if (existsSync(configDir) && existsSync(targetDir)) {
+        const config = realpathSync(configDir);
+        const target = realpathSync(targetDir);
+        const inside = (path: string) => !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+        const configInTarget = relative(target, config);
+        if (inside(configInTarget)) refuseCredential(join(configInTarget, 'config.json'));
+        if (inside(relative(config, target))) refuseCredential(join(configDir, 'config.json'));
+      }
       if (opts.listUnpublished) {
-        const { excluded, sensitive, skipped, dotfilesLeftOut } = collectFiles(targetDir, { include: opts.include ?? [] });
+        const { excluded, sensitive, skipped, dotfilesLeftOut, cliCredentialFiles } = collectFiles(targetDir, { include: opts.include ?? [], checkCliCredentials: true });
+        if (cliCredentialFiles.length) refuseCredential(cliCredentialFiles.sort()[0]);
         if (dotfilesLeftOut) console.error(DOTFILE_NOTICE);
         if (opts.json) printJson({ excluded, sensitive, skipped });
         else {
@@ -750,9 +767,11 @@ export function registerDeploy(program: Command) {
       const localScaffolds = unchangedPullScaffolds(targetDir, localBase);
       const collected = collectFiles(targetDir, {
         localScaffolds: new Set(Object.keys(localScaffolds)),
+        checkCliCredentials: true,
         include: (opts.include as string[] | undefined) ?? [],
         deployBlobs: process.env.SOMEWHERE_DEPLOY_BLOBS === '1' && !opts.dryRun && opts.scope !== 'functions',
       });
+      if (collected.cliCredentialFiles.length) refuseCredential(collected.cliCredentialFiles.sort()[0]);
       // The folder's published files as uploaded: recorded as its base on success.
       const hashStartedAt = collected.blobs?.size && opts.timing ? performance.now() : undefined;
       const publishedHashes = hashFiles(targetDir, collected.published);

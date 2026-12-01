@@ -172,3 +172,37 @@ test('--list-unpublished reports local omissions without a request or project li
   assert.equal(requests.length, before);
   assert.equal(existsSync(join(app, '.somewhere.json')), false);
 });
+
+
+test('deploy refuses its configured login directory before any request', async () => {
+  const { app } = fixture();
+  const configDir = join(app, 'test-input', 'login');
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(join(configDir, 'config.json'), '{}');
+  writeFileSync(join(app, '.somewhereignore'), 'test-input/\n');
+  requests.length = 0;
+  const result = await run(['deploy', '--json'], app, configDir);
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).error, 'CLI_CREDENTIAL_IN_DEPLOY');
+  assert.match(JSON.parse(result.stdout).message, /test-input.*login.*config\.json/);
+  assert.deepEqual(requests, []);
+});
+
+test('deploy refuses copied CLI login and standalone key files before any request', async () => {
+  const key = ['smt', 'fixture-only'].join('_');
+  for (const [file, contents] of [
+    ['public/backup.dat', JSON.stringify({ token: key })],
+    ['private/deploy-key.txt', key],
+  ]) {
+    const { app, configDir } = fixture();
+    mkdirSync(join(app, dirname(file)), { recursive: true });
+    writeFileSync(join(app, file), contents);
+    requests.length = 0;
+    const result = await run(['deploy', '--dry-run', '--json'], app, configDir);
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).error, 'CLI_CREDENTIAL_IN_DEPLOY');
+    assert.ok(JSON.parse(result.stdout).message.includes(file));
+    assert.ok(!result.all.includes(key));
+    assert.deepEqual(requests, []);
+  }
+});

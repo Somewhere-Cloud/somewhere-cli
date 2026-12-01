@@ -105,7 +105,6 @@ To share your own rows with specific people, read:
 
 \`\`\`sh
 somewhere typecheck
-somewhere deploy-check .
 somewhere deploy
 somewhere browser
 \`\`\`

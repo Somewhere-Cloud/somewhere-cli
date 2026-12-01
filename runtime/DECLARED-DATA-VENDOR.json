@@ -1,5 +1,5 @@
 {
-  "source_commit": "daba5e317ccbcd1f3ab441b114230568454be39a",
+  "source_commit": "972168d1e4e8f43250a7a443292877bbdfe0d350",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -11,12 +11,12 @@
     "shared/transient-read.ts": "c8887ae98ea241e7c8f53103f47c9ec4abe6c64ba4ce524289496a69beb7ae98",
     "shared/types/placeholder-identity.ts": "089a46e2474a21193d3611eddd9c94b6bbe62441b3039ed80fc8499bada447ca",
     "worker/containers/compile/checker-contract.cjs": "5ee58cd4e7d00e01fcbd0fc53f6999ed03cb0081ca92e89810946ddb2f13e86f",
-    "worker/containers/compile/consumer-contract.cjs": "84f77b2129f29553f2b91e60f1ff7aa3d9f9ec5117a12568c70472f49cd16779",
+    "worker/containers/compile/consumer-contract.cjs": "352d58185823ef2b8a3ea0d12b230d0699fc7845e02055cbe9a982ad017a3c52",
     "worker/containers/compile/declared-data-contract.cjs": "ebdc7dbc12283a7218c28e0e912e736ac27a8e9d513b82c097ebff6df3c1dd91",
     "worker/containers/compile/generated-declarations-render.cjs": "7ffdb34645cc9eccac6eba39dc86b646a41c4de8a1a038d2b5b46f42df9f1157",
     "worker/containers/compile/generated-declarations.cjs": "6e9902e054c5c784fd9b3c3fafc1869e79954100a45014e1132247cd82833ec4",
     "worker/containers/compile/groups-types.cjs": "7681d2adf0c7761a4971d7ba8287b238e464fd2768c878477e32794538675b33",
-    "worker/containers/compile/runtime-types.cjs": "0820e62fe8848a6a0ba3e06ca86776a0d90fd56e1d8eb740a18e9692199aea68",
+    "worker/containers/compile/runtime-types.cjs": "334a11531fbbfff190e93adb95385cdf16507372c765a08c181a0c0b07b3cce7",
     "worker/containers/compile/schema-types.cjs": "806147ad7224356734020c62441123db16b50ef6456db974c573b226d517e6cc",
     "worker/containers/compile/typed-data.cjs": "1c8bec853fbee4ffd34c651076a4e1f4d8b18c0c2be5e99e31df7c9283207627",
     "worker/containers/compile/typed-files.cjs": "f2568567a53994575ede91f9a0839965e64f94eb92ae11315650189b6de0f79c",
@@ -35,7 +35,7 @@
     "worker/src/services/jobs/limits.ts": "2d0d73de8752ad4fb84d281bac6c3049bb34a7d0b08c7cda76634c19c303c529",
     "worker/src/utils/alert-audit.ts": "318ce8cd45954f50a77bf0782efa4cc433016e923431e3a4042d2294f31610f8",
     "worker/src/utils/alert-streak.ts": "cc15ff03920821cb4b2c6758fdd29508b24b29f258287e977c23a8ae28c14cbd",
-    "worker/src/utils/authority.ts": "76cff5d16e6adc3bd0f2280ec87a1bdb5bdcbb2aa98eafc8d8f75b25baca066d",
+    "worker/src/utils/authority.ts": "fa1b7d6ff48cac00a2b16a4a47897089e0ead9e625b1a36db7f38ec0cb586917",
     "worker/src/utils/authority/client-contract-schema.ts": "c1b433d2b09d7c1e98adae70b5754fe704fabb2ecc8e20347518a633e31f99d0",
     "worker/src/utils/authority/intake-bake.ts": "7216e288e40673819295d999b3bdbf5e4319e1e21608e3b81eda9d102ff8d636",
     "worker/src/utils/authority/role-domain-map.ts": "dc1b6abba79278a970cc5a07c4eb7ea73acac262425b489670e90508b95a5ff1",
@@ -62,7 +62,7 @@
     "worker/src/utils/dev-health-class.ts": "fd430f31b9c8469f3d90e118fd8c75d1836ebcf705c1f9e93915ffa53a4cb066",
     "worker/src/utils/errors.ts": "f57505fc7cb515abb2e2e62fc8211f359200df1183689dc621dec10c8c7f03e3",
     "worker/src/utils/event-log.ts": "6224ef4e42e409f7cd9b96e02442d2c3e64cceacb21a2979d77431771eda9eff",
-    "worker/src/utils/feed-kinds.ts": "1c79299ba9dd895e945fd57eda206e261ce90140719c4f99be22f3566d4d96ff",
+    "worker/src/utils/feed-kinds.ts": "59f59a635d4da675d4e095eb0bb1391318bc4108f2a40a2877d1778ec49c23fb",
     "worker/src/utils/journey-segment.ts": "623837dec9b24c211b1f3be4908f6780bb4cdba175f2dfa5f34ccccfe5a1a5fc",
     "worker/src/utils/json-exact-integers.ts": "e2eb8d3b2e17da363eb14fb46d876208579e2e92bfac173fb27527e6c4fb575e",
     "worker/src/utils/log-sanitize.ts": "f4591089c16a34e4cbc271ec22b48566b970a62e30d3e9856b7dcd9c479fb0e8",
@@ -78,5 +78,5 @@
     "worker/src/utils/telegram.ts": "9aaaa2597c366da1eeee9e2252e9b73e611ea97ed9558f7e07e694d9b393f053",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "7041ea0b38dbd582504df6764f53573c00c4d7d378ab27627362cf5e9eccfb41"
+  "sha256": "01f4e69fa8950a4f4d829e64626e69af252c87f749926d9673e032911a335d9e"
 }

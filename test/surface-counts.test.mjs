@@ -6,6 +6,7 @@ import {
   countFromResponse,
   countPublishSurface,
   formatPublishSurface,
+  formatUploadInventory,
 } from '../dist/lib/surface-counts.js';
 import { formatDeploySuccess } from '../dist/commands/deploy.js';
 import { promoteSurfaceFromResponse } from '../dist/commands/promote.js';
@@ -162,4 +163,11 @@ test('a `_`-prefixed helper under api/ is not counted as a function', () => {
 test('routes, dynamic routes and underscores inside a name are still counted', () => {
   const functions = { 'api/club.ts': 'x', 'api/rounds/[id].ts': 'x', 'api/auth/[...path].ts': 'x', 'api/close_round.ts': 'x' };
   assert.equal(countFunctionRoutes(functions), 4);
+});
+
+test('a finished deploy names no second command for its upload list; a dry run says where its list is', () => {
+  const many = { static_files: Array.from({ length: 30 }, (_, i) => `f${i}.html`), functions: [] };
+  assert.equal(formatUploadInventory(many), 'Uploaded 30 paths.');
+  assert.match(formatUploadInventory(many, true), /deploy --dry-run --json$/);
+  assert.equal(formatUploadInventory({ static_files: ['a.html'], functions: ['api/x.ts'] }), 'Uploaded: a.html, api/x.ts');
 });

@@ -532,7 +532,11 @@ test('one generated template consumes the SDK auth adapter and server data/files
   assert.doesNotMatch(guide, /allow-type-errors/);
   // What the platform checks after every deploy, and where a journey goes.
   assert.match(guide, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
-  assert.match(guide, /uploads raw source directly to production/);
+  // One round trip for routine edits; a dry run first for removals and wider reads.
+  assert.match(guide, /a routine edit needs no separate check first/);
+  assert.match(guide, /If a later step fails, the answer says which version is live/);
+  assert.match(guide, /Run `somewhere deploy --dry-run` first when a change removes a table/);
+  assert.doesNotMatch(guide, /`somewhere deploy-check` checks compilation/);
   assert.doesNotMatch(guide, /worker\/src\/runtime\/auth\.ts/);
   assert.equal(
     readFileSync(join(dir, 'CLAUDE.md'), 'utf8'),

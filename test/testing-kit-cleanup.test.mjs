@@ -28,7 +28,7 @@ async function platform(handler) {
     if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') {
       const identities = Array.from({ length: body.count }, (_, i) => {
         const id = `00000000-0000-4000-8000-00000000000${live.size + i}`;
-        return { user: { id, email: `t-${i}@swtest-stub.test.somewhere.site`, test: true }, access_token: 'access-secret-' + id, refresh_token: 'refresh-secret-' + id, expires_in: 60, session_ttl_seconds: 3600 };
+        return { user: { id, email: `t-${i}@swtest-stub.test.somewhere.site`, test: true }, access_token: ['fixture', 'access', id].join('-'), refresh_token: ['fixture', 'refresh', id].join('-'), expires_in: 60, session_ttl_seconds: 3600 };
       });
       for (const identity of identities) live.add(identity.user.id);
       return answer(201, { identities });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.183
+
+- Restore a recently deleted app with `somewhere project delete --undo`.
+- The testing kit finds Playwright automatically and prefers installed Chrome on macOS.
+- Test that a response leaves out protected text, and see a pass or fail when you expect a refusal.
+- The starter guide explains when a dry run is worth doing before a deploy.
+
 ## 0.38.182
 
 - Start a new app without the sample notes table or screen.

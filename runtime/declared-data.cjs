@@ -1585,11 +1585,15 @@ interface SomewhereAuthModerationRevoked { revoked_sessions: number; revoked_ref
 // pages ordered by (created_at, id), limit 1-200 (default 50). Banned and
 // agent accounts are not listed; absent ids are omitted.
 interface SomewhereAuthDirectoryUser { id: string; email: string; display_name: string | null; email_verified: boolean; created_at: number | null; import_source_id?: string }
+/** With { roles: true }: the app role names the user holds now. */
+interface SomewhereAuthDirectoryUserWithRoles extends SomewhereAuthDirectoryUser { app_roles: string[] }
 interface SomewhereServerRoleChanges { user_id: string; results: Array<{ user_id: string; role: string; revoked: boolean } | { user_id: string; role: string; granted_by: string; grant_source: 'platform_admin' | 'delegation' | 'email_domain'; created_at: number; created: boolean }> }
 interface SomewhereRuntimeAuthServer {
   /** Deployed production functions only. Validate the caller before assigning roles. */
   setRoles(userId: string, changes: { add?: readonly string[]; remove?: readonly string[] }): Promise<SomewhereServerRoleChanges>;
-  listUsers(options?: { includeImportSourceIds?: boolean } & ({ ids: readonly string[]; emails?: never; limit?: never; cursor?: never } | { emails: readonly string[]; ids?: never; limit?: never; cursor?: never } | { ids?: never; emails?: never; limit?: number; cursor?: string })): Promise<{ users: SomewhereAuthDirectoryUser[]; next_cursor: string | null }>;
+  /** Exact lookup with roles: each user also carries app_roles. Check the caller before returning roles. */
+  listUsers(options: { includeImportSourceIds?: boolean; roles: true } & ({ ids: readonly string[]; emails?: never; limit?: never; cursor?: never } | { emails: readonly string[]; ids?: never; limit?: never; cursor?: never })): Promise<{ users: SomewhereAuthDirectoryUserWithRoles[]; next_cursor: null }>;
+  listUsers(options?: { includeImportSourceIds?: boolean; roles?: false } & ({ ids: readonly string[]; emails?: never; limit?: never; cursor?: never } | { emails: readonly string[]; ids?: never; limit?: never; cursor?: never } | { ids?: never; emails?: never; limit?: number; cursor?: string })): Promise<{ users: SomewhereAuthDirectoryUser[]; next_cursor: string | null }>;
 }
 interface SomewhereAuthUserDeletion {
   deleted: true;
@@ -4583,8 +4587,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 53,
-      digest: "ca888b2463a0886d9784a801dd33fb8d0af53b32bf0c027f06e57c3aa957a145"
+      version: 54,
+      digest: "aeb4f2243c62424c9bc0c2cc45144fa82014d64b9371d680a38f99e899289dfb"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

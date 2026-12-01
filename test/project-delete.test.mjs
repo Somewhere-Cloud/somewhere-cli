@@ -329,3 +329,60 @@ test('project delete refuses bypass flags before contacting the platform', async
   });
   assert.equal(requests, 0);
 });
+
+test('project delete --undo restores through POST /projects/:ref/restore, with no code and no lookup', async () => {
+  const HOME = mkdtempSync(join(tmpdir(), 'sw-project-undo-home-'));
+  writeConfig(HOME);
+  const requests = [];
+  let second = false;
+  await withServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      requests.push({ method: req.method, path: new URL(req.url, 'http://127.0.0.1').pathname, body: parseBody(body) });
+      if (req.method === 'POST' && req.url === '/v1/projects/swtest-gone/restore') {
+        sendJson(res, 200, { ok: true, data: { restored: true, already_restored: second, project: { id: 'proj_gone', status: 'draft' }, note: 'The app is restored and offline.' } });
+        second = true;
+        return;
+      }
+      sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
+    });
+  }, async (apiUrl) => {
+    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const first = await run(['project', 'delete', 'swtest-gone', '--undo'], { env });
+    assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
+    assert.match(first.stdout + first.stderr, /Restored\. It is offline until you deploy it again\./);
+    const again = await run(['project', 'delete', 'swtest-gone', '--undo', '--json'], { env });
+    assert.equal(again.status, 0);
+    assert.equal(JSON.parse(again.stdout).already_restored, true);
+  });
+  assert.deepEqual(requests.map((r) => `${r.method} ${r.path}`), ['POST /v1/projects/swtest-gone/restore', 'POST /v1/projects/swtest-gone/restore']);
+  assert.deepEqual(requests[0].body, {});
+});
+
+test('project delete --undo surfaces a refusal with its code', async () => {
+  const HOME = mkdtempSync(join(tmpdir(), 'sw-project-undo-refused-'));
+  writeConfig(HOME);
+  await withServer((req, res) => {
+    req.on('data', () => {});
+    req.on('end', () => sendJson(res, 409, { ok: false, error: 'RESTORE_WINDOW_ENDED', message: 'This app can no longer be restored: its 30 days have ended, or its erasure has started or was requested straight away. Nothing changed.' }));
+  }, async (apiUrl) => {
+    const result = await run(['project', 'delete', 'swtest-late', '--undo', '--json'], { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    assert.equal(result.status, 1);
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.error, 'RESTORE_WINDOW_ENDED');
+    assert.match(parsed.message, /can no longer be restored/);
+  });
+});
+
+test('project delete --undo with --confirm-code is refused before contacting the platform', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'sw-project-undo-flags-'));
+  let requests = 0;
+  await withServer((_req, res) => { requests++; sendJson(res, 500, {}); }, async (base) => {
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: join(home, '.somewhere'), SOMEWHERE_API_URL: base };
+    const result = await run(['project', 'delete', 'fixture', '--undo', '--confirm-code', '123456'], { env });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /takes no confirmation code/);
+  });
+  assert.equal(requests, 0);
+});

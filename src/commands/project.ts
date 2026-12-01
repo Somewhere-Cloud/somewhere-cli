@@ -212,12 +212,13 @@ export function registerProject(program: Command) {
 
   proj
     .command('delete <name-or-id>')
-    .description('Permanently delete a project and all its data')
+    .description('Delete a project: it goes offline now and its data is erased after 30 days. --undo restores it within those 30 days.')
     .option('--confirm-code <code>', 'Confirm deletion using the confirm_code returned by the first call')
+    .option('--undo', 'Restore a project you deleted within the last 30 days. It comes back offline; deploy it again to put it online.')
     .option('--json', 'Print the deletion result as JSON')
     .addOption(new Option('--yes').hideHelp())
     .addOption(new Option('--force').hideHelp())
-    .action(async (nameOrId: string, opts: { confirmCode?: string; json?: boolean; yes?: boolean; force?: boolean }) => {
+    .action(async (nameOrId: string, opts: { confirmCode?: string; undo?: boolean; json?: boolean; yes?: boolean; force?: boolean }) => {
       const unsupported = opts.yes ? '--yes' : opts.force ? '--force' : undefined;
       if (unsupported) {
         const message = `Unknown option '${unsupported}'. Run ${cliInvocation()} project delete <name-or-id> to get a code, then repeat with --confirm-code <code>.`;
@@ -225,7 +226,36 @@ export function registerProject(program: Command) {
         else error(message);
         process.exit(1);
       }
+      if (opts.undo && opts.confirmCode) {
+        const message = '--undo restores a deleted project and takes no confirmation code. Run it without --confirm-code.';
+        if (opts.json) printJsonError('UNKNOWN_OPTION', message);
+        else error(message);
+        process.exit(1);
+      }
       const client = new ApiClient(getToken());
+      if (opts.undo) {
+        const spinner = opts.json ? null : ora('Restoring...').start();
+        try {
+          // The deleted project is named the way it was named before: id, subdomain or slug, resolved server-side.
+          const restored = await client.call<{ already_restored?: boolean; note?: string }>(
+            'POST',
+            `/projects/${encodeURIComponent(nameOrId)}/restore`,
+            {},
+          );
+          spinner?.stop();
+          if (opts.json) {
+            printJson(restored);
+            return;
+          }
+          success(restored?.already_restored ? 'This project is not deleted. Nothing changed.' : 'Restored. It is offline until you deploy it again.');
+          if (!restored?.already_restored && restored?.note) info(restored.note);
+        } catch (err) {
+          spinner?.stop();
+          renderDeleteError(err, opts.json);
+          process.exit(1);
+        }
+        return;
+      }
       const promptStdout = opts.json ? process.stderr : undefined;
       let project: ProjectDeleteTarget;
       try {
@@ -245,7 +275,7 @@ export function registerProject(program: Command) {
             printJson(deleted);
             return;
           }
-          success('Deleted.');
+          success(`Deleted. Restore it within 30 days with ${cliInvocation()} project delete ${project.id} --undo.`);
           return;
         }
 
@@ -270,7 +300,7 @@ export function registerProject(program: Command) {
         const { confirm } = await prompts({
           type: 'text',
           name: 'confirm',
-          message: `This will permanently delete "${projectName}" and all its data.\n  Type the project name to confirm`,
+          message: `This will delete "${projectName}": it goes offline now, and its data is erased for good after 30 days.\n  Type the project name to confirm`,
           stdout: promptStdout,
         });
 
@@ -290,7 +320,7 @@ export function registerProject(program: Command) {
           printJson(deleted);
           return;
         }
-        success('Deleted.');
+        success(`Deleted. Restore it within 30 days with ${cliInvocation()} project delete ${project.id} --undo.`);
       } catch (err) {
         spinner?.stop();
         renderDeleteError(err, opts.json);

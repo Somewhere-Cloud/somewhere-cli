@@ -50,71 +50,11 @@ const TSCONFIG = `{
 }
 `;
 
-const APP_TYPES = `export interface GreetingResponse {
-  message: string;
-}
-`;
-
-const SCHEMA = `// Starter table. To replace the greeting with your app, declare your own tables here
-// (a schema needs at least one) and delete the greeting files: api/greeting.ts,
-// src/services/greeting.ts, types/app.ts and the greeting code in src/App.tsx. Then:
-// - Never deployed: delete the greetings table below.
-// - Already deployed: replace it with \`greetings: removedTable()\` (import removedTable
-//   from 'somewhere/db'). The deploy retires it and keeps its rows for 30 days;
-//   declaring it again within 30 days restores them. Leave it declared to keep it.
-// - Unsure: delete it and run \`somewhere deploy-check .\`. A deployed table is refused
-//   with SCHEMA_DEPLOY_REFUSED naming it and nothing changes; then use removedTable().
-import { id, schema, serverOnly, table, text } from 'somewhere/db';
-
-export default schema({
-  greetings: table({
-    id: id(),
-    message: text({ default: 'Your full-stack app is ready.' }),
-  }, {
-    scope: serverOnly(),
-  }),
-});
-`;
-
-const API = `// Starter endpoint. To remove the greeting, follow the steps at the top of db/schema.ts.
-export default sw.endpoint({
-  auth: 'none', // deliberate: public and read-only; anyone can fetch the greeting
-  handler: async (_input, sw) => {
-    const result = await sw.db.from('greetings', { limit: 1 });
-    const message = result.data[0]?.message;
-    return { message: typeof message === 'string' ? message : 'Your full-stack app is ready.' };
-  },
-});
-`;
-
-const SERVICE = `import type { GreetingResponse } from '../../types/app';
-
-export async function loadGreeting(): Promise<GreetingResponse> {
-  const response = await fetch('/api/greeting');
-  if (!response.ok) throw new Error(\`Request failed (\${response.status})\`);
-  return response.json() as Promise<GreetingResponse>;
-}
-`;
-
-const APP = `import { useEffect, useState } from 'react';
-import { loadGreeting } from './services/greeting';
-
-export function App() {
-  const [message, setMessage] = useState('Connecting frontend, function, and database…');
-
-  useEffect(() => {
-    void loadGreeting()
-      .then((result) => setMessage(result.message))
-      .catch((error: unknown) => {
-        setMessage(error instanceof Error ? error.message : 'Could not load the greeting.');
-      });
-  }, []);
-
+const APP = `export function App() {
   return (
     <main>
       <p className="eyebrow">somewhere.cloud starter</p>
-      <h1>Start with a working full-stack app.</h1>
-      <p className="message">{message}</p>
+      <h1>Start building your app.</h1>
       <p className="hint">Edit <code>src/App.tsx</code>, then deploy the raw source.</p>
     </main>
   );
@@ -144,7 +84,6 @@ body { margin: 0; min-width: 320px; }
 main { width: min(720px, calc(100% - 32px)); margin: 14vh auto; }
 h1 { max-width: 660px; margin: 12px 0 24px; font-size: clamp(2.7rem, 8vw, 5.5rem); line-height: .94; letter-spacing: -.06em; }
 .eyebrow { color: #14734c; font-weight: 750; text-transform: uppercase; letter-spacing: .12em; }
-.message { padding: 20px 22px; border: 1px solid #c6d8ce; border-radius: 16px; background: rgba(255, 255, 255, .82); }
 .hint { color: #4f665b; }
 code { color: #0e6542; }
 `;
@@ -153,19 +92,11 @@ const README = `# somewhere.cloud starter
 
 ${PROJECT_LINK_README}
 
-This project starts green: a typed React page calls a typed public greeting
-function. It reads the server-only table declared in \`db/schema.ts\` and
-shows a fallback message while the table is empty. The endpoint exposes only
-the greeting message; add caller authorization before serving private data.
-The SDK and \`api/auth/[...path].ts\` are included; add your sign-in UI or use
-\`somewhere init --template auth\` for the complete sign-in screens.
+Start with a React page and the SDK auth route at \`api/auth/[...path].ts\`.
+Edit \`src/App.tsx\` to build your UI, or choose \`somewhere init --template auth\`
+when you want generated sign-in screens.
 
-To replace the greeting, follow the steps at the top of \`db/schema.ts\`;
-they cover a table that was never deployed, one that was, and not knowing
-which. A missing optional include directory is harmless.
-
-The greeting's \`serverOnly()\` scope demonstrates a trusted public endpoint;
-it is not the default for your app's data. Choose fitting declared access
+Choose fitting declared access
 before the first deploy: \`owner()\` for personal rows, \`group()\` for teams,
 and \`anyOf()\` for combined access. For booking and help-desk rules, read:
 \`somewhere docs sw.db --section provider-or-booker-and-owner-or-staff-recipes\`
@@ -198,12 +129,8 @@ export function createGreenTemplate(appName = 'somewhere-starter'): InitScaffold
     },
     { path: 'src/App.tsx', content: APP },
     { path: 'src/main.tsx', content: MAIN },
-    { path: 'src/services/greeting.ts', content: SERVICE },
     { path: 'src/styles.css', content: STYLES },
-    { path: 'api/greeting.ts', content: API },
     { path: 'api/auth/[...path].ts', content: "export { somewhereAuth as default } from '@somewhere-cloud/sdk/server';\n" },
-    { path: 'db/schema.ts', content: SCHEMA },
-    { path: 'types/app.ts', content: APP_TYPES },
     ASSET_TYPES_FILE,
   ];
 }

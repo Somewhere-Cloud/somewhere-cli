@@ -45,7 +45,7 @@ export class ApiClient {
   private token: string | null;
   private readonly temporaryConfig: CliConfig | null;
 
-  constructor(token: string | null) {
+  constructor(token: string | null, private readonly linkedProjectId?: string) {
     this.token = token;
     const saved = token === null ? null : loadConfig();
     this.temporaryConfig = saved?.temporary && saved.token === token ? saved : null;
@@ -61,6 +61,28 @@ export class ApiClient {
   private authHeader(): Record<string, string> {
     this.checkTemporaryExpiry();
     return this.token === null ? {} : { Authorization: `Bearer ${this.token}` };
+  }
+
+  /** A refusal for a target selected from .somewhere.json may identify only
+   * the caller. Its status and code cannot distinguish a missing project
+   * from one the caller cannot access. Explicit project refs omit this context. */
+  private async linkedProjectError(
+    error: unknown, path: string, body: unknown, query?: Record<string, string | number | undefined>,
+  ): Promise<unknown> {
+    const id = this.linkedProjectId;
+    if (!id || this.token === null || !(error instanceof CliApiError)
+      || error.statusCode !== 404 || error.code !== 'PROJECT_NOT_FOUND') return error;
+    const target = `/projects/${encodeURIComponent(id)}`;
+    if (path !== target && !path.startsWith(target + '/') && query?.project_id !== id
+      && !(body && typeof body === 'object' && 'project_id' in body && body.project_id === id)) return error;
+    const identity = await this.call<{ user?: { email?: unknown } }>('GET', '/auth/whoami', undefined, undefined, { timeoutMs: 3000, refresh: false })
+      .then((answer) => {
+        if (typeof answer?.user?.email !== 'string') return '';
+        const match = /^([a-z0-9])[^@\s]*@([a-z0-9])[^@\s]*$/i.exec(answer.user.email);
+        return match ? ` Signed in as ${match[1]}…@${match[2]}….` : '';
+      }).catch(() => '');
+    error.message = `This sign-in cannot open the project in this folder's .somewhere.json.${identity} Check whether the folder was linked with a different account or CLI configuration.`;
+    return error;
   }
 
   /** Run a one-off script against the project's live DEV bindings via the
@@ -111,7 +133,7 @@ export class ApiClient {
         if (label) Object.defineProperty(err, 'operation', { value: label, enumerable: false });
       }
       if (err instanceof CliApiError && err.statusCode === 401) this.checkTemporaryExpiry();
-      if (!(err instanceof CliApiError) || err.code !== 'API_KEY_EXPIRED' || opts?.refresh === false || this.token === null) throw err;
+      if (!(err instanceof CliApiError) || err.code !== 'API_KEY_EXPIRED' || opts?.refresh === false || this.token === null) throw await this.linkedProjectError(err, path, body, query);
       const refreshed = await this.refreshAccessKey(opts?.timeoutMs);
       // refreshAccessKey now THROWS a clear re-login error when it can't refresh
       // (no refresh token, or a dead one); a false return is only the rare
@@ -120,7 +142,9 @@ export class ApiClient {
       if (!refreshed) throw err;
       // Retry exactly once with the new key. A second API_KEY_EXPIRED here is
       // genuine — let it propagate rather than loop.
-      return await this.request<T>(method, path, body, query, opts);
+      return await this.request<T>(method, path, body, query, opts).catch(async (retryError: unknown) => {
+        throw await this.linkedProjectError(retryError, path, body, query);
+      });
     }
   }
 

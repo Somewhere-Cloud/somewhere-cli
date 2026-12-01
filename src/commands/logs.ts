@@ -37,7 +37,6 @@ export function registerLogs(program: Command) {
         process.exit(1);
       }
       const token = getToken();
-      const client = new ApiClient(token);
 
       const chosen = chooseProjectRef(project, opts.project);
       if (chosen.kind === 'conflict') {
@@ -54,6 +53,7 @@ export function registerLogs(program: Command) {
         projectId = config.project_id;
       }
 
+      const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
       if (opts.function && opts.endpoint && opts.function !== opts.endpoint) {
         error('--function and --endpoint cannot specify different paths.');
         process.exit(1);

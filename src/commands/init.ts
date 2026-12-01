@@ -66,8 +66,8 @@ const INSTALL_STARTER_MESSAGE = 'Installing the starter\'s pinned dependencies w
 const INIT_TEMPLATES = ['auth', 'minimal', 'bare'] as const;
 type InitTemplateName = (typeof INIT_TEMPLATES)[number];
 
-/** The default (auth) starter is the same generator as `--features auth,private-data`. */
-const DEFAULT_AUTH_SELECTION: InitSelection = { requested: ['auth', 'private-data'], added: [], modules: ['auth', 'private-data'], ui: 'styled' };
+/** The default (auth) starter is the same generator as `--features auth`. */
+const DEFAULT_AUTH_SELECTION: InitSelection = { requested: ['auth'], added: [], modules: ['auth'], ui: 'styled' };
 
 interface LinkProject {
   id: string;
@@ -102,7 +102,7 @@ export function registerInit(program: Command) {
         + 'replaceable views in src/ui/ and styles in src/styles/, plus an AGENTS.md workflow\n'
         + '(deploy, then test). Sign-in and invitation links (sw.auth.invite) open\n'
         + '/auth/magic, which the starter routes before the sign-in gate.\n'
-        + '`--template minimal` includes the SDK and auth route without sign-in screens.\n'
+        + '`--template minimal` includes the SDK and auth route without sign-in screens. Add the notes example with --features auth,private-data.\n'
         + 'Init installs React, the SDK and editor types. The platform builds your source when you deploy.\n'
         + 'TypeScript is fetched when first needed. Vite and Playwright are installed only if you choose to use them.\n'
         + `New starters and --bare also install agent skills in .agents/skills, pinned by skills-lock.json.\n`

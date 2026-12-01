@@ -48,7 +48,7 @@ export function registerDeploys(program: Command): void {
     .action(async (options) => {
       try {
         const project = projectRef(options.project);
-        const result = await new ApiClient(getToken()).call<DeployHistory>('GET', `/projects/${encodeURIComponent(project)}/deploys`);
+        const result = await new ApiClient(getToken(), options.project ? undefined : project).call<DeployHistory>('GET', `/projects/${encodeURIComponent(project)}/deploys`);
         if (options.json) return printJson(result);
         if (result.deploys.length === 0) return console.log('No deploys yet.');
         for (const entry of result.deploys) {
@@ -71,8 +71,9 @@ export function registerDeploys(program: Command): void {
       const options = command.optsWithGlobals<{ project?: string; json?: boolean }>();
       try {
         const version = deployVersion(versionArg);
-        const result = await new ApiClient(getToken()).call('PATCH', '/deploy/note', {
-          project_id: projectRef(options.project), version, message,
+        const project = projectRef(options.project);
+        const result = await new ApiClient(getToken(), options.project ? undefined : project).call('PATCH', '/deploy/note', {
+          project_id: project, version, message,
         });
         if (options.json) return printJson(result);
         console.log(`Saved note for v${version}.`);
@@ -88,7 +89,7 @@ export function registerDeploys(program: Command): void {
     .action(async (path: string, options) => {
       const project = projectRef(options.project);
       const version = deployVersion(options.version);
-      const file = await new ApiClient(getToken()).call<{ content: string; encoding: 'utf-8' | 'base64' }>(
+      const file = await new ApiClient(getToken(), options.project ? undefined : project).call<{ content: string; encoding: 'utf-8' | 'base64' }>(
         'GET', '/deploy/file', undefined, { project_id: project, path, version },
       );
       process.stdout.write(Buffer.from(file.content, file.encoding));

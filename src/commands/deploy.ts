@@ -1027,7 +1027,7 @@ export function registerDeploy(program: Command) {
         token = getToken();
       }
 
-      const client = new ApiClient(token);
+      const client = new ApiClient(token, !opts.project && !besideRealLogin ? foundProjectEntry?.config.project_id : undefined);
 
       // --scope maps to the worker's partial-deploy guard. Reject unknown
       // values up front so a typo can't silently fall back to a full deploy
@@ -1828,7 +1828,7 @@ export function registerDeploy(program: Command) {
         }
         if (err instanceof CliApiError && targetFromLink && !deployAnswered
           && (err.code === 'PROJECT_NOT_FOUND' || (err.code === 'FORBIDDEN' && err.statusCode === 403))) {
-          const message = formatLinkedProjectAccessRefusal(!tempSession, dir);
+          const message = err.statusCode === 404 ? err.message : formatLinkedProjectAccessRefusal(!tempSession, dir);
           if (opts.json) {
             printJsonError(err.code, message, {
               ...(platformErrorEnvelope(err)?.extra ?? {}),

@@ -43,7 +43,7 @@ export function registerTest(program: Command): void {
         if (unsupported.length) throw new Error(`${unsupported.join(', ')} apply to Playwright specs and scripts; the platform runs checks/*.json as saved.`);
         let check: AccessCheck | null;
         try {
-          check = await runChecksNow(new ApiClient(getToken()), projectId, { again: opts.again === true, only: opts.only });
+          check = await runChecksNow(new ApiClient(getToken(), projectId), projectId, { again: opts.again === true, only: opts.only });
         } catch (cause) {
           const sentence = cause instanceof Error ? cause.message : 'The platform could not start the checks.';
           check = opts.only ? partialCheckUnavailable(opts.only, sentence) : { status: 'unavailable', sentence };
@@ -79,7 +79,7 @@ export function registerTest(program: Command): void {
       }
       if (opts.failFast) throw new Error('--fail-fast applies to app-check scripts (tests/*.mjs or *.cjs).');
       // A preview run carries only the preview's own credential: your sign-in is not read at all.
-      const outcome = await runTests({ root, ...(opts.preview ? {} : { client: new ApiClient(getToken()) }), projectId, prepared: prepareRunner(root), options: { ...opts, files } });
+      const outcome = await runTests({ root, ...(opts.preview ? {} : { client: new ApiClient(getToken(), projectId) }), projectId, prepared: prepareRunner(root), options: { ...opts, files } });
       await note;
       mark('cli:exit');
       process.exitCode = outcome.exitCode;

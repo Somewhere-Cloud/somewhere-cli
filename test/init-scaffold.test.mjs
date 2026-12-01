@@ -114,7 +114,7 @@ test('writer preflights every target and never partially overwrites a project', 
   assert.throws(() => readFileSync(join(dir, 'new.txt')), /ENOENT/);
 });
 
-test('minimal starter is a small typed frontend, function, and schema', () => {
+test('minimal starter is a typed page, auth handler and test without sample data', () => {
   const { dir, result } = generateGreen();
   assert.deepEqual(result.created.sort(), [
     '.gitignore',
@@ -122,17 +122,13 @@ test('minimal starter is a small typed frontend, function, and schema', () => {
     'CLAUDE.md',
     'README.md',
     'api/auth/[...path].ts',
-    'api/greeting.ts',
-    'db/schema.ts',
     'index.html',
     'package.json',
     'src/App.tsx',
     'src/main.tsx',
-    'src/services/greeting.ts',
     'src/styles.css',
     'tests/starter.mjs',
     'tsconfig.json',
-    'types/app.ts',
     'types/assets.d.ts',
   ]);
 
@@ -162,13 +158,8 @@ test('minimal starter is a small typed frontend, function, and schema', () => {
   }
 
   assert.equal(readFileSync(join(dir, 'api/auth/[...path].ts'), 'utf8'), "export { somewhereAuth as default } from '@somewhere-cloud/sdk/server';\n");
+  assert.match(readFileSync(join(dir, 'tests/starter.mjs'), 'utf8'), /owner.get\('\/api\/auth\/me'\)/);
   assert.ok(JSON.parse(readFileSync(join(dir, 'tsconfig.json'), 'utf8')).include.includes('*.ts'));
-  assert.match(readFileSync(join(dir, 'api/greeting.ts'), 'utf8'), /export default sw\.endpoint\(\{/);
-  assert.match(readFileSync(join(dir, 'api/greeting.ts'), 'utf8'), /sw\.db\.from\('greetings'/);
-  assert.doesNotMatch(readFileSync(join(dir, 'api/greeting.ts'), 'utf8'), /sw\.db\.server/);
-  assert.doesNotMatch(readFileSync(join(dir, 'api/greeting.ts'), 'utf8'), /sw\.db\.query/);
-  assert.match(readFileSync(join(dir, 'db/schema.ts'), 'utf8'), /export default schema\(/);
-  assert.match(readFileSync(join(dir, 'db/schema.ts'), 'utf8'), /scope: serverOnly\(\)/);
 
   const agents = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
   const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf8');

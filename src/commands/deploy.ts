@@ -1412,7 +1412,7 @@ export function registerDeploy(program: Command) {
             printJson({ ...plan, uploaded: inventory });
           } else {
             printDryRun(plan, scope);
-            info(dim(formatUploadInventory(inventory)));
+            info(dim(formatUploadInventory(inventory, true)));
           }
           return;
         }

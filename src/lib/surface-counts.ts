@@ -141,11 +141,14 @@ export function uploadInventory(
   };
 }
 
-/** Terminal list of an inventory: paths inline when short, a pointer to the JSON list when long. */
+/** Terminal list of an inventory: paths inline when short; when long, the count,
+ *  and on a dry run where its JSON list is. A finished deploy names no second
+ *  command: it already printed the list in its own --json output. */
 export const INLINE_UPLOAD_LIST_MAX = 20;
-export function formatUploadInventory(inventory: UploadInventory): string {
+export function formatUploadInventory(inventory: UploadInventory, dryRun = false): string {
   const paths = [...inventory.static_files, ...inventory.functions];
   if (paths.length === 0) return 'Uploaded: nothing';
   if (paths.length <= INLINE_UPLOAD_LIST_MAX) return `Uploaded: ${paths.join(', ')}`;
+  if (!dryRun) return `Uploaded ${paths.length} paths.`;
   return `Uploaded ${paths.length} paths; the full list is "uploaded" in the output of ${cliInvocation()} deploy --dry-run --json`;
 }

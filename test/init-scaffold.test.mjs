@@ -532,7 +532,10 @@ test('one generated template consumes the SDK auth adapter and server data/files
   assert.doesNotMatch(guide, /allow-type-errors/);
   // What the platform checks after every deploy, and where a journey goes.
   assert.match(guide, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
-  assert.match(guide, /uploads raw source directly to production/);
+  // One round trip: deploy is the check, and a refusal leaves nothing live.
+  assert.match(guide, /no separate check to run first/);
+  assert.match(guide, /When it refuses, nothing from it goes live/);
+  assert.doesNotMatch(guide, /`somewhere deploy-check` checks compilation/);
   assert.doesNotMatch(guide, /worker\/src\/runtime\/auth\.ts/);
   assert.equal(
     readFileSync(join(dir, 'CLAUDE.md'), 'utf8'),

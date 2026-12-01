@@ -391,7 +391,6 @@ Auth is handled by \`@somewhere-cloud/sdk\` — use its client and hooks.
 npm install
 npm run dev
 npm run typecheck
-somewhere deploy-check
 somewhere deploy
 \`\`\`
 

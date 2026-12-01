@@ -69,7 +69,7 @@ test('project list does not print obsolete deploy slot counts', async () => {
   const { port } = server.address();
   try {
     const result = await run(['projects'], {
-      HOME,
+      HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
       USERPROFILE: HOME,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
       SOMEWHERE_NO_NOTIFICATIONS: '1',

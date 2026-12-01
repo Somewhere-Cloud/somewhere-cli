@@ -36,7 +36,7 @@ function fixture({ linked = true, login = true } = {}) {
   }
   writeFileSync(join(dir, 'index.html'), '<html><body>prestart</body></html>\n');
   if (linked) writeFileSync(join(dir, '.somewhere.json'), JSON.stringify({ project_id: UUID, name: 'prestart', subdomain: 'prestart-site', source_base: { project_id: UUID, release_id: 'rel_live_3' } }, null, 2) + '\n');
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 function sendJson(res, status, payload) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); }
 
@@ -86,7 +86,7 @@ async function withServer(handler, fn) {
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   try { return await fn(`http://127.0.0.1:${s.address().port}/v1`); } finally { s.closeAllConnections?.(); await new Promise((r) => s.close(r)); }
 }
-const env = (f, apiUrl) => ({ HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl });
+const env = (f, apiUrl) => ({ HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl });
 
 test('linked folder: the prestart goes out first and the upload never waits for its answer', async () => {
   const f = fixture(); const srv = server();

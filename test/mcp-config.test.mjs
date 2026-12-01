@@ -8,6 +8,8 @@ import { join } from 'node:path';
 // load, so point HOME at a throwaway dir BEFORE importing it.
 const HOME = mkdtempSync(join(tmpdir(), 'sw-mcp-home-'));
 process.env.HOME = HOME;
+// These direct library calls test the default MCP entry inside this disposable home.
+delete process.env.SOMEWHERE_CONFIG_DIR;
 process.env.USERPROFILE = HOME; // windows homedir()
 
 const { saveGlobalMcpConfig, saveMcpConfig, hasGlobalMcpConfig } = await import('../dist/lib/config.js');

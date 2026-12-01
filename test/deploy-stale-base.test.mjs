@@ -99,7 +99,7 @@ test('a full deploy sends its complete function map as the replacement; partial 
     for (const flags of [[], ['--replace-functions'], ['--scope', 'functions', '--replace-functions'],
       ['--scope', 'static', '--replace-functions'], ['--scope', 'functions']]) {
       const result = await run(['deploy', '--json', ...flags], {
-        cwd: fixtureDir, env: { HOME: testHome, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
+        cwd: fixtureDir, env: { HOME: testHome, SOMEWHERE_CONFIG_DIR: `${testHome}/.somewhere`, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
       });
       assert.equal(result.status, 0, `${flags.join(' ')}: ${result.stdout}\n${result.stderr}`);
     }
@@ -140,7 +140,7 @@ test('--scope functions sends the dependency manifest with the functions, and no
     });
   }, async apiUrl => {
     const result = await run(['deploy', '--json', '--scope', 'functions'], {
-      cwd: fixtureDir, env: { HOME: testHome, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
+      cwd: fixtureDir, env: { HOME: testHome, SOMEWHERE_CONFIG_DIR: `${testHome}/.somewhere`, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   });
@@ -172,7 +172,7 @@ test('--scope functions sends npm-shrinkwrap.json, and a deleted lockfile is sim
     });
   }, async apiUrl => {
     const result = await run(['deploy', '--json', '--scope', 'functions'], {
-      cwd: fixtureDir, env: { HOME: testHome, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
+      cwd: fixtureDir, env: { HOME: testHome, SOMEWHERE_CONFIG_DIR: `${testHome}/.somewhere`, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   });
@@ -211,7 +211,7 @@ test('deploy output names removed and kept functions, and says nothing when ther
   }, async apiUrl => {
     for (const flags of [[], ['--scope', 'functions'], []]) {
       const result = await run(['deploy', ...flags], {
-        cwd: fixtureDir, env: { HOME: testHome, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
+        cwd: fixtureDir, env: { HOME: testHome, SOMEWHERE_CONFIG_DIR: `${testHome}/.somewhere`, USERPROFILE: testHome, SOMEWHERE_API_URL: apiUrl },
       });
       assert.equal(result.status, 0, `${flags.join(' ')}: ${result.stdout}\n${result.stderr}`);
       outputs.push(result.stdout + result.stderr);
@@ -297,7 +297,7 @@ test('deploy writes state, leaves first payload legacy, then sends base_version 
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
 
     const first = await run(['deploy', '--json'], { cwd: fixtureDir, env });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -369,7 +369,7 @@ test('pull updates last_deploy so the next deploy uses the pulled current versio
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const pull = await run(['pull', '--force', '--json'], { cwd: fixtureDir, env });
     assert.equal(pull.status, 0, `stdout:\n${pull.stdout}\nstderr:\n${pull.stderr}`);
     assert.equal(readProject(fixtureDir).last_deploy.last_deployed_version, 9);
@@ -418,7 +418,7 @@ test('pull with skipped files does not advance last_deploy', async () => {
   }, async (apiUrl) => {
     const result = await run(['pull'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -465,7 +465,7 @@ test('pull does not advance state when remote-deleted files remain locally', asy
   }, async (apiUrl) => {
     const result = await run(['pull'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -521,7 +521,7 @@ test('pull --force removes remote deletions before advancing state', async () =>
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const pull = await run(['pull', '--force', '--json'], { cwd: fixtureDir, env });
     assert.equal(pull.status, 0, `stdout:\n${pull.stdout}\nstderr:\n${pull.stderr}`);
     assert.equal(existsSync(join(fixtureDir, 'old.html')), false);
@@ -581,7 +581,7 @@ test('pull --out updates only the output directory project state', async () => {
   }, async (apiUrl) => {
     const result = await run(['pull', '--out', outDir, '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -628,7 +628,7 @@ test('409 STALE_BASE renders a refusal instead of falling through to a generic e
   }, async (apiUrl) => {
     const result = await run(['deploy'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -675,7 +675,7 @@ test('negative saved version is treated as absent and never sent as base_version
   }, async (apiUrl) => {
     const result = await run(['deploy', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -718,7 +718,7 @@ test('project refs that are not the canonical linked project_id do not reuse sav
   }, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'copied-site', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -737,7 +737,7 @@ test('deploy --force without --yes fails fast in non-TTY shells', async () => {
 
   const result = await run(['deploy', '--force'], {
     cwd: fixtureDir,
-    env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: 'http://127.0.0.1:9/v1' },
+    env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: 'http://127.0.0.1:9/v1' },
   });
 
   assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -776,7 +776,7 @@ test('deploy --force --yes sends force:true with the saved base_version', async 
   }, async (apiUrl) => {
     const result = await run(['deploy', '--force', '--yes', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -824,7 +824,7 @@ test('deploy with function_errors does not advance last_deploy state', async () 
   }, async (apiUrl) => {
     const result = await run(['deploy', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -864,7 +864,7 @@ test('deploy --temporary does not send or update saved stale-base state', async 
   }, async (apiUrl) => {
     const result = await run(['deploy', '--temporary', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -900,7 +900,7 @@ test('promote writes the returned version to the linked project state', async ()
   }, async (apiUrl) => {
     const result = await run(['promote', draftId, candidateReleaseId, '--yes', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -985,7 +985,7 @@ test('release-native mixed surface: deploy anchors base_release_id and a STALE_R
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
 
     const first = await run(['deploy', '--json'], { cwd: fixtureDir, env });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -1036,7 +1036,7 @@ test('deploy --force --yes omits base_release_id so the overwrite is auto-adopte
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const result = await run(['deploy', '--force', '--yes', '--json'], { cwd: fixtureDir, env });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -1078,7 +1078,7 @@ test('a normal deploy anchors base_release_id from saved release_id', async () =
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const result = await run(['deploy', '--json'], { cwd: fixtureDir, env });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -1109,7 +1109,7 @@ test('a plain (non-json) deploy also persists the release_id anchor', async () =
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const result = await run(['deploy'], { cwd: fixtureDir, env });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.match(result.stdout, /Project: proj_stale_base/);
@@ -1164,7 +1164,7 @@ test('pull persists active_release_id so the next deploy anchors base_release_id
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const pull = await run(['pull', '--force', '--json'], { cwd: fixtureDir, env });
     assert.equal(pull.status, 0, `stdout:\n${pull.stdout}\nstderr:\n${pull.stderr}`);
     assert.equal(readProject(fixtureDir).last_deploy.release_id, 'rel_pulled');
@@ -1197,7 +1197,7 @@ test('a project created empty here deploys from genesis and records the publishe
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const first = await run(['deploy', '--json'], { cwd: fixtureDir, env });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
     assert.equal(bodies[0].base_release_id, null, 'genesis is sent explicitly as null');
@@ -1227,7 +1227,7 @@ test('a folder with no recorded base gets BASE_REQUIRED explained and nothing is
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const result = await run(['deploy'], { cwd: fixtureDir, env });
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.match(result.stderr, /no record of which published version its files came from/);
@@ -1261,7 +1261,7 @@ test('promote does not advance the folder source base; the next deploy still nam
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl };
     const promoted = await run(['promote', 'draft_dashboard', 'rel_preview', '--yes', '--json'], { cwd: fixtureDir, env });
     assert.equal(promoted.status, 0, `stdout:\n${promoted.stdout}\nstderr:\n${promoted.stderr}`);
     const after = readProject(fixtureDir);
@@ -1323,7 +1323,7 @@ test('explicit --project from an UNLINKED folder never declares a live release a
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(server.bodies.length, 1, 'exactly one deploy request; the refusal is not retried');
@@ -1350,7 +1350,7 @@ test('explicit --project on a LINKED folder with a recorded base sends that base
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(server.bodies[0].base_release_id, 'rel_recorded_5', 'the folder\'s own recorded base is what the server checks');
@@ -1368,7 +1368,7 @@ test('explicit --project naming a DIFFERENT project than the folder link is refu
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.match(result.stderr, /linked to project proj_other/);
@@ -1392,7 +1392,7 @@ test('explicit --project whose live pointer cannot be read: the server decides, 
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(server.bodies.length, 1);
@@ -1412,7 +1412,7 @@ test('explicit --project on a project with no published source declares the gene
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal('base_release_id' in server.bodies[0], true);
@@ -1429,7 +1429,7 @@ test('explicit --project with --force --yes reads no live pointer and declares n
   await withServer(server.handler, async (apiUrl) => {
     const result = await run(['deploy', '--project', 'explicit-site', '--force', '--yes', '--json'], {
       cwd: fixtureDir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(server.bodies[0].force, true);

@@ -60,7 +60,7 @@ const { normalizeBrowserActions } = await import('../dist/lib/browser-actions.js
 function runCli(args, home) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [join(process.cwd(), 'dist/index.js'), ...args], {
-      env: { ...process.env, HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: process.env.SOMEWHERE_API_URL },
+      env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: process.env.SOMEWHERE_API_URL },
     });
     let stdout = '';
     let stderr = '';

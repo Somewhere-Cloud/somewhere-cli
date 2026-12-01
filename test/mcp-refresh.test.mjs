@@ -40,7 +40,7 @@ function startBridge(home, mcpUrl, apiUrl) {
     cwd: repoRoot,
     env: {
       ...process.env,
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_MCP_URL: mcpUrl,
       SOMEWHERE_API_URL: apiUrl,

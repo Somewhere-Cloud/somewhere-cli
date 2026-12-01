@@ -90,7 +90,7 @@ function toolSuccess(data) {
 
 test('cron create --help documents the timezone flag, its IANA example, and the UTC default', async () => {
   const home = credentialHome('sw-cron-tz-help-');
-  const help = await run(['cron', 'create', '--help'], { HOME: home, USERPROFILE: home });
+  const help = await run(['cron', 'create', '--help'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /--timezone <iana>/);
   assert.match(help.stdout, /America\/Los_Angeles/);
@@ -106,7 +106,7 @@ test('a named timezone is forwarded verbatim and omitting it leaves the field ab
     calls.push({ name: params.name, arguments: params.arguments });
     return toolSuccess({ cron_id: 'cron_new' });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
 
     const zoned = await run([
       'cron', 'create', '0 9 * * *', '/api/daily-digest',
@@ -158,7 +158,7 @@ test('platform timezone validation errors reach the user unchanged', async () =>
     const result = await run([
       'cron', 'create', '0 9 * * *', '/api/daily-digest',
       '--project', 'platform', '--timezone', 'Mars/Olympus', '--json',
-    ], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+    ], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
     assert.equal(result.status, 1);
     const parsed = JSON.parse(result.stdout);
     // The CLI does not validate zone names itself, so the platform's own
@@ -178,7 +178,7 @@ test('cron create uses the linked project and explicit project overrides it', as
     calls.push(params.arguments);
     return toolSuccess({cron_id: 'cron_new'});
   }, async (url) => {
-    const env = {HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url};
+    const env = {HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url};
     const inferred = await run(['cron', 'create', '0 9 * * *', '/api/tick'], env, project);
     assert.equal(inferred.status, 0, inferred.stderr);
     assert.match(inferred.stdout, /somewhere cron run cron_new --project linked-project --wait/);
@@ -204,7 +204,7 @@ test('cron creation leaves JSON unchanged and never queues a run', async () => {
     return toolSuccess(receipt);
   }, async (url) => {
     const result = await run(['cron', 'create', '0 9 * * *', '/api/tick', '--project', 'platform', '--json'],
-      { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+      { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), { ok: true, data: receipt });
     assert.doesNotMatch(result.stdout, /somewhere cron run|Run it now/);
@@ -220,7 +220,7 @@ test('cron create points to a runnable immediate check only when it received a t
     calls.push(params.name);
     return toolSuccess(receipt);
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const args = ['cron', 'create', '0 9 * * *', '/api/tick', '--project', 'platform'];
     const result = await run(args, env);
     assert.equal(result.status, 0, result.stderr);
@@ -250,7 +250,7 @@ test('cron list shows each trigger\'s stored time zone, never a blanket UTC labe
     { cron_id: 'cron_utc', name: 'cleanup', schedule: '0 3 * * *', timezone: 'UTC', handler: '/api/cleanup', enabled: true },
     { cron_id: 'cron_old', name: 'legacy', schedule: '0 4 * * *', handler: '/api/legacy', enabled: true },
   ] }), async (url) => {
-    output = await run(['cron', 'list', '--project', 'platform'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+    output = await run(['cron', 'list', '--project', 'platform'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
   });
   assert.equal(output.status, 0, output.stderr);
   assert.doesNotMatch(output.stdout, /Schedule \(UTC\)/i);
@@ -264,7 +264,7 @@ test('cron list shows each trigger\'s stored time zone, never a blanket UTC labe
 
 test('cron update --help reads the schedule in the stored zone and offers --timezone', async () => {
   const home = credentialHome('sw-cron-tz-update-help-');
-  const help = await run(['cron', 'update', '--help'], { HOME: home, USERPROFILE: home });
+  const help = await run(['cron', 'update', '--help'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home });
   assert.equal(help.status, 0, help.stderr);
   assert.doesNotMatch(help.stdout, /5-field UTC cron expression/);
   assert.match(help.stdout, /stored time zone/);
@@ -275,7 +275,7 @@ test('cron update forwards --timezone verbatim and omits it otherwise', async ()
   const home = credentialHome('sw-cron-tz-update-');
   const calls = [];
   await withFixture((params) => { calls.push(params.arguments); return toolSuccess({ cron_id: 'cron_la' }); }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     assert.equal((await run(['cron', 'update', 'cron_la', '--timezone', 'Europe/Paris'], env)).status, 0);
     assert.equal((await run(['cron', 'update', 'cron_la', '--schedule', '0 8 * * *'], env)).status, 0);
   });
@@ -297,7 +297,7 @@ test('cron update and delete resolve names to IDs in the chosen project', async 
     }
     return toolSuccess({ cron_id: params.arguments.cron_id });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const update = await run(['cron', 'update', 'tick', '--disable', '--json'], env, cwd);
     assert.equal(update.status, 0, update.stderr);
     assert.equal(JSON.parse(update.stdout).data.cron_id, 'cron_linked');
@@ -326,7 +326,7 @@ test('cron mutations refuse missing and duplicate names without sending a write'
     calls.push(params.name);
     return toolSuccess([{ cron_id: 'cron_first', name: 'tick' }, { cron_id: 'cron_second', name: 'tick' }]);
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const ambiguous = await run(['cron', 'delete', 'tick', '--json'], env, cwd);
     assert.equal(ambiguous.status, 1, ambiguous.stdout);
     assert.equal(JSON.parse(ambiguous.stdout).error, 'CRON_NAME_AMBIGUOUS');

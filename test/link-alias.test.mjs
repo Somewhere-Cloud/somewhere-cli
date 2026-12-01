@@ -12,7 +12,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cli = join(repoRoot, 'dist', 'index.js');
 
 function run(args, cwd, home) {
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), SOMEWHERE_API_KEY: '', SOMEWHERE_TOKEN: '', CI: '1' };
+  const env = { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, XDG_CONFIG_HOME: join(home, '.config'), SOMEWHERE_API_KEY: '', SOMEWHERE_TOKEN: '', CI: '1' };
   const r = spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: 'utf8', input: '' });
   return { status: r.status, out: (r.stdout + r.stderr).replace(/\s+/g, ' ').trim() };
 }

@@ -40,7 +40,7 @@ function fixture(link) {
   writeFileSync(join(HOME, '.somewhere', 'config.json'), JSON.stringify({ token: 'smt_post_live', user: { email: 'dev@example.com', username: 'dev' } }) + '\n');
   writeFileSync(join(dir, 'index.html'), '<html><body>post live</body></html>\n');
   if (link) writeFileSync(join(dir, '.somewhere.json'), JSON.stringify(link, null, 2) + '\n');
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 const sendJson = (res, status, payload) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); };
 
@@ -83,7 +83,7 @@ async function withServer(handler, fn) {
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   try { return await fn(`http://127.0.0.1:${s.address().port}/v1`); } finally { await new Promise((r) => s.close(r)); }
 }
-const deploy = (f, apiUrl, extra = []) => run(['deploy', '--project', PROJECT, ...extra], { cwd: f.dir, env: { HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+const deploy = (f, apiUrl, extra = []) => run(['deploy', '--project', PROJECT, ...extra], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
 const pendingRead = { release_id: 'rel_new', post_live_render: { status: 'pending' }, blank_page_check: null };
 
 test('pending, then blank: the deploy fails with the same DEPLOY_BLANK_PAGE a gated deploy prints (exit 1)', async () => {
@@ -109,7 +109,7 @@ test('a linked folder keeps its old base after a blank rollback, so the next dep
   const before = readFileSync(join(f.dir, '.somewhere.json'), 'utf8');
   const srv = server({ logAnswers: [{ ...pendingRead, post_live_render: { status: 'rolled_back' }, rejection: REJECTION }] });
   await withServer(srv.handler, async (apiUrl) => {
-    const r = await run(['deploy'], { cwd: f.dir, env: { HOME: f.HOME, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+    const r = await run(['deploy'], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /DEPLOY_BLANK_PAGE/, 'failed on the blank page, not on the link');
     assert.equal(srv.reads.length, 1, 'the linked deploy reached the post-live read');

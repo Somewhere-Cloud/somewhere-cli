@@ -52,7 +52,7 @@ function fixture() {
     subdomain: 'json-platform',
   }) + '\n');
   writeFileSync(join(dir, 'script.js'), 'export default async function () { return 1; }\n');
-  return { HOME, dir };
+  return { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, dir };
 }
 
 const REFUSAL = {
@@ -141,7 +141,7 @@ test('--json passes the platform refusal through verbatim on every command', asy
       const result = await run(args, {
         cwd: dir,
         env: {
-          HOME,
+          HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
           USERPROFILE: HOME,
           SOMEWHERE_API_URL: apiUrl,
           SOMEWHERE_MCP_URL: mcpUrl,
@@ -166,7 +166,7 @@ test('--json still says CLI_ERROR for a failure that began in the CLI', async ()
   await withRefusingServer(async (apiUrl) => {
     const result = await run(['run', 'missing.js', '--json'], {
       cwd: dir,
-      env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.notEqual(result.status, 0);
     const body = JSON.parse(result.stdout);

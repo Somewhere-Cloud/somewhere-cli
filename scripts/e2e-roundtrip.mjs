@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { requireFixtureCliConfig } from './fixture-cli-config.mjs';
 import { liveDeployCredential } from './live-test-gate.mjs';
 import { PUBLIC_PROBE_PATH, verifyRoundtripServing } from './e2e-roundtrip-probe.mjs';
 
@@ -64,7 +65,7 @@ function cli(args, cwd) {
   return execFileSync('node', [somewhereBin, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, SOMEWHERE_CONFIG_DIR: cliConfigDir },
+    env: requireFixtureCliConfig({ ...process.env, SOMEWHERE_CONFIG_DIR: cliConfigDir }),
   });
 }
 

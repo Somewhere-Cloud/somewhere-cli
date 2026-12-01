@@ -25,7 +25,7 @@ test('signed out, never-deployed link, no credential: deploy preserves the link'
   writeFileSync(join(app, 'index.html'), '<h1>x</h1>');
   // A dead API host: the refusal must occur without any network request.
   const r = spawnSync(process.execPath, [BIN, 'deploy'], { cwd: app, encoding: 'utf8', timeout: 60_000,
-    env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: '', SOMEWHERE_API_URL: 'http://127.0.0.1:9/v1' } });
+    env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_API_URL: 'http://127.0.0.1:9/v1' } });
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 1);
   assert.match(out, /Run `somewhere deploy --new`/);
@@ -37,7 +37,7 @@ test('an unreadable sign-in file stops the command and names the file', { skip: 
   mkdirSync(join(home, '.somewhere'));
   writeFileSync(join(home, '.somewhere', 'config.json'), '{}');
   chmodSync(join(home, '.somewhere', 'config.json'), 0o000);
-  const r = spawnSync(process.execPath, [BIN, 'claim'], { encoding: 'utf8', env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: '' } });
+  const r = spawnSync(process.execPath, [BIN, 'claim'], { encoding: 'utf8', env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere` } });
   chmodSync(join(home, '.somewhere', 'config.json'), 0o600);
   assert.equal(r.status, 1);
   assert.match(r.stderr + r.stdout, /cannot read .*config\.json \(EACCES\)/);

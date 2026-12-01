@@ -9,6 +9,7 @@ import { join } from 'node:path';
 // module load, so set HOME + SOMEWHERE_API_URL BEFORE the first import.
 const HOME = mkdtempSync(join(tmpdir(), 'sw-refresh-home-'));
 process.env.HOME = HOME;
+process.env.SOMEWHERE_CONFIG_DIR = `${HOME}/.somewhere`;
 process.env.USERPROFILE = HOME;
 mkdirSync(join(HOME, '.somewhere'), { recursive: true });
 const CONFIG_PATH = join(HOME, '.somewhere', 'config.json');

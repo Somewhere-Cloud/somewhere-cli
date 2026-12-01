@@ -289,7 +289,7 @@ function cli(args, env = {}) {
   const home = mkdtempSync(join(tmpdir(), 'sw-journey-home-'));
   const result = spawnSync(process.execPath, [join(process.cwd(), 'dist/index.js'), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, HOME: home, USERPROFILE: home, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', ...env },
+    env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', ...env },
   });
   rmSync(home, { recursive: true, force: true });
   return result;
@@ -349,7 +349,7 @@ test('Ctrl-C during a journey closes every opened actor browser before exiting',
   const flowPath = join(dir, 'flow.json');
   writeFileSync(flowPath, JSON.stringify(bookclub));
   const child = spawn(process.execPath, [join(process.cwd(), 'dist/index.js'), 'verify', '--project', 'club', '--flow', flowPath, '--json'], {
-    env: { ...process.env, HOME: dir, USERPROFILE: dir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+    env: { ...process.env, HOME: dir, SOMEWHERE_CONFIG_DIR: `${dir}/.somewhere`, USERPROFILE: dir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
@@ -544,7 +544,7 @@ async function cliAgainst(handler) {
   const flowPath = join(dir, 'flow.json');
   writeFileSync(flowPath, JSON.stringify(bookclub));
   const child = spawn(process.execPath, [join(process.cwd(), 'dist/index.js'), 'verify', '--project', 'club', '--flow', flowPath, '--json'], {
-    env: { ...process.env, HOME: dir, USERPROFILE: dir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+    env: { ...process.env, HOME: dir, SOMEWHERE_CONFIG_DIR: `${dir}/.somewhere`, USERPROFILE: dir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';

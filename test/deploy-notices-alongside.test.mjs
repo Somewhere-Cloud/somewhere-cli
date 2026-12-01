@@ -78,7 +78,7 @@ async function deploy({ deployFails }) {
   try {
     const result = await run(['deploy', '--json', '--yes'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     });
     return { ...result, clock };
   } finally {

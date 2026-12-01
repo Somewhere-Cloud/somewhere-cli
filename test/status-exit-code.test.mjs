@@ -155,7 +155,7 @@ test('a healthy Free project exits 0 and shows production without preview plan n
     message: 'Cloud dev is included on the Pro and Scale plans.',
   }, async (base) => {
     const env = {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `${base}/v1`,
       SOMEWHERE_MCP_URL: `${base}/mcp`,
@@ -193,7 +193,7 @@ test('a genuinely broken deploy still exits 1', async () => {
     message: 'The last deploy failed while compiling src/App.tsx.',
   }, async (base) => {
     const env = {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `${base}/v1`,
       SOMEWHERE_MCP_URL: `${base}/mcp`,
@@ -218,7 +218,7 @@ test('a failed production fallback after a plan entitlement still exits 1', asyn
     message: 'Cloud dev is included on the Pro and Scale plans.',
   }, async (base) => {
     const env = {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `${base}/v1`,
       SOMEWHERE_MCP_URL: `${base}/mcp`,
@@ -245,7 +245,7 @@ test('an unreachable project still exits 1', async () => {
   }, async (base) => {
     // The fixture only serves proj-present, so this project 404s.
     const result = await run(['status', 'proj-absent', '--json'], {
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `${base}/v1`,
       SOMEWHERE_MCP_URL: `${base}/mcp`,

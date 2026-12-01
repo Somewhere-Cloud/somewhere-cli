@@ -71,7 +71,7 @@ function api(answer) {
 
 function bridge(dir, mcpUrl, apiUrl) {
   const child = spawn(process.execPath, [distIndex, 'mcp'], {
-    env: { ...process.env, HOME: dir, USERPROFILE: dir, SOMEWHERE_CONFIG_DIR: '', SOMEWHERE_MCP_URL: mcpUrl, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' },
+    env: { ...process.env, HOME: dir, USERPROFILE: dir, SOMEWHERE_CONFIG_DIR: `${dir}/.somewhere`, SOMEWHERE_MCP_URL: mcpUrl, SOMEWHERE_API_URL: apiUrl, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const queue = [];

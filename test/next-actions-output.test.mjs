@@ -107,7 +107,7 @@ test('a successful deploy tells you how to look at the app in a browser', async 
   await withStubPlatform(DEPLOY_DATA, async (apiUrl) => {
     const result = await run(['deploy'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -132,7 +132,7 @@ test('deploy --json emits the result and uploaded paths without human next steps
   await withStubPlatform(DEPLOY_DATA, async (apiUrl) => {
     const result = await run(['deploy', '--json'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -221,7 +221,7 @@ test('first anonymous deploy ends with live URL, expiry and one claim instructio
   await withStubTempPlatform(async (apiUrl) => {
     const result = await run(['deploy'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -234,7 +234,7 @@ test('first anonymous deploy ends with live URL, expiry and one claim instructio
 
     const detail = await run(['deploy', '--timing'], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(detail.status, 0, detail.stderr);
     assert.match(detail.stdout, /Warning: no privacy page found/);

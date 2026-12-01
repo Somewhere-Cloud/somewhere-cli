@@ -86,7 +86,7 @@ async function deploy(referenceCheck, extraArgs = []) {
   try {
     return await run(['deploy', '--yes', ...extraArgs], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     });
   } finally {
     server.closeAllConnections?.();

@@ -18,6 +18,7 @@ import { join } from 'node:path';
 
 const HOME = mkdtempSync(join(tmpdir(), 'sw-config-perms-home-'));
 process.env.HOME = HOME;
+process.env.SOMEWHERE_CONFIG_DIR = `${HOME}/.somewhere`;
 process.env.USERPROFILE = HOME;
 
 const configDir = join(HOME, '.somewhere');

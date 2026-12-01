@@ -129,7 +129,7 @@ test('fs put/get/ls/rm streams a multi-MB file and round-trips identical bytes',
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
   };
@@ -177,7 +177,7 @@ test('api --data-file streams from disk and accepts stdin with -', async () => {
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
   };
@@ -211,7 +211,7 @@ test('fs rejects dot segments and empty remote paths before any authenticated re
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
   };
@@ -256,7 +256,7 @@ test('fs put rejects trailing slash and fs ls reports a raw file as not a direct
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   const env = {
-    HOME: home,
+    HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
     USERPROFILE: home,
     SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
   };

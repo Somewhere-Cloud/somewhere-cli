@@ -101,7 +101,7 @@ test('email test-inbox says who sent each message and forwards the environment f
   const home = credentialHome('sw-inbox-env-home-');
   const calls = [];
   await withFixture((params) => { calls.push(params.arguments); return toolSuccess({ address: ADDRESS, messages, limit: 20 }); }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const all = await run(['email', 'test-inbox', ADDRESS, '--project', 'app'], env);
     assert.equal(all.status, 0, all.stderr);
     assert.match(all.stdout, /Welcome\nsent by: preview draft_abc\n/);

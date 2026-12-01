@@ -79,7 +79,7 @@ test('logout attempts server revocation and still unlinks config on failure', as
     });
   }, async (apiUrl) => {
     const result = await run(['logout'], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -104,7 +104,7 @@ test('auth set rejects a positional token without reading or validating it', asy
     sendJson(res, 500, { ok: false, error: 'UNEXPECTED', message: 'must not be called' });
   }, async (apiUrl) => {
     const result = await run(['auth', 'set', 'smt_argv_secret'], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
     });
 
     assert.notEqual(result.status, 0);
@@ -129,7 +129,7 @@ test('auth set reads a piped token and persists it after validation', async () =
     });
   }, async (apiUrl) => {
     const result = await run(['auth', 'set'], {
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
       input: 'smt_stdin_secret\n',
     });
 
@@ -146,7 +146,7 @@ test('auth print-token prints the stored smt_ token without decoration', async (
   });
 
   const result = await run(['auth', 'print-token'], {
-    env: { HOME: home, USERPROFILE: home },
+    env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home },
   });
 
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);

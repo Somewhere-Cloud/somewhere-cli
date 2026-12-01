@@ -141,7 +141,7 @@ test('cron list and run use canonical cron_id fields and run a named task once',
       trigger: 'manual',
     });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
 
     const listed = await run(['cron', 'list', '--project', 'platform'], env);
     assert.equal(listed.status, 0, listed.stderr);
@@ -189,7 +189,7 @@ test('cron run --wait defaults to the sole linked-project task and lists ambiguo
     assert.equal(params.name, 'job_get');
     return toolSuccess({ job_id: 'job_once', status: 'complete' });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const command = ['cron', 'run', '--wait', '--json'];
     const result = await run(command, env, linked);
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -218,7 +218,7 @@ test('cron run maps rollout 404 and 403 responses to a typed availability error'
     const home = credentialHome(`sw-cron-run-${upstream.code.toLowerCase()}-`);
     await withFixture(() => toolError(upstream.code, upstream.message), async (url) => {
       const result = await run(['cron', 'run', 'cron_daily', '--json'], {
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         SOMEWHERE_MCP_URL: url,
       });
@@ -245,7 +245,7 @@ test('cron run preserves a real missing-task error and types unresolved names', 
       { cron_id: 'cron_b', name: 'Duplicate' },
     ] });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
 
     const missingId = await run(['cron', 'run', 'cron_missing', '--json'], env);
     assert.equal(missingId.status, 1);
@@ -285,7 +285,7 @@ test('cron list and name resolution default to the linked project; --all stays e
     }
     return toolSuccess({ crons: [{ cron_id: 'cron_mine', name: 'Reminders', schedule: '0 * * * *', handler: '/api/remind' }] });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const linked = linkedDir('proj_linked');
     const unlinked = mkdtempSync(join(tmpdir(), 'sw-cron-unlinked-'));
 
@@ -352,7 +352,7 @@ test('cron run --wait polls the job until it finishes and prints the result', as
       completed_at: status === 'complete' ? '2026-09-25T00:25:40.800Z' : null,
     });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const human = await run(['cron', 'run', 'cron_daily', '--wait'], env);
     assert.equal(human.status, 0, human.stderr);
     assert.match(human.stdout, /job job_wait complete/);
@@ -383,7 +383,7 @@ test('cron run --wait exits non-zero on a failed job and on timeout', async () =
     }
     return toolSuccess({ job_id: 'job_x', status: 'running', result: null, error: null });
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
 
     const failed = await run(['cron', 'run', 'cron_daily', '--wait'], env);
     assert.equal(failed.status, 1);
@@ -412,7 +412,7 @@ test('cron run rejects --timeout without --wait before calling the platform', as
     calls.push(params.name);
     return toolSuccess({});
   }, async (url) => {
-    const env = { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
     const result = await run(['cron', 'run', 'cron_daily', '--timeout', '5', '--json'], env);
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).error, 'USAGE_ERROR');
@@ -441,7 +441,7 @@ test('cron run --wait honors Retry-After while reading the one queued job', asyn
     }
     return toolSuccess({ job_id: 'job_once', status: 'complete' });
   }, async (url) => {
-    const result = await run(['cron', 'run', 'cron_daily', '--wait', '--json'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+    const result = await run(['cron', 'run', 'cron_daily', '--wait', '--json'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).data.job.job_id, 'job_once');
   });
@@ -455,7 +455,7 @@ test('cron run does not submit a second job after an ambiguous server failure', 
   const requests = [];
   await withFixture(() => toolError('SERVICE_UNAVAILABLE', 'Job admission could not be confirmed.'), async (url) => {
     const result = await run(['cron', 'run', 'cron_daily', '--wait', '--json'], {
-      HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url,
     });
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stdout).error, 'SERVICE_UNAVAILABLE');

@@ -57,7 +57,7 @@ test('somewhere rollback (human output) prints the database_notice line', async 
     const distIndex = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
     const out = await new Promise((resolvePromise) => {
       const child = spawn(process.execPath, [distIndex, 'rollback', '--project', 'p-notice', '--yes'], {
-        cwd, env: { ...process.env, HOME, USERPROFILE: HOME, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1` },
+        cwd, env: { ...process.env, HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1` },
       });
       let text = '';
       child.stdout.on('data', (c) => (text += c));

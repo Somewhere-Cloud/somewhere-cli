@@ -27,7 +27,7 @@ function run(args, home) {
       cwd: repoRoot,
       env: {
         ...process.env,
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         CI: '1',
         SOMEWHERE_NO_NOTIFICATIONS: '1',

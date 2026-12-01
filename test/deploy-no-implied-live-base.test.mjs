@@ -102,7 +102,7 @@ test('first deploy of a new app, then a redeploy from the same folder: both go l
   const p = platform();
   const HOME = home(); const app = folder();
   await withPlatform(p, async (api) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
     const first = await run(['deploy', '--new', '--json'], { cwd: app, env });
     assert.equal(first.status, 0, show(first));
     assert.equal(p.deploys[0].base_release_id, null, 'a new app is deployed from genesis');
@@ -120,7 +120,7 @@ test('redeploy after somewhere pull: the pulled folder deploys with no extra ste
   const p = platform({ live: 'rel_7' });
   const HOME = home(); const root = mkdtempSync(join(tmpdir(), 'sw-implied-base-pull-'));
   await withPlatform(p, async (api) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
     const pulled = await run(['pull', PROJECT, '--out', 'app'], { cwd: root, env });
     assert.equal(pulled.status, 0, show(pulled));
     const app = join(root, 'app');
@@ -137,7 +137,7 @@ test('a fresh clone of the builder\'s repo that contains .somewhere.json deploys
   const p = platform();
   const HOME = home(); const original = folder();
   await withPlatform(p, async (api) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
     assert.equal((await run(['deploy', '--new', '--json'], { cwd: original, env })).status, 0);
     // A clone holds the committed files; .somewhere/ (local caches) is gitignored by the starter.
     const clone = mkdtempSync(join(tmpdir(), 'sw-implied-base-clone-'));
@@ -159,7 +159,7 @@ test('an unlinked folder naming a project with no published source deploys its f
   const p = platform();
   const HOME = home(); const app = folder();
   await withPlatform(p, async (api) => {
-    const r = await run(['deploy', '--project', PROJECT, '--json'], { cwd: app, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: api } });
+    const r = await run(['deploy', '--project', PROJECT, '--json'], { cwd: app, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: api } });
     assert.equal(r.status, 0, show(r));
     assert.equal(p.deploys[0].base_release_id, null);
   });
@@ -169,7 +169,7 @@ test('a folder with no record (a blank starter, or a clone without .somewhere.js
   const p = platform({ live: 'rel_7' });
   const HOME = home(); const blank = folder('<html><body>blank starter</body></html>\n');
   await withPlatform(p, async (api) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: api };
     const refused = await run(['deploy', '--project', PROJECT], { cwd: blank, env });
     assert.equal(refused.status, 1, show(refused));
     assert.equal('base_release_id' in p.deploys[0], false, 'the live release is never claimed as this folder\'s base');

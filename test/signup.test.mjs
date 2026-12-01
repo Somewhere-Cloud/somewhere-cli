@@ -59,7 +59,7 @@ test('signup resolves the account-creation URL', () => {
 
 test('`somewhere signup` is a registered command that prints the URL as text', async () => {
   const home = emptyHome();
-  const result = await run(['signup'], { HOME: home, USERPROFILE: home });
+  const result = await run(['signup'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home });
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.ok(
     result.stdout.includes('https://somewhere.cloud/app/sign-in?intent=signup'),
@@ -71,7 +71,7 @@ test('`somewhere signup` is a registered command that prints the URL as text', a
 
 test('`somewhere login --signup` reaches the same page', async () => {
   const home = emptyHome();
-  const result = await run(['login', '--signup'], { HOME: home, USERPROFILE: home });
+  const result = await run(['login', '--signup'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home });
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.ok(result.stdout.includes('https://somewhere.cloud/app/sign-in?intent=signup'));
 });

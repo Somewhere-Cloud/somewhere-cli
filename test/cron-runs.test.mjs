@@ -129,7 +129,7 @@ test('cron runs by name uses the linked project and shows scheduled and manual h
   const home = credentialHome('sw-cron-runs-home-');
   const calls = [];
   await withFixture(fixture(cronRow(), [scheduledJob, manualJob], calls), async (url) => {
-    const out = await run(['cron', 'runs', 'digest'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
+    const out = await run(['cron', 'runs', 'digest'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /digest \(cron_digest\)\s+\*\/5 \* \* \* \* UTC/);
     assert.match(out.stdout, /Next run \(UTC\): 2999-01-01T00:00:00Z\n/);
@@ -149,7 +149,7 @@ test('cron runs by ID looks up the trigger account-wide, scopes history to its p
   const home = credentialHome('sw-cron-runs-home-');
   const calls = [];
   await withFixture(fixture(cronRow(), [scheduledJob], calls), async (url) => {
-    const out = await run(['cron', 'runs', 'cron_digest', '--limit', '5', '--json'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
+    const out = await run(['cron', 'runs', 'cron_digest', '--limit', '5', '--json'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
     assert.equal(out.status, 0, out.stderr);
     const parsed = JSON.parse(out.stdout);
     assert.equal(parsed.ok, true);
@@ -166,7 +166,7 @@ test('cron runs keeps an explicit --project when the ID is not in the listing', 
   const home = credentialHome('sw-cron-runs-home-');
   const calls = [];
   await withFixture(fixture(null, [], calls), async (url) => {
-    const out = await run(['cron', 'runs', 'cron_other', '--project', 'chosen-app'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
+    const out = await run(['cron', 'runs', 'cron_other', '--project', 'chosen-app'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /cron_other/);
     assert.match(out.stdout, /No runs yet/);
@@ -180,7 +180,7 @@ test('cron runs keeps an explicit --project when the ID is not in the listing', 
 
 test('an overdue next run says whether that occurrence has a recorded run', async () => {
   const home = credentialHome('sw-cron-runs-home-');
-  const env = (url) => ({ HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+  const env = (url) => ({ HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
   const recorded = { ...scheduledJob, job_id: 'job_due', status: 'running', cron_scheduled_at: PAST };
   await withFixture(fixture(cronRow({ next_run_at: PAST }), [recorded, scheduledJob], []), async (url) => {
     const out = await run(['cron', 'runs', 'cron_digest'], env(url));
@@ -204,7 +204,7 @@ test('cron list shows the next run, marks a past one overdue, and a disabled tri
     cronRow({ cron_id: 'cron_past', next_run_at: PAST }),
     cronRow({ cron_id: 'cron_off', enabled: false, next_run_at: PAST }),
   ] }), async (url) => {
-    out = await run(['cron', 'list', '--project', 'platform'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+    out = await run(['cron', 'list', '--project', 'platform'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
   });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /NEXT RUN \(UTC\)/);
@@ -220,7 +220,7 @@ test('cron runs rejects an invalid --limit before calling the platform', async (
   const calls = [];
   await withFixture(fixture(cronRow(), [], calls), async (url) => {
     for (const bad of ['0', '101', '2.5', 'ten']) {
-      const out = await run(['cron', 'runs', 'cron_digest', '--limit', bad], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
+      const out = await run(['cron', 'runs', 'cron_digest', '--limit', bad], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
       assert.notEqual(out.status, 0, bad);
       assert.match(out.stderr + out.stdout, /USAGE_ERROR: --limit must be a whole number from 1 to 100/);
     }
@@ -243,7 +243,7 @@ test('cron runs labels where each run ran, so a preview run never reads as a pro
   const preview = { ...manualJob, job_id: 'job_preview', environment: 'preview', preview_session_id: 'draft_abc', preview_id: 'rel_p' };
   const live = { ...scheduledJob, environment: 'production' };
   await withFixture(fixture(cronRow(), [live, preview], calls), async (url) => {
-    const out = await run(['cron', 'runs', 'digest'], { HOME: home, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
+    const out = await run(['cron', 'runs', 'digest'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url }, linkedDir());
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, /RAN IN/i);
     const line = (id) => out.stdout.split('\n').find((l) => l.includes(id)) ?? '';

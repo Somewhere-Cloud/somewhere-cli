@@ -59,7 +59,7 @@ function setup(prefix) {
   const fixtureDir = mkdtempSync(join(tmpdir(), `${prefix}-fixture-`));
   writeLogin(HOME);
   writeProject(fixtureDir);
-  return { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd: fixtureDir };
+  return { env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd: fixtureDir };
 }
 
 test('promote without --yes fails fast in a non-interactive shell', async () => {
@@ -138,7 +138,7 @@ function initSetup(prefix, { linked = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), `${prefix}-fixture-`));
   writeLogin(HOME);
   if (linked) writeProject(cwd);
-  return { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd };
+  return { env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: DEAD_API }, cwd };
 }
 
 test('init without --name fails fast in a non-interactive shell', async () => {

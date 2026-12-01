@@ -95,7 +95,7 @@ test('a timed-out deploy is not re-sent: its outcome is unknown', async () => {
     const result = await run(['deploy'], {
       cwd: fixtureDir,
       env: {
-        HOME,
+        HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
         USERPROFILE: HOME,
         SOMEWHERE_API_URL: apiUrl,
         SOMEWHERE_DEPLOY_TIMEOUT_MS: '80',
@@ -138,7 +138,7 @@ test('deploy prints determinate progress while a healthy upload is still running
     const result = await run(['deploy'], {
       cwd: fixtureDir,
       env: {
-        HOME,
+        HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
         USERPROFILE: HOME,
         SOMEWHERE_API_URL: apiUrl,
         SOMEWHERE_DEPLOY_TIMEOUT_MS: '500',
@@ -179,7 +179,7 @@ test('deploy --json times out with one structured error and unknown-outcome guid
     const result = await run(['deploy', '--json'], {
       cwd: fixtureDir,
       env: {
-        HOME,
+        HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`,
         USERPROFILE: HOME,
         SOMEWHERE_API_URL: apiUrl,
         SOMEWHERE_DEPLOY_TIMEOUT_MS: '60',

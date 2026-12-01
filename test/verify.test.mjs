@@ -25,7 +25,7 @@ test('verify --help includes a parser-valid flow and the full-schema command', (
     encoding: 'utf8',
     env: {
       ...process.env,
-      HOME: home,
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       CI: '1',
       SOMEWHERE_NO_NOTIFICATIONS: '1',
@@ -279,7 +279,7 @@ test('verify --session and repeatable --cookie seed both hosted viewports', asyn
     ], {
       env: {
         ...process.env,
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
         CI: '1',
@@ -392,7 +392,7 @@ test('deploy --verify runs the flow after deploy and includes its structured rep
       cwd: project,
       env: {
         ...process.env,
-        HOME: home,
+        HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
         USERPROFILE: home,
         SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
         CI: '1',

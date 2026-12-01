@@ -58,7 +58,7 @@ async function deploy(firstAttempt, extraArgs = []) {
   try {
     const result = await run(['deploy', '--yes', ...extraArgs], {
       cwd: dir,
-      env: { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`, SOMEWHERE_DEPLOY_TIMEOUT_MS: '400' },
+      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`, SOMEWHERE_DEPLOY_TIMEOUT_MS: '400' },
     });
     return { ...result, deploys };
   } finally {

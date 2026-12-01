@@ -39,7 +39,7 @@ function whoami(pricingResponse) {
   });
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => {
     const child = spawn(process.execPath, [join(repoRoot, 'dist', 'index.js'), 'whoami'], {
-      env: { ...process.env, HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`, SOMEWHERE_MCP_URL: 'http://127.0.0.1:1/mcp', CI: '1', NO_COLOR: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' },
+      env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`, SOMEWHERE_MCP_URL: 'http://127.0.0.1:1/mcp', CI: '1', NO_COLOR: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' },
     });
     let stdout = '';
     child.stdout.on('data', chunk => (stdout += chunk));

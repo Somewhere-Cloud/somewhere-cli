@@ -109,7 +109,7 @@ test('git connect deploys repository HEAD and reports commit, logs, and live URL
   try {
     const result = await run(
       ['git', 'connect', 'founder/throwaway-repo', '--project', 'proj-1', '--json'],
-      { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+      { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     );
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.deepEqual(connectBody, {
@@ -128,7 +128,7 @@ test('git connect deploys repository HEAD and reports commit, logs, and live URL
 
     const status = await run(
       ['git', 'status', '--project', 'proj-1', '--json'],
-      { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+      { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     );
     assert.equal(status.status, 0, `stdout:\n${status.stdout}\nstderr:\n${status.stderr}`);
     const statusOutput = JSON.parse(status.stdout);
@@ -137,7 +137,7 @@ test('git connect deploys repository HEAD and reports commit, logs, and live URL
 
     const disconnect = await run(
       ['git', 'disconnect', '--project', 'proj-1', '--yes', '--json'],
-      { HOME: home, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
+      { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1` },
     );
     assert.equal(disconnect.status, 0, `stdout:\n${disconnect.stdout}\nstderr:\n${disconnect.stderr}`);
     assert.deepEqual(JSON.parse(disconnect.stdout), { disconnected: true, project_id: 'proj-1' });

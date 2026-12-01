@@ -123,7 +123,7 @@ async function withPlatform(fn) {
     return await fn({
       calls,
       env: {
-        HOME: home(),
+        HOME: home(), SOMEWHERE_CONFIG_DIR: `${home()}/.somewhere`,
         SOMEWHERE_API_URL: `${base}/v1`,
         SOMEWHERE_MCP_URL: `${base}/mcp`,
         SOMEWHERE_RUNNER_URL: base,
@@ -304,7 +304,7 @@ test('fs ls / lists the root; reading / as a file is still refused', async () =>
 });
 
 test('preview help names no hand-typed plan list and points at pricing', async () => {
-  const help = await run(['preview', '--help'], { cwd: repoRoot, env: { HOME: home() } });
+  const help = await run(['preview', '--help'], { cwd: repoRoot, env: { HOME: home(), SOMEWHERE_CONFIG_DIR: `${home()}/.somewhere` } });
   assert.equal(help.status, 0, help.stderr);
   const text = help.stdout.replace(/\s+/g, ' ');
   assert.doesNotMatch(text, /Pro and Scale|Pro\/Scale/);
@@ -312,7 +312,7 @@ test('preview help names no hand-typed plan list and points at pricing', async (
 });
 
 test('email send help makes --from optional', async () => {
-  const help = await run(['email', 'send', '--help'], { cwd: repoRoot, env: { HOME: home() } });
+  const help = await run(['email', 'send', '--help'], { cwd: repoRoot, env: { HOME: home(), SOMEWHERE_CONFIG_DIR: `${home()}/.somewhere` } });
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout.replace(/\s+/g, ' '), /--from <sender> Sender on a verified project domain; omit to send from the project's managed sender/);
 });

@@ -109,7 +109,7 @@ test('init records the platform-reported app URL, not one built from the name or
     'POST /v1/projects': () => [200, { ok: true, data: OWNER_A }],
     'GET /v1/projects/proj_shared_a/urls': urlsFor(OWNER_A),
   }, async (apiUrl) => {
-    const result = await run(['init', '--name', 'Shared', '--bare', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['init', '--name', 'Shared', '--bare', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(assertInitCreated(result.stdout, OWNER_A).app_url, 'https://shared-x7q2.somewhere.site');
     assert.equal(linkFile(dir).app_url, 'https://shared-x7q2.somewhere.site');
@@ -124,7 +124,7 @@ test('init with no reported URL records none and says so in JSON', async () => {
     'POST /v1/projects': () => [200, { ok: true, data: OWNER_A }],
     'GET /v1/projects/proj_shared_a/urls': () => [503, { ok: false, error: 'UNAVAILABLE', message: 'fixture' }],
   }, async (apiUrl) => {
-    const result = await run(['init', '--name', 'Shared', '--bare', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['init', '--name', 'Shared', '--bare', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(assertInitCreated(result.stdout, OWNER_A).app_url, null);
     assert.equal('app_url' in linkFile(dir), false);
@@ -138,7 +138,7 @@ test('link: a duplicate user-scoped slug is ambiguous; the exact id links that p
     'GET /v1/projects': () => [200, { ok: true, data: { projects: [OWNER_A, OWNER_B] } }],
     'GET /v1/projects/proj_shared_b/urls': urlsFor(OWNER_B),
   }, async (apiUrl, seen) => {
-    const env = { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() };
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, PATH: starterInstallPath() };
     const ambiguous = await run(['init', '--link', '--project', 'shared', '--json'], { cwd: dir, env });
     assert.notEqual(ambiguous.status, 0);
     assert.match(JSON.parse(ambiguous.stdout).message, /Multiple projects match "shared"\. Pass the project ID instead\./);
@@ -158,7 +158,7 @@ test('existing link without app_url: status --json reports the authoritative URL
     [`GET /v1/projects/${OWNER_B.id}`]: () => [200, { ok: true, data: { ...OWNER_B, status: 'deployed' } }],
     [`GET /v1/projects/${OWNER_B.id}/urls`]: urlsFor(OWNER_B, 'https://app.customer.example'),
   }, async (apiUrl) => {
-    const result = await run(['status', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['status', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     const body = JSON.parse(result.stdout);
     assert.equal(body.app_url, 'https://app.customer.example');
     assert.equal(body.app_url_error, null);
@@ -166,7 +166,7 @@ test('existing link without app_url: status --json reports the authoritative URL
   await withApi({
     [`GET /v1/projects/${OWNER_B.id}`]: () => [200, { ok: true, data: { ...OWNER_B, status: 'deployed' } }],
   }, async (apiUrl) => {
-    const result = await run(['status', '--json'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['status', '--json'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     const body = JSON.parse(result.stdout);
     assert.equal(body.app_url, null, 'no URL is guessed when the platform does not answer');
     assert.equal(body.app_url_error.code, 'APP_URL_UNAVAILABLE');
@@ -181,14 +181,14 @@ test('deploy refreshes app_url from the platform\'s live URL for the linked proj
   await withApi({
     'POST /v1/deploy': () => [200, { ok: true, data: { project_id: OWNER_B.id, version: 3, files: 1, url: 'https://shared-m4k9.somewhere.site', has_functions: false } }],
   }, async (apiUrl) => {
-    const result = await run(['deploy'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    const result = await run(['deploy'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(linkFile(dir).app_url, 'https://shared-m4k9.somewhere.site');
   });
   await withApi({
     'POST /v1/deploy': () => [200, { ok: true, data: { project_id: 'proj_someone_else', version: 1, files: 1, url: 'https://elsewhere.somewhere.site', has_functions: false } }],
   }, async (apiUrl) => {
-    await run(['deploy'], { cwd: dir, env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    await run(['deploy'], { cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
     assert.equal(linkFile(dir).app_url, 'https://shared-m4k9.somewhere.site', 'a URL for another project is never recorded');
   });
 });

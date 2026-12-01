@@ -62,7 +62,7 @@ test.after(() => server.close());
 
 function run(args, cwd, HOME) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [distIndex, ...args], { cwd, env: { ...process.env, HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, NO_COLOR: '1' } });
+    const child = spawn(process.execPath, [distIndex, ...args], { cwd, env: { ...process.env, HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl, NO_COLOR: '1' } });
     let out = '';
     child.stdout.on('data', (c) => (out += c));
     child.stderr.on('data', (c) => (out += c));

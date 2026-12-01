@@ -45,7 +45,7 @@ test('account and advisor commands perform no synthetic health preflight', async
     `;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       cwd: new URL('..', import.meta.url),
-      env: { ...process.env, HOME: home, SOMEWHERE_API_URL: `${base}/v1`, FIXTURE_ARGS: JSON.stringify(args),FIXTURE_ANONYMOUS:String(anonymous) },
+      env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, SOMEWHERE_API_URL: `${base}/v1`, FIXTURE_ARGS: JSON.stringify(args),FIXTURE_ANONYMOUS:String(anonymous) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '', err = '';

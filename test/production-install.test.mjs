@@ -54,7 +54,7 @@ test('packed CLI starts and offers deploy notes after an offline production-only
   assert.ok((await entry('lib/skills-pack.generated.js')).BUNDLED_SKILLS_PACK.files.length);
   const init = readFileSync(join(installed, 'dist/commands/init.js'), 'utf8');
   const data = readFileSync(join(installed, 'dist/lib/declared-data.js'), 'utf8');
-  assert.match(init, /const DEFAULT_AUTH_SELECTION = \{ requested: \['auth', 'private-data'\]/);
+  assert.match(init, /const DEFAULT_AUTH_SELECTION = \{ requested: \['auth'\]/);
   assert.match(data, /const SW_ENDPOINT_GLOBAL = `[\s\S]*?`;/);
 
  } finally {rmSync(root,{recursive:true,force:true});}

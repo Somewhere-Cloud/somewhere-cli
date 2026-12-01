@@ -12,6 +12,7 @@ const testing = fileURLToPath(new URL('../dist/testing.js', import.meta.url));
 const formAccounts = fileURLToPath(new URL('../dist/lib/form-accounts.js', import.meta.url));
 const clientModule = fileURLToPath(new URL('../dist/lib/client.js', import.meta.url));
 const PROJECT = '11111111-2222-4333-8444-555555555555';
+const fixtureAccessPrefix = ['fixture', 'access', ''].join('-');
 
 async function platform(handler) {
   const seen = [];
@@ -28,7 +29,7 @@ async function platform(handler) {
     if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') {
       const identities = Array.from({ length: body.count }, (_, i) => {
         const id = `00000000-0000-4000-8000-00000000000${live.size + i}`;
-        return { user: { id, email: `t-${i}@swtest-stub.test.somewhere.site`, test: true }, access_token: ['fixture', 'access', id].join('-'), refresh_token: ['fixture', 'refresh', id].join('-'), expires_in: 60, session_ttl_seconds: 3600 };
+        return { user: { id, email: `t-${i}@swtest-stub.test.somewhere.site`, test: true }, access_token: fixtureAccessPrefix + id, refresh_token: ['fixture', 'refresh', id].join('-'), expires_in: 60, session_ttl_seconds: 3600 };
       });
       for (const identity of identities) live.add(identity.user.id);
       return answer(201, { identities });
@@ -132,13 +133,13 @@ test('FAIL lines carry no raw body, issued token or cookie; { show: true } print
     const { out } = await run(stub.base, `
       const app = await openTestApp();
       const { a } = await app.users('a');
-      const reply = { status: 200, ok: true, requestId: 'req-9', text: '', body: { note: 'PRIVATE-RECORD', session_token: 'abc', link: 'https://x.example/reset/abcdef', who: 'access-secret-' + a.id } };
+      const reply = { status: 200, ok: true, requestId: 'req-9', text: '', body: { note: 'PRIVATE-RECORD', session_token: 'abc', link: 'https://x.example/reset/abcdef', who: ${JSON.stringify(fixtureAccessPrefix)} + a.id } };
       reply.text = JSON.stringify(reply.body);
       app.expect(reply, 403, 'refused');
       app.expect({ ...reply, status: 400, body: { error: 'BAD', message: 'Pick a title.' }, text: '{"error":"BAD"}' }, 200, 'typed error');
       app.expect(reply, 403, 'shown', { show: true });
       app.check('object detail', false, reply.body);
-      app.check('error detail', false, new Error('token access-secret-' + a.id + ' leaked'));
+      app.check('error detail', false, new Error('token ' + ${JSON.stringify(fixtureAccessPrefix)} + a.id + ' leaked'));
       await app.done();
       process.exitCode = 0;`);
     const fail = (label) => out.split('\n').find((line) => line.startsWith(`FAIL ${label}`));
@@ -148,7 +149,7 @@ test('FAIL lines carry no raw body, issued token or cookie; { show: true } print
     assert.equal(fail('object detail'), 'FAIL object detail — details hidden; pass { show: true } to print them');
     assert.equal(fail('error detail'), 'FAIL error detail — token [redacted] leaked');
     assert.equal(out.match(/PRIVATE-RECORD/g).length, 1, 'only the explicit show prints the record');
-    assert.doesNotMatch(out, /access-secret-/);
+    assert.ok(!out.includes(fixtureAccessPrefix), 'fixture access tokens stay redacted');
   } finally { await stub.close(); }
 });
 
@@ -172,7 +173,7 @@ test('invitee cleanup deletes accounts without deleting any team', async () => {
 
 test('refuse() checks every user against every request in parallel, one line each, and done() names rows routes created', async () => {
   const app = createServer((req, res) => {
-    const signedIn = (req.headers.cookie ?? '').includes('access-secret');
+    const signedIn = (req.headers.cookie ?? '').includes(fixtureAccessPrefix);
     const [status, text] = req.url === '/api/notes/1' && req.method === 'GET' && signedIn ? [200, '{"secret":"PRIVATE"}']
       : req.url === '/api/leaky' ? [403, '{"error":"NO","note":"PRIVATE"}']
       : req.method === 'POST' && req.url === '/api/notes' ? [201, '{"id":"1"}']
@@ -226,7 +227,7 @@ test('refuse() covers the data endpoint: an empty scoped read is the refusal, a 
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
     const owner = (req.headers.cookie ?? '').includes('00000000-0000-4000-8000-000000000000');
-    const signedIn = (req.headers.cookie ?? '').includes('access-secret');
+    const signedIn = (req.headers.cookie ?? '').includes(fixtureAccessPrefix);
     let status = 200, text;
     if (req.url !== '/__sw/data') { status = 404; text = '{}'; }
     else if (!signedIn) { status = 401; text = '{"error":"AUTH_REQUIRED"}'; }

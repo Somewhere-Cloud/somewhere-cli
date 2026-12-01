@@ -86,7 +86,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     ? previewCredentialFor(root, projectId)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
-  const client = tool ? undefined : new ApiClient(testingDeveloperToken());
+  const client = tool ? undefined : new ApiClient(testingDeveloperToken(), projectId);
   const target = tool && setup
     ? await readPreviewTarget(tool, projectId, setup.previewSessionId)
     : await loadTestTarget(client!, projectId);

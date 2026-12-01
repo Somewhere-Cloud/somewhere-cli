@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -895,5 +896,13 @@ test('a linked-project refusal names only the masked caller, even when an explic
       assert.ok(!receipt.includes(ownAddress) && !receipt.includes('Untrusted link'));
     }
     assert.equal(identityReads, 2);
+    const testing = new URL('../dist/testing.js', import.meta.url).href;
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+      import { openTestApp } from ${JSON.stringify(testing)};
+      try { await openTestApp(); process.exitCode = 1; }
+      catch (error) { console.log(error.code, error.statusCode, error.message); }
+    `], { cwd, env: { ...process.env, ...env } });
+    assert.match(stdout, /PROJECT_NOT_FOUND 404.*Signed in as c…@e…/);
+    assert.ok(!stdout.includes(ownAddress) && !stdout.includes(projectId));
   });
 });

@@ -5,7 +5,7 @@ import { isRecord, resolveProjectRef, unwrapPlatformData } from '../lib/platform
 
 export function registerPrivacy(program: Command): void {
   program.command('privacy')
-    .description('Read the active release privacy facts')
+    .description('Who can see what in the live app: each table and file rule in words, server code that goes beyond them, and outside domains')
     .option('-p, --project <project>', 'Project slug or ID')
     .option('--json', 'Print the release record as JSON')
     .action(async (opts: { project?: string; json?: boolean }) => {

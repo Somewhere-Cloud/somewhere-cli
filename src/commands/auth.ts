@@ -243,6 +243,7 @@ export function registerAuth(program: Command) {
       'No person to approve (CI): save an smt_ key once with',
       `  printf %s "$SOMEWHERE_TOKEN" | ${cliInvocation()} auth set`,
       '  Setting SOMEWHERE_TOKEN alone does not sign commands in; `auth set` saves it to ~/.somewhere/config.json.',
+      `  A key not used for 90 days can stop working; \`${cliInvocation()} api GET /v1/keys\` shows each key's stops_working_at.`,
     ].join('\n'))
     .option('--browser-callback', 'Sign in with Google in the browser and receive the key on a localhost port, instead of entering a device code')
     .option('--signup', 'Create a new account instead — opens the sign-up page')

@@ -1,13 +1,18 @@
 # Changelog
 
+## 0.38.185
+
+- `env set --stdin`, `ai keys set --stdin`, `auth set` and the Postgres key read a pipe written by another program, such as `somewhere call … | somewhere env set KEY --stdin`. A piped value that is not set is kept in a file only you can read, with the command to finish.
+- `test-users prepare <actors> --replace` gets working test users back in one step after a run left their sessions signed out.
+- Delete a project by its exact ID or address.
+- When a deploy from a linked folder is outside the session grant, see why it was refused.
+
 ## 0.38.184
 
 - Deploy standalone static assets up to 25 MiB per file.
 - Refuse to upload local CLI sign-in files.
 - See which app routes the smoke check called and where to test the rest.
 - Delete by exact project ID even when another app has that display name.
-- `env set --stdin`, `ai keys set --stdin`, `auth set` and the Postgres key read a pipe written by another program, such as `somewhere call … | somewhere env set KEY --stdin`. A piped value that is not set is kept in a file only you can read, with the command to finish.
-- `test-users prepare <actors> --replace` gets working test users back in one step after a run left their sessions signed out.
 
 ## 0.38.183
 

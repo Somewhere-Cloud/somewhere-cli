@@ -46,7 +46,7 @@ for (const args of [['api', 'GET', '/v1/projects'], ['api', 'GET', '/v1/projects
     const result = await run(args);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.doesNotThrow(() => JSON.parse(result.stdout), `stdout is not JSON:\n${result.stdout}`);
-    assert.doesNotMatch(result.stderr, /consumer contract|behind the platform/i);
+    assert.doesNotMatch(result.stderr, /consumer contract|older than the platform/i);
     assert.doesNotMatch(result.stdout, /Warning|consumer contract/);
   });
 }

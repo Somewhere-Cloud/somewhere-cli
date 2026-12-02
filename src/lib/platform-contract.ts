@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { debuglog } from 'node:util';
 import { cliConfigDir } from './config.js';
+import { CLI_VERSION } from './version.js';
 
 /**
  * Which platform consumer contract this CLI implements, and whether the platform it talks to has
@@ -48,12 +49,14 @@ export function cliConsumerContract(): ConsumerContract | null {
   return vendor().CONSUMER_CONTRACT ?? null;
 }
 
-type SeenFile = { origins: Record<string, SeenPlatformContract> };
+/** `warned` keeps, per API origin, when the "older than the platform" line was last shown. */
+type SeenFile = { origins: Record<string, SeenPlatformContract>; warned?: Record<string, number> };
 function readSeenFile(): SeenFile {
   if (!existsSync(seenPath())) return { origins: {} };
   try {
     const value = JSON.parse(readFileSync(seenPath(), 'utf8')) as Partial<SeenFile>;
-    return value && typeof value === 'object' && value.origins && typeof value.origins === 'object' ? { origins: value.origins } : { origins: {} };
+    if (!value || typeof value !== 'object' || !value.origins || typeof value.origins !== 'object') return { origins: {} };
+    return { origins: value.origins, warned: value.warned && typeof value.warned === 'object' ? value.warned : {} };
   } catch {
     // An unreadable record is the same as none: the verdict says "unknown", never "current".
     return { origins: {} };
@@ -69,10 +72,14 @@ export function recordPlatformContract(headers: { get(name: string): string | nu
   const file = readSeenFile();
   const seen: SeenPlatformContract = { ...announced, seen_at: now, origin };
   file.origins[origin] = seen;
+  writeSeenFile(file);
+  observeContract(contractVerdict(seen, now), now);
+  return seen;
+}
+
+function writeSeenFile(file: SeenFile): void {
   mkdirSync(cliConfigDir(), { recursive: true, mode: 0o700 });
   writeFileSync(seenPath(), JSON.stringify(file, null, 2) + '\n', { mode: 0o600 });
-  observeContract(contractVerdict(seen, now));
-  return seen;
 }
 
 /** The last contract seen from `apiBase`'s origin, or null. */
@@ -91,7 +98,7 @@ function contractVerdict(platform: SeenPlatformContract | null, now: number): Co
 /** Record the verdict for local checks that have no network call. */
 export function platformContractVerdict(apiBase: string, now = Date.now()): ContractVerdict {
   const verdict = contractVerdict(seenPlatformContract(apiBase), now);
-  observeContract(verdict);
+  observeContract(verdict, now);
   return verdict;
 }
 
@@ -114,9 +121,18 @@ export function configureContractWarning(command: string, apiBase: string): void
   try { warningOrigin = new URL(apiBase).origin; } catch { /* No API origin to compare. */ }
 }
 
-function observeContract(verdict: ContractVerdict): void {
+/** The "older than the platform" line shows at most once per API origin in this window, across commands. */
+export const CONTRACT_WARNING_INTERVAL_MS = 12 * 60 * 60 * 1000;
+export const CONTRACT_WARNING = `This Somewhere CLI (${CLI_VERSION}) is older than the platform, so its local checks may miss newer rules. To update this project, run npx -y @somewhere-cloud/cli@latest upgrade here. Shown once every 12 hours.`;
+
+function observeContract(verdict: ContractVerdict, now: number): void {
   debug('%s', describePlatformContract(verdict));
   if (warned || !warningOrigin || verdict.platform?.origin !== warningOrigin || verdict.status !== 'outdated') return;
   warned = true;
-  console.error('Warning: Your Somewhere CLI is behind the platform. Run npx -y @somewhere-cloud/cli@latest upgrade in this project.');
+  const file = readSeenFile();
+  const last = file.warned?.[warningOrigin];
+  if (typeof last === 'number' && now - last < CONTRACT_WARNING_INTERVAL_MS) return;
+  file.warned = { ...file.warned, [warningOrigin]: now };
+  writeSeenFile(file);
+  console.error(CONTRACT_WARNING);
 }

@@ -348,6 +348,8 @@ interface ProjectListForDelete {
   projects: ProjectDeleteTarget[];
 }
 
+const PROJECT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function resolveDeleteTarget(client: ApiClient, ref: string): Promise<ProjectDeleteTarget> {
   try {
     return await client.call<ProjectDeleteTarget>(
@@ -356,6 +358,8 @@ async function resolveDeleteTarget(client: ApiClient, ref: string): Promise<Proj
     );
   } catch (err) {
     if (!(err instanceof CliApiError) || err.statusCode !== 404) throw err;
+    // An id is only ever that id: a missing one never falls through to a project whose name or address matches it.
+    if (PROJECT_ID_RE.test(ref)) throw err;
   }
 
   const listed = await client.call<ProjectListForDelete>(

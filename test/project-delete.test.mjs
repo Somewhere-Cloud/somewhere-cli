@@ -415,3 +415,33 @@ test('project delete prints the platform\'s own note, never its own restore prom
     assert.doesNotMatch(out, /--undo/);
   });
 });
+
+test('project delete by an id never falls back to a project whose name equals that id', async () => {
+  const HOME = mkdtempSync(join(tmpdir(), 'sw-project-delete-id-'));
+  writeConfig(HOME);
+  const missingId = '3d3d3d3d-3d3d-4d3d-8d3d-3d3d3d3d3d3d';
+  // A different live app whose display name happens to be that id.
+  const impostor = { id: '2c2c2c2c-2c2c-4c2c-8c2c-2c2c2c2c2c2c', name: missingId, subdomain: 'impostor-app', slug: 'impostor-app', is_owner: true };
+  const requests = [];
+  await withServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      requests.push(`${req.method} ${url.pathname}`);
+      if (req.method === 'GET' && url.pathname === `/v1/projects/${missingId}`) {
+        sendJson(res, 404, { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/projects') {
+        sendJson(res, 200, { ok: true, data: { projects: [impostor] } });
+        return;
+      }
+      sendJson(res, 200, { ok: true, status: 'needs_confirmation', data: { code: '111111', confirmation_code: '111111' } });
+    });
+  }, async (apiUrl) => {
+    const result = await run(['project', 'delete', missingId, '--json'], { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout, new RegExp(impostor.id));
+  });
+  assert.equal(requests.some((r) => r.startsWith('DELETE ')), false, 'no delete is requested for another project');
+});

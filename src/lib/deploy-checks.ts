@@ -231,7 +231,7 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
   }
   const coverage = check?.not_checked ?? null;
   if (coverage) {
-    if (typeof check?.routes_discovered === 'number' && check.routes_checked) lines.push(`${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.`);
+    if (typeof check?.routes_discovered === 'number') lines.push(check.routes_checked ? `${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.` : `This check called none of your ${check.routes_discovered} app routes: it covers your tables, pages and saved checks/ lists. Check the routes in tests/starter.mjs (npm test).`);
     const { routes_without_read_check: reads, routes_without_write_check: writes, schedules_not_run: schedules, other } = coverage;
     if (reads === null || writes === null) lines.push('App route coverage could not be listed.');
     if (reads?.length && check?.routes_checked) lines.push(`${reads.length} ${reads.length === 1 ? 'route' : 'routes'} without a read check (${reads.join(', ')}).`);
@@ -239,10 +239,10 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
     if (schedules === null) lines.push('Registered schedules could not be listed.');
     if (schedules?.length) lines.push(`This check skips scheduled tasks (${schedules.join(', ')}). To verify one on your preview, use ${cliInvocation()} cron run <name> --preview --wait.`);
     if (other.length) lines.push(`Other checks skipped or out of scope: ${other.join(', ')}.`);
-    if (!check?.routes_checked) lines.push('Your app\'s own routes, screens and rules are proven by your own tests (npm test), not by this check.');
   } else {
     lines.push('Coverage details are unavailable for this run.');
   }
+  lines.push('Prove the brief in tests/starter.mjs (npm test). To rerun a check after every deploy, save it as checks/<name>.json (users and steps). See somewhere docs test.');
   return [...lines, JSON.stringify({
     ...summary, not_checked: coverage,
     ...(check?.scope === 'partial' ? { scope: check.scope, selection: check.selection, checked_parts: check.checked_parts } : {}),

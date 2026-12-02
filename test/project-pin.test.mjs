@@ -89,7 +89,7 @@ test('the pinned version installed in node_modules runs the command', () => {
   const result = run(dir, ['status', '--json']);
   assert.equal(result.status, 7, 'the pinned CLI\'s exit code is kept');
   assert.deepEqual(JSON.parse(result.stdout), { argv: ['status', '--json'], child: '1' });
-  assert.match(result.stderr, new RegExp(`pinned to somewhere CLI 0\\.0\\.1 \\(package\\.json\\); running its installed 0\\.0\\.1 instead of ${VERSION.replace(/\./g, '\\.')}\\. Run \`somewhere upgrade\``));
+  assert.match(result.stderr, new RegExp(`pinned to somewhere CLI 0\\.0\\.1 \\(package\\.json\\); running its installed 0\\.0\\.1, not ${VERSION.replace(/\./g, '\\.')}\\. Run \`somewhere upgrade\``));
   for (const args of [['deploy'], ['deploy', '--new']]) {
     const decision = decidePin(dir, VERSION, ['node', 'somewhere', ...args], {});
     assert.equal(decision.delegate, null);

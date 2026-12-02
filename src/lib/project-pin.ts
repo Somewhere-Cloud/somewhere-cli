@@ -98,13 +98,15 @@ export function installedPinnedCli(dir: string, pin: ProjectPin, running: string
   return existsSync(bin) ? { version, bin } : null;
 }
 
-/** The one line a folder pinned to another CLI version prints, on stderr. */
-export function pinNotice(pin: ProjectPin, running: string, delegatedTo: string | null): string {
+/** The one line a folder pinned to another CLI version prints, on stderr, or null when there is
+ *  nothing to do: the command is handed to the project's own installed CLI and the running one is
+ *  not newer (an older global CLI in a pinned project is the pin working as intended). */
+export function pinNotice(pin: ProjectPin, running: string, delegatedTo: string | null): string | null {
   const head = `This project is pinned to somewhere CLI ${pin.spec} (${pin.source})`;
   const newer = semver.valid(running) !== null && semver.gtr(running, pin.spec, { includePrerelease: true });
   const move = `Run \`${cliInvocation()} upgrade\` to move the project to ${running}.`;
   if (delegatedTo) {
-    return `${head}; running its installed ${delegatedTo} instead of ${running}.${newer ? ` ${move}` : ''}`;
+    return newer ? `${head}; running its installed ${delegatedTo}, not ${running}. ${move}` : null;
   }
   if (newer) return `${head}; you are running ${running}. ${move}`;
   const exact = semver.valid(pin.spec) ? pin.spec : semver.minVersion(pin.spec)?.version ?? pin.spec;

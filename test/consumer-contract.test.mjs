@@ -115,7 +115,7 @@ test('another origin and an unreadable record mean unknown, never current', asyn
   assert.ok(existsSync(seenFile));
 });
 
-const warning = 'Warning: Your Somewhere CLI is behind the platform. Run npx -y @somewhere-cloud/cli@latest upgrade in this project.';
+const { CONTRACT_WARNING: warning } = await import('../dist/lib/platform-contract.js');
 const cliPath = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const projectId = 'aaaaaaaa-1111-4222-8333-444444444444';
 
@@ -160,7 +160,7 @@ test('CLI ahead: no contract line on deploy, whoami or cached lint; visible with
     for (const args of [['whoami'], ['deploy', '--project', projectId], ['lint', '--json']]) {
       const result = await run(args);
       assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.doesNotMatch(result.stdout + result.stderr, /consumer contract|behind the platform|last observed platform|"contract"/i);
+      assert.doesNotMatch(result.stdout + result.stderr, /consumer contract|older than the platform|last observed platform|"contract"/i);
     }
     const debug = await run(['whoami'], true);
     assert.match(debug.stderr, /Consumer contracts: CLI \d+, last observed platform \d+ \(ahead\)\./);
@@ -171,15 +171,16 @@ test('CLI behind: an upgrade instruction once on deploy, none on whoami', async 
   await withCli(CLI.version + 1, async (run) => {
     const whoami = await run(['whoami']);
     assert.equal(whoami.status, 0, whoami.stdout + whoami.stderr);
-    assert.doesNotMatch(whoami.stdout + whoami.stderr, /behind the platform|consumer contract/i);
+    assert.doesNotMatch(whoami.stdout + whoami.stderr, /older than the platform|consumer contract/i);
 
     const deploy = await run(['deploy', '--project', projectId]);
     assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
     assert.equal(deploy.stderr.split('\n').filter((line) => line === warning).length, 1);
-    assert.doesNotMatch(deploy.stdout, /behind the platform/);
+    assert.doesNotMatch(deploy.stdout, /older than the platform/);
 
+    // Once shown, the line stays quiet across later commands for 12 hours.
     const lint = await run(['lint']);
     assert.equal(lint.status, 0, lint.stdout + lint.stderr);
-    assert.equal(lint.stderr.split('\n').filter((line) => line === warning).length, 1);
+    assert.equal(lint.stderr.split('\n').filter((line) => line === warning).length, 0);
   });
 });

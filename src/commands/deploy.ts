@@ -769,7 +769,8 @@ export function registerDeploy(program: Command) {
         localScaffolds: new Set(Object.keys(localScaffolds)),
         checkCliCredentials: true,
         include: (opts.include as string[] | undefined) ?? [],
-        deployBlobs: process.env.SOMEWHERE_DEPLOY_BLOBS === '1' && !opts.dryRun && opts.scope !== 'functions',
+        deployBlobs: !opts.dryRun && opts.scope !== 'functions',
+        inlineFileLimitBytes: MAX_INLINE_DEPLOY_BYTES,
       });
       if (collected.cliCredentialFiles.length) refuseCredential(collected.cliCredentialFiles.sort()[0]);
       // The folder's published files as uploaded: recorded as its base on success.
@@ -792,7 +793,7 @@ export function registerDeploy(program: Command) {
       const tooLargeBlob = [...(collected.blobs ?? [])].find(([, size]) => size > MAX_DEPLOY_BLOB_BYTES);
       const sizeRefusal = tooLargeBlob
         ? `"${tooLargeBlob[0]}" exceeds the 25 MiB static file limit. Reduce its size or serve it from file storage.`
-        : oversizeRefusal(collected);
+        : oversizeRefusal(collected, MAX_INLINE_DEPLOY_BYTES);
       if (sizeRefusal) {
         if (opts.json) printJsonError('FILE_TOO_LARGE', sizeRefusal);
         else error(sizeRefusal);
@@ -816,7 +817,7 @@ export function registerDeploy(program: Command) {
         process.exit(1);
       }
       if (collected.blobs?.size && collected.published.length > 20_000) {
-        const message = 'A site can contain up to 20,000 files.';
+        const message = 'A site can contain up to 20,000 files. Move extra assets to file storage.';
         if (opts.json) printJsonError('DEPLOY_TOO_MANY_FILES', message);
         else error(message);
         process.exit(1);

@@ -2015,6 +2015,31 @@ interface SomewherePaymentsEvent {
 }
 // next_cursor is an epoch-ms number; pass it back as before.
 interface SomewherePaymentsEventsResult { events: SomewherePaymentsEvent[]; next_cursor: number | null }
+// Bodies the platform POSTs to the project webhook (auth_webhook_set), signed with X-Somewhere-Signature.
+// Plan subscriptions (checkoutForUser) carry grant_revision; subscriptions started with sw.payments.checkout
+// carry revision (keep the highest per subscription_id), checkout_session_id, price and the checkout metadata instead.
+interface SomewherePaymentSubscriptionState {
+  project_id: string;
+  app_user_id: string | null;
+  plan: string | null;
+  subscription_id: string;
+  status: string;
+  cancel_at_period_end: boolean;
+  current_period_end: string | null;
+  mode: SomewherePaymentsStripeMode;
+  grant_revision?: number;
+  active?: boolean;
+  checkout_session_id?: string | null;
+  amount?: number | null;
+  currency?: string | null;
+  interval?: string | null;
+  customer_id?: string | null;
+  revision?: number;
+  metadata?: Record<string, string>;
+}
+type SomewherePaymentNotice =
+  | { id: string; type: 'subscription.activated' | 'subscription.updated' | 'subscription.canceled'; subscription: SomewherePaymentSubscriptionState }
+  | { id: string; type: 'payment.completed' | 'payment.refunded'; payment: Record<string, unknown> & { mode: SomewherePaymentsStripeMode; checkout_session_id?: string | null; metadata?: Record<string, string> } };
 interface SomewhereRuntimePayments {
   onboard(opts?: SomewherePaymentsOnboardOptions | null): Promise<SomewherePaymentsOnboardResult>;
   quote: SomewhereQuoteFunction;
@@ -4587,8 +4612,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 54,
-      digest: "aeb4f2243c62424c9bc0c2cc45144fa82014d64b9371d680a38f99e899289dfb"
+      version: 56,
+      digest: "c88d6655d4442321e569110ce31bb0d768d5f5b3f6e4e360606b7816371fef3f"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

@@ -144,6 +144,7 @@ export interface CollectOptions {
   readBinary?: boolean;
   deployBlobs?: boolean;
   checkCliCredentials?: boolean;
+  inlineFileLimitBytes?: number;
 }
 
 /** A browser URL in JSX is served by the site; only module and CSS dependencies
@@ -225,9 +226,10 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     }
   }
 
+  const inlineFileLimit = options.inlineFileLimitBytes ?? MAX_FILE_SIZE;
   // Published text files only; a sensitive file is never a candidate, so its
   // contents are never read here.
-  const corpusFiles = (paths: string[]) => paths.filter((relPath) => isReferenceCorpusPath(relPath) && (sizes.get(relPath) ?? 0) <= MAX_FILE_SIZE).map((relPath) => {
+  const corpusFiles = (paths: string[]) => paths.filter((relPath) => isReferenceCorpusPath(relPath) && (sizes.get(relPath) ?? 0) <= inlineFileLimit).map((relPath) => {
     try {
       return [relPath, readFileSync(join(baseDir, relPath), 'utf-8')] as const;
     } catch {
@@ -293,9 +295,9 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
       out.published.push(relPath);
       continue;
     }
-    if (bytes > MAX_FILE_SIZE) {
+    if (bytes > inlineFileLimit) {
       out.oversize.push({ path: relPath, bytes });
-      out.skipped.push({ path: relPath, reason: `${formatBytes(bytes)} exceeds the ${formatBytes(MAX_FILE_SIZE)} per-file limit` });
+      out.skipped.push({ path: relPath, reason: `${formatBytes(bytes)} exceeds the ${formatBytes(inlineFileLimit)} per-file limit` });
       continue;
     }
     classifyInto(out, baseDir, relPath, options.readBinary !== false);
@@ -583,10 +585,11 @@ function escapeRegExp(ch: string): string {
  *  without it would remove the live copy, so nothing is sent (,
  *  ). Deliberate exclusions (.somewhereignore, .gitignore)
  *  are how a large local file stays out. */
-export function oversizeRefusal(collected: Pick<CollectedFiles, 'oversize'>): string | null {
+export function oversizeRefusal(collected: Pick<CollectedFiles, 'oversize'>, limitBytes = MAX_FILE_SIZE): string | null {
   if (collected.oversize.length === 0) return null;
+  const limit = limitBytes === MAX_INLINE_DEPLOY_BYTES ? '20 MiB inline deploy' : `${formatBytes(limitBytes)} per-file`;
   return [
-    `Nothing was sent. ${collected.oversize.length === 1 ? 'This file is' : 'These files are'} over the ${formatBytes(MAX_FILE_SIZE)} per-file limit and would be left out, which removes any copy already live:`,
+    `Nothing was sent. ${collected.oversize.length === 1 ? 'This file is' : 'These files are'} over the ${limit} limit and would be left out, which removes any copy already live:`,
     ...collected.oversize.map((entry) => `  ${entry.path} (${formatBytes(entry.bytes)})`),
     ...fileStorageRecovery(collected.oversize),
   ].join('\n');

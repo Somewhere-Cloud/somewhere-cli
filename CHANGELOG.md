@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.184
+
+- Deploy standalone static assets up to 25 MiB per file.
+- Refuse to upload local CLI sign-in files.
+- See which app routes the smoke check called and where to test the rest.
+- Delete by exact project ID even when another app has that display name.
+
 ## 0.38.183
 
 - Restore a recently deleted app with `somewhere project delete --undo`.

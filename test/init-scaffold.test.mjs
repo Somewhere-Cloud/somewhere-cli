@@ -166,8 +166,8 @@ test('minimal starter is a typed page, auth handler and test without sample data
   assert.equal(agents, INIT_AGENTS_MD);
   assert.doesNotMatch(agents, /src\/(?:routes\.ts|auth\/hooks\.ts|config\.ts)/);
   assert.match(agents, /\| Does your app verify emails\?/);
-  assert.match(agents, /invited teams.*group\(\).*team-example/);
-  assert.match(agents, /app-managed teams.*member\(\).*teams-without-email-verification/);
+  assert.match(agents, /teams people join.*group\(\).*team-example/);
+  assert.match(agents, /a roster the app keeps itself.*member\(\).*teams-without-email-verification/);
   assert.match(agents, /staff by invitation.*setRoles.*sign-up route/);
   assert.match(agents, /public pages from private drafts.*Anonymous reads come from the database.*an unpublish holds on the next read/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.

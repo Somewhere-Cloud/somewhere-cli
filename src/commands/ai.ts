@@ -1,5 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
-import { readFileSync } from 'node:fs';
+import { readAllStdin } from '../lib/stdin.js';
 import { Command } from 'commander';
 import prompts from 'prompts';
 import { ApiClient, CliApiError } from '../lib/client.js';
@@ -50,7 +50,7 @@ async function readKey(stdin: boolean | undefined): Promise<string> {
   let raw: string;
   if (stdin) {
     if (process.stdin.isTTY) fail('Pipe the key into --stdin, or leave out --stdin to type it into a hidden prompt.');
-    raw = readFileSync(0, 'utf8');
+    raw = await readAllStdin();
   } else {
     if (!process.stdin.isTTY) fail('Pass --stdin to read the key from a pipe. Nothing was sent.');
     // The prompt goes to stderr so --json keeps stdout to the result alone.

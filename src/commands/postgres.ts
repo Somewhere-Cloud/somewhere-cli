@@ -1,5 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
-import { readFileSync } from 'node:fs';
+import { readAllStdin } from '../lib/stdin.js';
 import { Command } from 'commander';
 import prompts from 'prompts';
 import { ApiClient, CliApiError } from '../lib/client.js';
@@ -143,8 +143,8 @@ async function readNeonApiKey(): Promise<string> {
   if (fromEnv) return fromEnv;
 
   if (!process.stdin.isTTY) {
-    // fd 0 directly: the same one-shot read `somewhere auth set` uses for a token.
-    return readFileSync(0, 'utf8').trim();
+    // The same read `somewhere auth set` uses for a token (lib/stdin.ts).
+    return (await readAllStdin()).trim();
   }
 
   const response = await prompts({

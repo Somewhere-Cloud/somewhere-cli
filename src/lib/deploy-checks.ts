@@ -30,6 +30,8 @@ export interface AccessCheck {
   scope?: 'partial';
   selection?: string;
   checked_parts?: string[];
+  /** `--only proof`: the access proof in plain words, as the platform wrote it. */
+  proof_lines?: string[];
   findings?: Finding[];
   checks?: CheckLine[];
   passed?: boolean;
@@ -128,7 +130,7 @@ export async function runChecksNow(
   return result;
 }
 
-const selectionLabel = (selection: string) => selection === 'access' ? 'Access probes' : selection === 'crawl' ? 'Browser page crawl' : selection;
+const selectionLabel = (selection: string) => selection === 'access' ? 'Access probes' : selection === 'crawl' ? 'Browser page crawl' : selection === 'proof' ? 'Access proof' : selection;
 
 export function partialCheckUnavailable(selection: string, sentence: string): AccessCheck {
   return {
@@ -200,6 +202,10 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
     lines.push(`Could not check: the run did not finish within ${TEST_CHECKS_WAIT_MS / 1000} s.`);
   } else if (check.status !== 'checked') {
     lines.push(`Could not check: ${check.sentence ?? 'The check run is unavailable.'}`);
+  } else if (check.selection === 'proof' && check.proof_lines?.length) {
+    // The proof says itself what held, per table; only a failed check needs its request evidence here.
+    lines.push(...check.proof_lines);
+    for (const line of (check.checks ?? []).filter((item) => lineOutcome(item) === 'failed')) lines.push(`FAIL ${line.name}`, ...resultEvidence(line));
   } else {
     const checks = check.checks ?? [];
     for (const line of checks.filter((item) => lineOutcome(item) !== 'passed')) {
@@ -230,7 +236,9 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
     if (check.scope !== 'partial' && summary.counts.could_not_check && !lines.some((line) => line.startsWith('Could not check'))) lines.push(`Could not check: run ${cliInvocation()} test --again to get named results.`);
   }
   const coverage = check?.not_checked ?? null;
-  if (coverage) {
+  if (check?.selection === 'proof' && check.proof_lines?.length) {
+    // The proof's own lines say what it covers and what it cannot.
+  } else if (coverage) {
     if (typeof check?.routes_discovered === 'number') lines.push(check.routes_checked ? `${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.` : `This check called none of your ${check.routes_discovered} app routes: it covers your tables, pages and saved checks/ lists. Check the routes in tests/starter.mjs (npm test).`);
     const { routes_without_read_check: reads, routes_without_write_check: writes, schedules_not_run: schedules, other } = coverage;
     if (reads === null || writes === null) lines.push('App route coverage could not be listed.');

@@ -277,6 +277,23 @@ test('somewhere test with no file runs the platform checks with no local browser
   } finally { await new Promise((r) => s.close(r)); }
 });
 
+test('--only proof prints the proof in plain words and a failed check with its request evidence', () => {
+  const failed = { name: 'notes: read as a signed-in stranger (row a)', as: 'stranger', method: 'POST', path: '/__sw/data', status: 200, expected: 'refused', pass: false, outcome: 'failed',
+    request: { method: 'POST', url: 'https://x.somewhere.site/__sw/data' }, responses: [{ status: 200, request_id: 'req-1', observed: 'read it' }] };
+  const held = { ...failed, name: 'notes: read as the maker (row a)', expected: 'allowed', pass: true, outcome: 'passed', responses: [{ status: 200, observed: 'read it' }] };
+  const proof = { status: 'checked', scope: 'partial', selection: 'proof', checked_parts: ['proof'], sentence: 'Access proof: 1 of 2 checks against your declared rules FAILED (1.0 s).',
+    proof_lines: ['Access proof: 1 of 2 checks against your declared rules FAILED (1.0 s).', '  notes (its owner): 1 held of 2'], checks: [failed, held], passed: false, findings: [] };
+  const human = formatChecksReport(proof);
+  assert.equal(human[0], 'Partial smoke check requested for Access proof.');
+  assert.equal(human[1], 'Checked Access proof.');
+  assert.ok(human.includes('  notes (its owner): 1 held of 2'));
+  assert.ok(human.includes('FAIL notes: read as a signed-in stranger (row a)'));
+  assert.ok(!human.some((l) => l.startsWith('PASS ')), 'held checks are counted in the proof lines, not listed one by one');
+  assert.ok(!human.includes('Coverage details are unavailable for this run.'));
+  assert.equal(JSON.parse(human.at(-1)).outcome, 'failed');
+  assert.equal(checksExitCode(proof), 1);
+});
+
 test('a targeted check starts a separate run and both reports show its partial coverage', async () => {
   const only = 'checks/add-note.json';
   const calls = [];

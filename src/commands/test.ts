@@ -14,7 +14,7 @@ export function registerTest(program: Command): void {
     .option('--preview', 'Test this folder\'s open preview (its own users, data copy and captured mail), pinned to the version saved when the run starts. Production is never touched.')
     .option('--workers <count>', 'Parallel workers', '5')
     .option('--again', 'Start a fresh run of the checks on the live release instead of reading the result of the last deploy\'s run')
-    .option('--only <check>', 'Run just access, crawl, or one saved check, e.g. checks/add-note.json')
+    .option('--only <check>', 'Run just access, crawl, proof (prove the db/schema.ts rules with test people; never runs after a deploy), or one saved check, e.g. checks/add-note.json')
     .option('--failed', 'Rerun what failed last time: each failed tests/*.mjs or *.cjs script, all its checks (specs: only the failed tests)')
     .option('--fail-fast', 'Stop app-check scripts at their first failed check')
     .option('--grep <name>', 'Filter test names (subset)')
@@ -34,8 +34,8 @@ export function registerTest(program: Command): void {
       if (opts.only !== undefined && (files.length || opts.preview || opts.failed)) {
         throw new Error('--only runs a single part of the hosted smoke check. Use it without file arguments, --preview, or --failed.');
       }
-      if (opts.only !== undefined && opts.only !== 'access' && opts.only !== 'crawl' && !/^checks\/[^/\\\x00-\x1f\x7f]+\.json$/.test(opts.only)) {
-        throw new Error('Choose --only access, --only crawl, or a saved check path like --only checks/add-note.json.');
+      if (opts.only !== undefined && opts.only !== 'access' && opts.only !== 'crawl' && opts.only !== 'proof' && !/^checks\/[^/\\\x00-\x1f\x7f]+\.json$/.test(opts.only)) {
+        throw new Error('Choose --only access, --only crawl, --only proof, or a saved check path like --only checks/add-note.json.');
       }
       // No file, no specs, no preview: the platform runs the live release's checks in its own browser.
       if (opts.only !== undefined || (!files.length && !opts.preview && !opts.failed && !hasSpecFiles(root))) {

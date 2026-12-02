@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.188
+
+- Login help explains how to check when unused developer keys can expire.
+
 ## 0.38.187
 
 - Test output distinguishes allowed control reads from the requests it expects to refuse.

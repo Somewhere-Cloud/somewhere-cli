@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.38.186
 
+- The starter guide explains team access, publishing drafts and handling updates that change no rows.
+- `somewhere privacy` explains who can see each table and file, and which server calls can bypass those rules.
 - When a test, `somewhere data`, `somewhere test` or `somewhere support` runs in a folder that is not linked to a project, the error names the folder and the command that links it.
 
 ## 0.38.185

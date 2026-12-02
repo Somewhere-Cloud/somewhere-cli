@@ -255,8 +255,8 @@ test('refuse() covers the data endpoint: an empty scoped read is the refusal, a 
     assert.match(out, /PASS only the owner: outsider data notes get/);
     assert.match(out, /PASS only the owner: signed out data notes list/);
     assert.match(out, /PASS only the owner: outsider data notes delete/);
-    assert.match(out, /PASS only the owner: control owner data notes get/);
-    assert.match(out, /PASS only the owner: control owner data notes list/);
+    assert.match(out, /PASS only the owner: control owner was allowed data notes get/);
+    assert.match(out, /PASS only the owner: control owner was allowed data notes list/);
     assert.doesNotMatch(out, /control owner data notes delete/, 'a write is never sent as the control');
     assert.match(out, /FAIL stale: outsider data stale list — expected 401 or 403 or 404, got 409 .*DATA_CONTRACT_MISMATCH/);
     assert.match(out, /RESULT true false/);

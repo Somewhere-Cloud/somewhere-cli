@@ -1848,15 +1848,17 @@ export function registerDeploy(program: Command) {
         }
         if (err instanceof CliApiError && targetFromLink && !deployAnswered
           && (err.code === 'PROJECT_NOT_FOUND' || (err.code === 'FORBIDDEN' && err.statusCode === 403))) {
-          const message = err.statusCode === 404
-            ? `${err.message} To publish a new project instead and update .somewhere.json, run \`${newProjectCommand(dir)}\`.`
-            : formatLinkedProjectAccessRefusal(!tempSession, dir);
+          const nextStep = err.linkedProjectGrantExcluded ? `${cliInvocation()} login` : newProjectCommand(dir);
+          const message = err.linkedProjectGrantExcluded ? err.message
+            : err.statusCode === 404
+              ? `${err.message} To publish a new project instead and update .somewhere.json, run \`${nextStep}\`.`
+              : formatLinkedProjectAccessRefusal(!tempSession, dir);
           if (opts.json) {
             printJsonError(err.code, message, {
               ...(platformErrorEnvelope(err)?.extra ?? {}),
               linked_project_id: projectId,
               deployed: false,
-              next_steps: [newProjectCommand(dir)],
+              next_steps: [nextStep],
             });
           } else {
             error(message, undefined, err);

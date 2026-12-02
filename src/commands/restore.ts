@@ -21,7 +21,7 @@ export function registerRestore(program: Command) {
         'Restoring by number leaves the database schema and data unchanged. ' +
         `\`${cliInvocation()} rollback\` is the shortcut for the previous version. Afterwards \`${cliInvocation()} pull\` brings this folder to the restored version.`,
     )
-    .option('--project <ref>', 'Project ID, name, slug, or subdomain (defaults to the linked project)')
+    .option('--project <ref>', 'Project ID, slug, or subdomain (defaults to the linked project)')
     .option('-y, --yes', 'Skip the confirmation prompt')
     .option('--json', 'Print the raw restore response as JSON')
     .action(async (versionArg: string, opts) => {

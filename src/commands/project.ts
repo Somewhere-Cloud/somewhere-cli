@@ -211,7 +211,7 @@ export function registerProject(program: Command) {
     });
 
   proj
-    .command('delete <name-or-id>')
+    .command('delete <id-or-address>')
     .description('Delete a project: it goes offline now and its data is erased after 30 days. --undo restores it within those 30 days.')
     .option('--confirm-code <code>', 'Confirm deletion using the confirm_code returned by the first call')
     .option('--undo', 'Restore a project you deleted within the last 30 days. It comes back offline; deploy it again to put it online.')
@@ -221,7 +221,7 @@ export function registerProject(program: Command) {
     .action(async (nameOrId: string, opts: { confirmCode?: string; undo?: boolean; json?: boolean; yes?: boolean; force?: boolean }) => {
       const unsupported = opts.yes ? '--yes' : opts.force ? '--force' : undefined;
       if (unsupported) {
-        const message = `Unknown option '${unsupported}'. Run ${cliInvocation()} project delete <name-or-id> to get a code, then repeat with --confirm-code <code>.`;
+        const message = `Unknown option '${unsupported}'. Run ${cliInvocation()} project delete <id-or-address> to get a code, then repeat with --confirm-code <code>.`;
         if (opts.json) printJsonError('UNKNOWN_OPTION', message);
         else error(message);
         process.exit(1);
@@ -344,47 +344,14 @@ interface ProjectDeleteTarget {
   is_owner?: boolean;
 }
 
-interface ProjectListForDelete {
-  projects: ProjectDeleteTarget[];
-}
-
 const PROJECT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function resolveDeleteTarget(client: ApiClient, ref: string): Promise<ProjectDeleteTarget> {
-  try {
-    return await client.call<ProjectDeleteTarget>(
-      'GET',
-      `/projects/${encodeURIComponent(ref)}`,
-    );
-  } catch (err) {
-    if (!(err instanceof CliApiError) || err.statusCode !== 404) throw err;
-    // An id is only ever that id: a missing one never falls through to a project whose name or address matches it.
-    if (PROJECT_ID_RE.test(ref)) throw err;
-  }
-
-  const listed = await client.call<ProjectListForDelete>(
-    'GET',
-    '/projects',
-    undefined,
-    { q: ref, fields: 'compact' },
-  );
-  const refLower = ref.toLowerCase();
-  const exact = listed.projects.filter((p) =>
-    p.id === ref ||
-    p.name?.toLowerCase() === refLower ||
-    p.subdomain?.toLowerCase() === refLower ||
-    p.slug?.toLowerCase() === refLower
-  );
-
-  if (exact.length === 1) return exact[0];
-  if (exact.length > 1) {
-    throw new CliApiError(
-      'AMBIGUOUS_PROJECT',
-      `Multiple projects match "${ref}". Delete by project ID or subdomain instead.`,
-      400,
-    );
-  }
-  throw new CliApiError('PROJECT_NOT_FOUND', 'Project not found.', 404);
+  const project = await client.call<ProjectDeleteTarget>('GET', `/projects/${encodeURIComponent(ref)}`);
+  const normalized = ref.toLowerCase();
+  if (project.id.toLowerCase() === normalized || (!PROJECT_ID_RE.test(ref)
+    && [project.subdomain, project.slug].some((address) => address?.toLowerCase() === normalized))) return project;
+  throw new CliApiError('PROJECT_NOT_FOUND', 'Project not found. Use an exact project ID or address.', 404);
 }
 
 async function requestDeleteConfirmationCode(client: ApiClient, projectId: string): Promise<string> {

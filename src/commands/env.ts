@@ -1,10 +1,11 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { Command } from 'commander';
 import prompts from 'prompts';
 import { ApiClient } from '../lib/client.js';
-import { getToken, loadProjectConfig } from '../lib/config.js';
+import { cliConfigDir, getToken, loadProjectConfig } from '../lib/config.js';
+import { readAllStdin } from '../lib/stdin.js';
 import { buildEnvTemplate } from '../lib/envfile-write.js';
 import { dim, error, info, platformErrorEnvelope, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import type { EnvKey, EnvScope, EnvSetResult } from '../types.js';
@@ -18,6 +19,20 @@ function resolveProjectId(explicit?: string): string {
     process.exit(1);
   }
   return config.project_id;
+}
+
+/** A piped value that was not set is written to a file only this user can read, never printed, and the way to
+ *  finish is named. The pipe cannot be read twice, so without this the value would be lost. */
+function keepPipedValue(key: string, value: string): string {
+  try {
+    const dir = join(cliConfigDir(), 'unsaved-values');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `${key.replace(/[^A-Za-z0-9_.-]/g, '_')}-${Date.now()}.txt`);
+    writeFileSync(file, value, { mode: 0o600, flag: 'wx' });
+    return `The value was not set. It is kept in ${file} (readable only by you). After fixing the cause, run: ${cliInvocation()} env set ${key} --stdin < "${file}", then delete the file.`;
+  } catch (err) {
+    return `The value was not set and could not be kept on disk (${err instanceof Error ? err.message : String(err)}); copy it from its source again before it is gone.`;
+  }
 }
 
 function reportEnvError(err: unknown, json: boolean): void {
@@ -173,18 +188,17 @@ export function registerEnv(program: Command) {
         error('Pipe a value into --stdin.');
         process.exit(1);
       }
-      if (opts.scope && !['all', 'dev', 'prod'].includes(opts.scope)) {
-        error('--scope must be all, dev, or prod.');
+      // A piped value is read before anything else can fail, and kept if it is not set: once it is in the pipe,
+      // the writer's copy may be gone (a webhook signing secret is shown once).
+      const value = opts.stdin ? (await readAllStdin()).replace(/\r?\n$/, '') : positionalValue!;
+      const stop = (message: string): never => {
+        error(message);
+        if (opts.stdin) process.stderr.write(keepPipedValue(key, value) + '\n');
         process.exit(1);
-      }
-      if (opts.provider && opts.provider.length > 64) {
-        error('--provider must be at most 64 characters.');
-        process.exit(1);
-      }
-      if (opts.purpose && opts.purpose.length > 240) {
-        error('--purpose must be at most 240 characters.');
-        process.exit(1);
-      }
+      };
+      if (opts.scope && !['all', 'dev', 'prod'].includes(opts.scope)) stop('--scope must be all, dev, or prod.');
+      if (opts.provider && opts.provider.length > 64) stop('--provider must be at most 64 characters.');
+      if (opts.purpose && opts.purpose.length > 240) stop('--purpose must be at most 240 characters.');
       // A positional value is visible in shell history and the process list
       //: say so, pointing to --stdin. Text mode: on
       // stderr. --json: as an additive input_note field in the JSON result,
@@ -192,9 +206,9 @@ export function registerEnv(program: Command) {
       const inputNote = opts.stdin ? null
         : `A value passed as an argument can be seen in your shell history and the process list. To keep it out, pipe it in: printf %s "$VALUE" | ${cliInvocation()} env set ${key} --stdin`;
       if (inputNote && !opts.json) process.stderr.write(`Note: ${inputNote}\n`);
-      const value = opts.stdin ? readFileSync(0, 'utf8').replace(/\r?\n$/, '') : positionalValue!;
       const client = new ApiClient(getToken());
-      const pid = resolveProjectId(opts.project);
+      const pid = opts.project ?? loadProjectConfig()?.project_id
+        ?? stop('No project. Pass --project or run from a linked directory.' + unlinkedFolderHint());
       try {
         const result = await client.call<EnvSetResult>('POST', '/env', {
           project_id: pid,
@@ -221,6 +235,7 @@ export function registerEnv(program: Command) {
         for (const w of warnings) if (typeof w === 'string') warn(w);
       } catch (err) {
         reportEnvError(err, Boolean(opts.json));
+        if (opts.stdin) process.stderr.write(keepPipedValue(key, value) + '\n');
         process.exit(1);
       }
     });

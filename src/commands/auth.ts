@@ -7,11 +7,11 @@ import {
   createWriteStream,
   fchmodSync,
   openSync,
-  readFileSync,
   unlinkSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { readAllStdin } from '../lib/stdin.js';
 import prompts from 'prompts';
 import open from '../lib/open.js';
 import ora, { type Ora } from '../lib/spinner.js';
@@ -47,7 +47,7 @@ async function readAuthToken(): Promise<string> {
   if (envToken) return envToken;
 
   if (!process.stdin.isTTY) {
-    return readFileSync(0, 'utf8').trim();
+    return (await readAllStdin()).trim();
   }
 
   const response = await prompts({

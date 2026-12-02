@@ -250,3 +250,34 @@ test('a manifest whose state file points outside .somewhere/test is refused and 
   assert.match((await run(['inbox', '../alice', '--since', '0'], app, configDir)).out, /MANIFEST_INVALID/);
 });
 
+
+// Feature builds, Dec 1: a crashed run left rotated, unsaved sessions, and getting working users back took a
+// cleanup then a prepare (33 minutes across builders). The refusal names the one-step command, and --replace does it.
+test('a second prepare names --replace, and prepare --replace removes the recorded users and prepares new ones in one step', async () => {
+  reset();
+  const { app, configDir } = fixture();
+  assert.equal((await run(['prepare', 'alice', 'bob:admin'], app, configDir)).status, 0);
+  const refused = await run(['prepare', 'alice', 'bob:admin'], app, configDir);
+  assert.equal(refused.status, 1);
+  assert.match(refused.out, /replace them in one step: `somewhere test-users prepare alice bob:admin --replace`/);
+  const r = await run(['prepare', 'alice', 'bob:admin', '--replace'], app, configDir);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /Removed 2 recorded test user\(s\).*app data is kept/);
+  const del = api.calls.find((c) => c.method === 'DELETE');
+  assert.deepEqual(del.body, { project_id: 'proj_tu', ids: ['u_1_0', 'u_2_0'] }, 'only the recorded ids');
+  const manifest = JSON.parse(readFileSync(join(app, '.somewhere', 'test', 'manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.actors.map((a) => [a.name, a.role]), [['alice', 'user'], ['bob', 'admin']]);
+  assert.ok(manifest.actors.every((a) => api.live.has(a.user_id)), 'the new users are live');
+  assert.ok(!api.live.has('u_1_0') && !api.live.has('u_2_0'), 'the old users are gone');
+});
+
+test('prepare --replace that cannot remove a recorded user prepares nobody', async () => {
+  reset();
+  const { app, configDir } = fixture();
+  assert.equal((await run(['prepare', 'alice'], app, configDir)).status, 0);
+  api.keepOnDelete = ['u_1_0'];
+  const r = await run(['prepare', 'alice', '--replace'], app, configDir);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /could not be removed.*none were replaced/);
+  assert.equal(api.createCount, 1, 'no new user was created');
+});

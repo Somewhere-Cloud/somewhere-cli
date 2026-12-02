@@ -586,7 +586,7 @@ export const APP_TAGLINE = "Build your app in src/pages/HomePage.tsx.";
 
 // "Continue with …" buttons above the email form, in this order. The platform
 // owns the OAuth clients. Add providers when this app uses social sign-in:
-// add 'github' / 'discord' and deploy.
+// add 'google' / 'discord' and deploy. GitHub sign-in is not available.
 export const SIGN_IN_PROVIDERS: SignInProvider[] = [];
 export const SHOW_EMAIL_VERIFICATION = false;
 `;

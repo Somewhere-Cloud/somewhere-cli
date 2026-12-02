@@ -45,6 +45,44 @@ function fail(opts: { json?: boolean }, cause: unknown, extra?: Record<string, u
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/** Delete the identities a manifest records, read back which are gone, remove their local state and write the
+ *  receipt. Shared by `cleanup` and `prepare --replace`. */
+async function removeRecorded(target: Target, manifest: TestManifest, keepState: boolean) {
+  if (manifest.project_id !== target.projectId) throw Object.assign(new Error(`The manifest belongs to ${manifest.project_id}, not ${target.projectId}.`), { code: 'PROJECT_FOLDER_MISMATCH' });
+  const ids = manifest.actors.map((actor) => actor.user_id);
+  let deleteError: string | null = null;
+  try {
+    await target.client.call('DELETE', '/auth/test-users', { project_id: target.projectId, ids });
+  } catch (cause) {
+    deleteError = cause instanceof CliApiError ? `${cause.code}: ${cause.message}` : cause instanceof Error ? cause.message : String(cause);
+  }
+  // Read back rather than trusting the delete response.
+  let live: Set<string> | null = null;
+  try {
+    const listed = await target.client.call<{ identities?: Array<{ id?: string }> }>('GET', '/auth/test-users', undefined, { project_id: target.projectId });
+    live = new Set((listed?.identities ?? []).map((item) => String(item.id)));
+  } catch { live = null; }
+  const removed = live ? ids.filter((id) => !live!.has(id)) : [];
+  const remaining = live ? ids.filter((id) => live!.has(id)) : [];
+  const unknown = live ? [] : ids;
+  const removedActors = manifest.actors.filter((actor) => removed.includes(actor.user_id));
+  const localRemoved = keepState ? [] : removeStateFiles(target.root, removedActors);
+  const receipt = {
+    at: new Date().toISOString(), run_id: manifest.run_id, project_id: manifest.project_id, origin: manifest.origin,
+    identities: { requested: ids.length, removed, remaining, unknown, ...(deleteError ? { delete_error: deleteError } : {}) },
+    sessions: removed.length ? 'removed together with each removed identity' : 'none removed',
+    app_data_files_and_test_mail: 'retained: ' + RETAINED_NOTE,
+    local_state: { removed: localRemoved, kept: manifest.actors.map((actor) => actor.state_file).filter((file) => !localRemoved.includes(file)) },
+    actors: manifest.actors.map(({ name, user_id, email, role, created_at }) => ({ name, user_id, email, role, created_at })),
+  };
+  writePrivateFile(join(stateDir(target.root), CLEANUP_RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n');
+  // Keep the manifest while anything is left to reconcile; otherwise the receipt is the record.
+  const left = manifest.actors.filter((actor) => !removed.includes(actor.user_id));
+  if (left.length) writeManifest(target.root, { ...manifest, actors: left, status: 'partial' });
+  else rmSync(join(stateDir(target.root), MANIFEST_FILE), { force: true });
+  return { receipt, left, removed, remaining, unknown, localRemoved, deleteError, ids };
+}
+
 export function registerTestUsers(program: Command): void {
   const group = program
     .command('test-users')
@@ -62,6 +100,7 @@ export function registerTestUsers(program: Command): void {
     .description('Create preverified test users and write one Playwright storageState file per actor (e.g. alice bob:admin)')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--origin <url>', 'Only the project\'s production origin is supported; anything else is refused')
+    .option('--replace', 'First remove the test users this folder recorded (as cleanup does), then prepare these; use it when a saved session stopped working')
     .option('--json', 'Print the manifest and browser data contract digest as JSON')
     .addHelpText('after', [
       '',
@@ -75,7 +114,7 @@ export function registerTestUsers(program: Command): void {
       'renewal. Remove the identities to end access',
       'with `somewhere test-users cleanup` when you are done. To use the same user in a fresh hosted browser, pass its recorded user ID to browser --auth-user.',
     ].join('\n'))
-    .action(async (actorValues: string[], opts: { project?: string; origin?: string; json?: boolean }) => {
+    .action(async (actorValues: string[], opts: { project?: string; origin?: string; replace?: boolean; json?: boolean }) => {
       let specs;
       try { specs = parseActorSpecs(actorValues); } catch (cause) { fail(opts, cause); return; }
       let target: Target;
@@ -83,8 +122,21 @@ export function registerTestUsers(program: Command): void {
       const dir = stateDir(target.root);
       let existing: TestManifest | null = null;
       try { existing = readManifest(target.root); } catch (cause) { fail(opts, cause); return; }
+      if (existing && existing.actors.length && opts.replace) {
+        // One step back to working users after a crashed run left a rotated, unsaved session (feature builds, Dec 1).
+        try {
+          const removed = await removeRecorded(target, existing, false);
+          if (removed.left.length) {
+            fail(opts, Object.assign(new Error(`${removed.left.length} recorded test user(s) could not be removed${removed.deleteError ? ` (${removed.deleteError})` : ''}, so none were replaced. Run the same command again.`), { code: 'TEST_USERS_NOT_CLEANED' }));
+            return;
+          }
+          if (!opts.json) info(`Removed ${removed.removed.length} recorded test user(s) from run ${existing.run_id}; their app data is kept. Preparing new ones.`);
+          existing = null;
+        } catch (cause) { fail(opts, cause); return; }
+      }
       if (existing && existing.actors.length) {
-        fail(opts, Object.assign(new Error(`${TEST_STATE_DIR}/${MANIFEST_FILE} still records ${existing.actors.length} test user(s) from run ${existing.run_id}. Reuse the saved state if it still signs in, or run \`somewhere browser --auth-user <user-id>\` with the ID in the manifest to start a fresh hosted session. To replace the identities, run \`somewhere test-users cleanup\` and then prepare again.`), { code: 'TEST_USERS_NOT_CLEANED' }));
+        const names = existing.actors.map((actor) => actor.role === 'admin' ? `${actor.name}:admin` : actor.name).join(' ');
+        fail(opts, Object.assign(new Error(`${TEST_STATE_DIR}/${MANIFEST_FILE} still records ${existing.actors.length} test user(s) from run ${existing.run_id}. If their saved sessions still sign in, keep using them. If a session stopped working (a run that crashed or shared one state file signs the user out for good), replace them in one step: \`somewhere test-users prepare ${names} --replace\`.`), { code: 'TEST_USERS_NOT_CLEANED' }));
         return;
       }
       let contractDigest: string | null = null;
@@ -245,40 +297,9 @@ export function registerTestUsers(program: Command): void {
           else info(`Nothing to clean up: ${TEST_STATE_DIR}/${MANIFEST_FILE} records no test users.`);
           return;
         }
-        if (manifest.project_id !== target.projectId) throw Object.assign(new Error(`The manifest belongs to ${manifest.project_id}, not ${target.projectId}.`), { code: 'PROJECT_FOLDER_MISMATCH' });
-        const ids = manifest.actors.map((actor) => actor.user_id);
-        let deleteError: string | null = null;
-        try {
-          await target.client.call('DELETE', '/auth/test-users', { project_id: target.projectId, ids });
-        } catch (cause) {
-          deleteError = cause instanceof CliApiError ? `${cause.code}: ${cause.message}` : cause instanceof Error ? cause.message : String(cause);
-        }
-        // Read back rather than trusting the delete response.
-        let live: Set<string> | null = null;
-        try {
-          const listed = await target.client.call<{ identities?: Array<{ id?: string }> }>('GET', '/auth/test-users', undefined, { project_id: target.projectId });
-          live = new Set((listed?.identities ?? []).map((item) => String(item.id)));
-        } catch { live = null; }
-        const removed = live ? ids.filter((id) => !live!.has(id)) : [];
-        const remaining = live ? ids.filter((id) => live!.has(id)) : [];
-        const unknown = live ? [] : ids;
-        const removedActors = manifest.actors.filter((actor) => removed.includes(actor.user_id));
-        const localRemoved = opts.keepState ? [] : removeStateFiles(target.root, removedActors);
-        const receipt = {
-          at: new Date().toISOString(), run_id: manifest.run_id, project_id: manifest.project_id, origin: manifest.origin,
-          identities: { requested: ids.length, removed, remaining, unknown, ...(deleteError ? { delete_error: deleteError } : {}) },
-          sessions: removed.length ? 'removed together with each removed identity' : 'none removed',
-          app_data_files_and_test_mail: 'retained: ' + RETAINED_NOTE,
-          local_state: { removed: localRemoved, kept: manifest.actors.map((actor) => actor.state_file).filter((file) => !localRemoved.includes(file)) },
-          actors: manifest.actors.map(({ name, user_id, email, role, created_at }) => ({ name, user_id, email, role, created_at })),
-        };
-        writePrivateFile(join(stateDir(target.root), CLEANUP_RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n');
-        // Keep the manifest while anything is left to reconcile; otherwise the receipt is the record.
-        const left = manifest.actors.filter((actor) => !removed.includes(actor.user_id));
-        if (left.length) writeManifest(target.root, { ...manifest, actors: left, status: 'partial' });
-        else rmSync(join(stateDir(target.root), MANIFEST_FILE), { force: true });
+        const { receipt, left, removed, remaining, unknown, localRemoved, deleteError } = await removeRecorded(target, manifest, Boolean(opts.keepState));
         if (opts.json) { printJson(receipt); if (left.length) process.exitCode = 1; return; }
-        info(`Identities: ${removed.length} removed, ${remaining.length} remaining, ${unknown.length} unknown (of ${ids.length}).`);
+        info(`Identities: ${removed.length} removed, ${remaining.length} remaining, ${unknown.length} unknown (of ${manifest.actors.length}).`);
         if (deleteError) warn(`Delete reported: ${deleteError}`);
         info(`Sessions: ${receipt.sessions}.`);
         info(`App data, files and test mail: ${receipt.app_data_files_and_test_mail}`);

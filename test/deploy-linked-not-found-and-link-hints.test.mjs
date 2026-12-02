@@ -16,11 +16,13 @@ const distIndex = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'i
 
 let answer = { status: 404, body: { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' } };
 const requests = [];
+let sessionAnswer;
 const server = createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`);
-  res.statusCode = answer.status;
+  const selected = req.url.endsWith('/keys/sessions') && sessionAnswer ? sessionAnswer : answer;
+  res.statusCode = selected.status;
   res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(answer.body));
+  res.end(JSON.stringify(selected.body));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const apiUrl = `http://127.0.0.1:${server.address().port}`;
@@ -81,6 +83,27 @@ test('signed in, linked project not found, --json: same code plus linked_project
   assert.equal(out.linked_project_id, 'proj_old_temp');
   assert.equal(out.deployed, false);
   assert.deepEqual(out.next_steps, ['somewhere deploy --new']);
+});
+
+test('a linked deploy with an excluded grant explains the scope without inferring existence', async () => {
+  answer = notFound;
+  sessionAnswer = { status: 200, body: { ok: true, data: { sessions: [
+    { current: false, scope: { projects: [link.project_id] } },
+    { current: true, scope: { projects: ['fixture-granted-id'] } },
+  ] } } };
+  try {
+    const { app, configDir } = fixture({ config: account, withLink: true });
+    const result = await run(['deploy', '--json'], app, configDir);
+    const out = JSON.parse(result.stdout);
+    assert.equal(result.status, 1);
+    assert.equal(out.error, 'PROJECT_NOT_FOUND');
+    assert.match(out.message, /session.s grant does not include the project this folder is linked to/i);
+    assert.match(out.message, /somewhere login/);
+    assert.doesNotMatch(out.message, /fixture-granted-id|publish a new project/i);
+    assert.deepEqual(out.next_steps, ['somewhere login']);
+  } finally {
+    sessionAnswer = undefined;
+  }
 });
 
 test('--project named by the caller: plain not-found, no link advice', async () => {

@@ -62,6 +62,31 @@ function parseBody(body) {
   return body ? JSON.parse(body) : null;
 }
 
+test('delete never turns a missing address into a visible display-name match', async () => {
+  const HOME = mkdtempSync(join(tmpdir(), 'sw-delete-no-fallback-'));
+  writeConfig(HOME);
+  for (const addressResponse of [404, 200]) {
+    const seen = [];
+    await withServer((req, res) => {
+      seen.push(req.method + ' ' + req.url);
+      const decoy = { id: 'decoy', name: 'hidden-address', subdomain: 'different-address', is_owner: true };
+      if (req.url === '/v1/projects/hidden-address') {
+        sendJson(res, addressResponse, addressResponse === 200 ? { ok: true, data: decoy }
+          : { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' });
+      } else if (req.method === 'GET') {
+        sendJson(res, 200, { ok: true, data: { projects: [decoy] } });
+      } else {
+        sendJson(res, 200, { ok: true, data: { status: 'needs_confirmation', confirmation_code: '123456' } });
+      }
+    }, async (apiUrl) => {
+      const result = await run(['project', 'delete', 'hidden-address', '--json'], { env: { HOME, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });
+      assert.deepEqual(seen, ['GET /v1/projects/hidden-address']);
+      assert.equal(result.status, 1);
+      assert.equal(JSON.parse(result.stdout).error, 'PROJECT_NOT_FOUND');
+    });
+  }
+});
+
 test('project delete prints and accepts the confirm command from a 200 needs_confirmation response', async () => {
   const HOME = mkdtempSync(join(tmpdir(), 'sw-project-delete-home-'));
   writeConfig(HOME);
@@ -88,17 +113,8 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
         body: parseBody(body),
       });
 
-      if (req.method === 'GET' && url.pathname === `/v1/projects/${encodeURIComponent(projectName)}`) {
-        sendJson(res, 404, { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' });
-        return;
-      }
-      if (req.method === 'GET' && url.pathname === `/v1/projects/${project.id}`) {
+      if (req.method === 'GET' && [project.id, project.subdomain].some((ref) => url.pathname === `/v1/projects/${ref}`)) {
         sendJson(res, 200, { ok: true, data: project });
-        return;
-      }
-      if (req.method === 'GET' && url.pathname === '/v1/projects') {
-        assert.equal(url.searchParams.get('q'), projectName);
-        sendJson(res, 200, { ok: true, data: { projects: [project] } });
         return;
       }
       if (req.method === 'DELETE' && url.pathname === `/v1/projects/${project.id}`) {
@@ -124,7 +140,7 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const first = await run(['project', 'delete', projectName, '--json'], {
+    const first = await run(['project', 'delete', project.subdomain, '--json'], {
       env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -170,7 +186,7 @@ test('project delete forwards a legitimate 32-character email confirmation token
     req.on('end', () => {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/v1/projects/email-token') {
-        sendJson(res, 200, { ok: true, data: { id: 'proj_email_token', name: 'Email Token' } });
+        sendJson(res, 200, { ok: true, data: { id: 'proj_email_token', name: 'Email Token', subdomain: 'email-token' } });
         return;
       }
       if (req.method === 'DELETE' && url.pathname === '/v1/projects/proj_email_token') {
@@ -203,7 +219,7 @@ test('project delete refuses a confirmation response with no usable code', async
     req.on('end', () => {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/v1/projects/missing-code') {
-        sendJson(res, 200, { ok: true, data: { id: 'proj_missing', name: 'Missing Code' } });
+        sendJson(res, 200, { ok: true, data: { id: 'proj_missing', name: 'Missing Code', subdomain: 'missing-code' } });
         return;
       }
       if (req.method === 'DELETE' && url.pathname === '/v1/projects/proj_missing') {
@@ -239,7 +255,7 @@ test('project delete still accepts the legacy CONFIRMATION_REQUIRED error shape'
     req.on('end', () => {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/v1/projects/legacy') {
-        sendJson(res, 200, { ok: true, data: { id: 'proj_legacy', name: 'Legacy' } });
+        sendJson(res, 200, { ok: true, data: { id: 'proj_legacy', name: 'Legacy', subdomain: 'legacy' } });
         return;
       }
       if (req.method === 'DELETE' && url.pathname === '/v1/projects/proj_legacy') {

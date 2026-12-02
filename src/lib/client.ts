@@ -75,6 +75,17 @@ export class ApiClient {
     const target = `/projects/${encodeURIComponent(id)}`;
     if (path !== target && !path.startsWith(target + '/') && query?.project_id !== id
       && !(body && typeof body === 'object' && 'project_id' in body && body.project_id === id)) return error;
+    const excludesLink = await this.call<{ sessions?: Array<{ current?: boolean; scope?: { projects?: unknown } }> }>(
+      'GET', '/keys/sessions', undefined, undefined, { timeoutMs: 3000, refresh: false },
+    ).then((answer) => {
+      const projects = answer?.sessions?.find((session) => session.current === true)?.scope?.projects;
+      return Array.isArray(projects) && projects.every((project) => typeof project === 'string') && !projects.includes(id);
+    }).catch(() => false);
+    if (excludesLink) {
+      error.linkedProjectGrantExcluded = true;
+      error.message = `This CLI session's grant does not include the project this folder is linked to. Run \`${cliInvocation()} login\` and include this project or choose All projects.`;
+      return error;
+    }
     const identity = await this.call<{ user?: { email?: unknown } }>('GET', '/auth/whoami', undefined, undefined, { timeoutMs: 3000, refresh: false })
       .then((answer) => {
         if (typeof answer?.user?.email !== 'string') return '';
@@ -592,6 +603,7 @@ const NOT_SENT_CAUSES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_
 export class CliApiError extends Error {
   /** Original body-reader failure, retained only so raw command output stays unchanged. */
   originalCause?: unknown;
+  linkedProjectGrantExcluded?: true;
   constructor(
     public readonly code: string,
     message: string,

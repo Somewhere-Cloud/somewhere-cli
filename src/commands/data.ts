@@ -4,6 +4,7 @@ import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { preparedActorSession } from '../lib/prepared-actor-session.js';
 import { loadTestTarget } from '../lib/test-target.js';
+import { unlinkedFolderHint } from '../lib/link-hint.js';
 
 function parseJson(text: string, flag: string): unknown {
   try { return JSON.parse(text); } catch { throw new Error(`${flag} must be valid JSON`); }
@@ -30,7 +31,7 @@ export function registerData(program: Command): void {
         throw new Error('Pass --as with a prepared test user or set SOMEWHERE_APP_SESSION to an app session token.');
       }
       const projectId = loadProjectConfig()?.project_id;
-      if (!projectId) throw new Error('Run somewhere data from a linked project folder.');
+      if (!projectId) throw new Error('Run somewhere data from a linked project folder.' + unlinkedFolderHint());
       const target = await loadTestTarget(new ApiClient(getToken()), projectId);
       const origin = new URL(target.origin);
       if (origin.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) {

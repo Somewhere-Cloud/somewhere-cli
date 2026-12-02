@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When a test, `somewhere data`, `somewhere test` or `somewhere support` runs in a folder that is not linked to a project, the error names the folder and the command that links it.
+
 ## 0.38.185
 
 - `env set --stdin`, `ai keys set --stdin`, `auth set` and the Postgres key read a pipe written by another program, such as `somewhere call … | somewhere env set KEY --stdin`. A piped value that is not set is kept in a file only you can read, with the command to finish.

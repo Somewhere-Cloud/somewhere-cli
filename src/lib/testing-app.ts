@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { ApiClient } from './client.js';
 import { describeCallError } from './form-accounts.js';
 import { loadProjectConfig } from './config.js';
+import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
 import { previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
@@ -83,7 +84,7 @@ export interface TestApp {
 export async function openTestApp(options: { preview?: boolean; projectDir?: string; playwright?: string | object } = {}): Promise<TestApp> {
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
-  if (!projectId) throw new Error('Run the test from a linked Somewhere app folder.');
+  if (!projectId) throw new Error(`No linked Somewhere app in ${root} (no .somewhere.json): run the test from the folder you deploy from, or pass projectDir.` + unlinkedFolderHint());
   const setup = options.preview
     ? previewCredentialFor(root, projectId)
     : undefined;

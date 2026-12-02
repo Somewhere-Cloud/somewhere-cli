@@ -203,7 +203,7 @@ test('somewhere test with no file runs the platform checks with no local browser
     const scoped = await run([]);
     assert.equal(scoped.status, 0);
     assert.match(scoped.stdout, /^PASS POST \/__sw\/data \(built-in data endpoint\).*HTTP 404.*Access refused\. The owner still sees the same row\.$/m);
-    assert.match(scoped.stdout, /^This check called none of your 1 app routes: it covers your tables, pages and saved checks\/ lists\. Check the routes in tests\/starter\.mjs \(npm test\)\.$/m);
+    assert.match(scoped.stdout, /^This check called none of your 1 app routes\. To have it call them after every deploy, add them as steps to a checks\/<name>\.json list: .* docs test --section the-after-deploy-check-list\.$/m);
     assert.doesNotMatch(scoped.stdout, /without a (read|write) check/);
     assert.match(scoped.stdout, /^This check skips scheduled tasks \(daily-digest\)\. To verify one on your preview, use .* cron run <name> --preview --wait\.$/m);
     assert.deepEqual(JSON.parse(scoped.stdout.trim().split('\n').at(-1)), {

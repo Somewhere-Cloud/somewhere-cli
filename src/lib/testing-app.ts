@@ -306,7 +306,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         const reads = requests.filter((request) => request[0] === 'GET' || (request[0] === 'DATA' && (request[2].operation === 'get' || request[2].operation === 'list')));
         const controls = await Promise.allSettled(reads.map((request) => send(options.control!, request)));
         controls.forEach((settled, i) => {
-          const line = `${label}: control ${options.control!.name} ${named(reads[i])}`;
+          const line = `${label}: control ${options.control!.name} was allowed ${named(reads[i])}`;
           if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
           const ok = settled.value.ok && !empty(settled.value);
           if (!results.check(line, ok, ok ? undefined : settled.value)) all = false;

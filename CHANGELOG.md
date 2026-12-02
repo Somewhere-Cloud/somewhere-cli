@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.187
+
+- Test output distinguishes allowed control reads from the requests it expects to refuse.
+- The starter guide explains how to choose team access rules and where to find guidance on server-rendered pages and sitemaps.
+- The starter guide gives the current timing for changes to published rows.
+
 ## 0.38.186
 
 - The starter guide explains team access, publishing drafts and handling updates that change no rows.

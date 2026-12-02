@@ -169,7 +169,7 @@ test('minimal starter is a typed page, auth handler and test without sample data
   assert.match(agents, /teams people join.*group\(\).*team-example/);
   assert.match(agents, /a roster the app keeps itself.*member\(\).*teams-without-email-verification/);
   assert.match(agents, /staff by invitation.*setRoles.*sign-up route/);
-  assert.match(agents, /public pages from private drafts.*Anonymous reads come from the database.*an unpublish holds on the next read/);
+  assert.match(agents, /public pages from private drafts.*an unpublish included.*signed-out readers within about a minute/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
   assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
   assert.match(agents, /After every deploy the platform runs its own smoke check/);

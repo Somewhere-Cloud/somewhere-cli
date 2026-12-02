@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dataFilterFindings } from '../dist/lib/source-lint.js';
-import { Results, callerOf } from '../dist/lib/testing-app.js';
+import { Results, callerOf, openTestApp } from '../dist/lib/testing-app.js';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { UserSession } from '../dist/testing.js';
 
 test('data-filter rule names operators the app data endpoint refuses, and only those', () => {
@@ -13,6 +16,15 @@ test('data-filter rule names operators the app data endpoint refuses, and only t
   assert.deepEqual(found.map(f => [f.file, f.line, f.rule]), [['src/a.ts', 2, 'somewhere/data-filter'], ['src/b.ts', 3, 'somewhere/data-filter'], ['tests/c.mjs', 2, 'somewhere/data-filter']]);
   assert.match(found[0].message, /where\.id uses \{ in: … \}.*DATA_INPUT_INVALID/);
   assert.match(found[1].message, /where\.due uses \{ gte/);
+});
+
+test('an unlinked folder names the folder and the command that links it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'unlinked-app-'));
+  await assert.rejects(openTestApp({ projectDir: dir }), (e) => {
+    assert.match(e.message, /No linked Somewhere app in .*unlinked-app-/);
+    assert.match(e.message, /init --link --project <name-or-id>/);
+    return true;
+  });
 });
 
 test('checks report PASS and FAIL lines without throwing', (t) => {

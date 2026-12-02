@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
+import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { prepareRunner, runTests } from '../lib/test-run.js';
 import { mark, markProcessStart } from '../lib/test-timeline.js';
 import { referenceCheckNote } from '../lib/reference-check-note.js';
@@ -30,7 +31,7 @@ export function registerTest(program: Command): void {
       if (!/^[1-9]\d*$/.test(opts.workers)) throw new Error('--workers must be a positive integer');
       const root = process.cwd();
       const projectId = loadProjectConfig()?.project_id;
-      if (!projectId) throw new Error('Run somewhere test from a linked project folder');
+      if (!projectId) throw new Error('Run somewhere test from a linked project folder.' + unlinkedFolderHint());
       if (opts.only !== undefined && (files.length || opts.preview || opts.failed)) {
         throw new Error('--only runs a single part of the hosted smoke check. Use it without file arguments, --preview, or --failed.');
       }

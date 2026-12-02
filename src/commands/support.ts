@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { join } from 'node:path';
 import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
+import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { error, info, printJson, printJsonError, success, warn } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { buildCrashRecord, buildPacket, readLastError, REPRO_SCHEMA, type ReproPacket } from '../lib/repro-packet.js';
@@ -82,7 +83,7 @@ async function tracePacket(opts: PacketOptions): Promise<void> {
   const chosen = chooseProjectRef(undefined, opts.project);
   if (chosen.kind === 'conflict') throw new Error(projectRefConflictMessage(chosen));
   const projectId = chosen.kind === 'ref' ? chosen.ref : loadProjectConfig()?.project_id;
-  if (!projectId) throw new Error('No project. Pass --project <ref> or run from a linked directory.');
+  if (!projectId) throw new Error('No project. Pass --project <ref> or run from a linked directory.' + unlinkedFolderHint());
   const result = await new ApiClient(getToken()).call<{ logs?: unknown[] }>('GET', '/logs', undefined, { project_id: projectId, trace_id: traceId, limit: 50 });
   const record = buildCrashRecord(result.logs, { cliVersion: CLI_VERSION, traceId, projectId });
   if (!record) {

@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { cliInvocation } from './cli-invocation.js';
 import { operationalExclusionReason, operationalReferenceMatcher } from './operational-files.js';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, posix, relative } from 'node:path';
 import { DATA_DECLARATION_FILE, FILES_DECLARATION_FILE, GENERATED_DATA_HEADER } from './declared-data.js';
 import {
@@ -102,6 +102,7 @@ export function isBinaryPath(p: string): boolean {
 export interface CollectedFiles {
   /** True when the walk left out at least one dotfile or dot-directory (other than .well-known). */
   dotfilesLeftOut: boolean;
+  cliCredentialFiles: string[];
   files: Record<string, string>;
   binaryFiles: Record<string, string>;
   functions: Record<string, string>;
@@ -142,6 +143,7 @@ export interface CollectOptions {
    * text, so it passes false and binaries are recorded with empty content. */
   readBinary?: boolean;
   deployBlobs?: boolean;
+  checkCliCredentials?: boolean;
 }
 
 /** A browser URL in JSX is served by the site; only module and CSS dependencies
@@ -175,11 +177,11 @@ function compilerAssetMatcher(sources: ReadonlyArray<readonly [string, string]>)
 /** Walk a directory tree and bucket every file into static / binary / function,
  *  applying the same path remapping the deploy command uses. */
 export function collectFiles(baseDir: string, options: CollectOptions = {}): CollectedFiles {
-  const out: CollectedFiles = { dotfilesLeftOut: false, files: {}, binaryFiles: {}, functions: {}, skipped: [], oversize: [], notes: [], excluded: [], sensitive: [], published: [] };
+  const out: CollectedFiles = { dotfilesLeftOut: false, cliCredentialFiles: [], files: {}, binaryFiles: {}, functions: {}, skipped: [], oversize: [], notes: [], excluded: [], sensitive: [], published: [] };
   const ignore = loadDeployIgnore(baseDir);
   const candidates: string[] = [];
   const sizes = new Map<string, number>();
-  walk(baseDir, baseDir, out, ignore, candidates, sizes);
+  walk(baseDir, baseDir, out, ignore, candidates, sizes, options.checkCliCredentials ? Buffer.alloc(512) : null);
 
   // ── Root publish surface ─────────────────────────────────
   // Split the candidates into "definitely the app" and "root files nothing
@@ -311,6 +313,30 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   return out;
 }
 
+function looksLikeCliCredential(path: string, bytes: number, header: Buffer): boolean {
+  if (bytes === 0 || bytes > MAX_DEPLOY_BLOB_BYTES) return false;
+  const fd = openSync(path, 'r');
+  try {
+    const size = readSync(fd, header, 0, header.length, 0);
+    const prefix = header.toString('utf8', 0, size).trimStart();
+    if (!prefix.startsWith('{') && !/^(?:smt|smtr)_/i.test(prefix)) return false;
+  } finally {
+    closeSync(fd);
+  }
+  const text = readFileSync(path, 'utf8').trim();
+  const cliKey = /^(?:smt|smtr)_[a-z0-9_-]+$/i;
+  if (cliKey.test(text)) return true;
+  if (!text.startsWith('{')) return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null) return false;
+    return ('token' in value && typeof value.token === 'string' && cliKey.test(value.token))
+      || ('refresh_token' in value && typeof value.refresh_token === 'string' && cliKey.test(value.refresh_token));
+  } catch {
+    return false;
+  }
+}
+
 function walk(
   baseDir: string,
   currentDir: string,
@@ -318,6 +344,7 @@ function walk(
   ignore: DeployIgnoreMatcher,
   candidates: string[],
   sizes: Map<string, number>,
+  credentialHeader: Buffer | null,
 ) {
   for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
     const fullPath = join(currentDir, entry.name);
@@ -339,7 +366,7 @@ function walk(
       continue;
     }
     if (entry.isDirectory()) {
-      walk(baseDir, fullPath, out, ignore, candidates, sizes);
+      walk(baseDir, fullPath, out, ignore, candidates, sizes, credentialHeader);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -353,7 +380,12 @@ function walk(
     // Uploading a local copy would introduce duplicate or stale client types.
     if ((entry.name === DATA_DECLARATION_FILE || entry.name === FILES_DECLARATION_FILE)
       && readFileSync(fullPath, 'utf8').startsWith(GENERATED_DATA_HEADER)) continue;
-    sizes.set(relPath, statSync(fullPath).size);
+    const bytes = statSync(fullPath).size;
+    if (credentialHeader && looksLikeCliCredential(fullPath, bytes, credentialHeader)) {
+      out.cliCredentialFiles.push(relPath);
+      continue;
+    }
+    sizes.set(relPath, bytes);
     candidates.push(relPath);
   }
 }

@@ -14,10 +14,12 @@ const marker = 'PRIVATE_FLOW_MARKER_smt_fixture';
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'sw-verify-input-'));
   const configDir = join(root, 'config');
+  const app = join(root, 'app');
   mkdirSync(configDir);
+  mkdirSync(app);
   writeFileSync(join(configDir, 'config.json'), JSON.stringify({ token: 'smt_fixture' }));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  return { cwd: root, env: { ...process.env, SOMEWHERE_CONFIG_DIR: configDir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1' } };
+  return { cwd: app, env: { ...process.env, SOMEWHERE_CONFIG_DIR: configDir, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1' } };
 }
 
 test('verify and deploy processes distinguish local file failures without emitting file content or paths', (t) => {

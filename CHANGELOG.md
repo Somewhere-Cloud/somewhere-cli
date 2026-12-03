@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.192
+
+- If you set `SOMEWHERE_TOKEN` but have not imported it, deploy asks you to import the token before it creates a temporary app.
+
 ## 0.38.191
 
 - When npm has not cached the version your project pins, the CLI checks the registry once more for that exact version.

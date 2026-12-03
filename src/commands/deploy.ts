@@ -679,6 +679,7 @@ export function registerDeploy(program: Command) {
       'Alias for --prebuilt.',
     )
     .option('--new', 'Publish to a new project and replace this folder’s .somewhere.json link')
+    .option('--name <name>', 'Name the project this deploy creates (a temporary one, or with --new). A folder already deployed under another name is refused, never renamed')
     .option(
       '--temporary',
       'Deploy to a temporary workspace and show when it expires (automatic when logged out)',
@@ -717,6 +718,16 @@ export function registerDeploy(program: Command) {
         if (opts.json) printJsonError('INVALID_OPTIONS', message);
         else error(message);
         process.exit(1);
+      }
+      const refuseName = (message: string): never => {
+        if (opts.json) printJsonError('INVALID_OPTIONS', message);
+        else error(message);
+        process.exit(1);
+      };
+      if (opts.name !== undefined) {
+        opts.name = String(opts.name).trim();
+        if (!opts.name) refuseName('--name needs a name.');
+        if (opts.project) refuseName('--name names a project this deploy creates; --project deploys to an existing one, which keeps its name. Nothing was sent.');
       }
       const refuseCredential = (path: string): never => {
         const message = `Nothing was sent. ${JSON.stringify(path)} is a CLI login or key location. Move it outside the deploy folder and try again.`;
@@ -1073,6 +1084,14 @@ export function registerDeploy(program: Command) {
       let targetProjectConfig = linkedProjectEntry?.config;
       let deployStateEntry: ProjectConfigEntry | null = null;
       let projectId = opts.project as string | undefined;
+      if (opts.name !== undefined && !opts.new) {
+        // An existing project keeps its name: --name never renames, so a different name is refused.
+        const existing = linkedProjectEntry?.config ?? (besideRealLogin ? tempProjectFor(sideCar, projectRoot) : null);
+        if (existing?.name && existing.name !== opts.name) {
+          refuseName(`This folder deploys to "${existing.name}" (${existing.project_id}); --name ${opts.name} does not rename it. `
+            + `Deploy without --name, or add --new to publish a new project named ${opts.name}. Nothing was sent.`);
+        }
+      }
       if (!projectId) {
         if (linkedProjectEntry) {
           projectId = linkedProjectEntry.config.project_id;
@@ -1090,10 +1109,11 @@ export function registerDeploy(program: Command) {
           const createSpinner = opts.json ? null : ora(tempSession ? 'Creating a temporary project...' : 'Creating a new project...').start();
           try {
             const starterName = tempSession && !besideRealLogin && !opts.new ? readStarterProjectName(targetDir) : undefined;
-            const name = starterName ?? deriveNewProjectName(targetDir);
+            const name = opts.name ?? starterName ?? deriveNewProjectName(targetDir);
             // Older servers use the requested label. Current servers allocate a
             // hostname from the display name and return the label they chose.
-            const subdomain = starterName
+            const subdomain = opts.name ? (slugify(opts.name).replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project')
+              : starterName
               ? `${starterNameSlug(starterName).slice(0, 35).replace(/-$/, '') || 'project'}-${randomSuffix()}`
               : name;
             const created = await client.call<{ id: string; name: string; subdomain: string; status?: string }>(
@@ -1101,7 +1121,7 @@ export function registerDeploy(program: Command) {
               '/projects',
               { name, subdomain, cli_version: CLI_VERSION },
             );
-            if (starterName && created.status && created.status !== 'draft') {
+            if (starterName && !opts.name && created.status && created.status !== 'draft') {
               throw new Error('A temporary project already uses this name. Change somewhere.project_name in package.json or deploy from the linked folder.');
             }
             createSpinner?.stop();

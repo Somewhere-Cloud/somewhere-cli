@@ -7,6 +7,35 @@ import { recordPlatformContract } from './platform-contract.js';
 // proxy. Keep fetch and dispatcher from the same bundled undici instance.
 const dispatchers = new Map<number, EnvHttpProxyAgent>();
 
+/** SOMEWHERE_TRACE=1: one stderr line per HTTP call, `[trace] GET host/path 200 123ms` (time to the
+ *  response headers). Never headers, query strings, tokens or bodies. */
+export const TRACE_HTTP = process.env.SOMEWHERE_TRACE === '1';
+export function traceHttp(method: string | undefined, url: string, startedAt: number, outcome: number | string): void {
+  if (!TRACE_HTTP) return;
+  let where = url;
+  try { const parsed = new URL(url); where = `${parsed.host}${parsed.pathname}`; } catch { where = url.split('?')[0]; }
+  process.stderr.write(`[trace] ${(method ?? 'GET').toUpperCase()} ${where} ${outcome} ${Math.round(performance.now() - startedAt)}ms\n`);
+}
+
+/** Trace the plain fetch calls too (app requests from test sessions, the docs pack). Installed once at startup. */
+export function installFetchTrace(): void {
+  if (!TRACE_HTTP) return;
+  const plain = globalThis.fetch;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const startedAt = performance.now();
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    try {
+      const response = await plain(input, init);
+      traceHttp(method, url, startedAt, response.status);
+      return response;
+    } catch (err) {
+      traceHttp(method, url, startedAt, 'failed');
+      throw err;
+    }
+  }) as typeof fetch;
+}
+
 export function fetchWithProxy(
   input: Parameters<typeof undiciFetch>[0],
   init?: Parameters<typeof undiciFetch>[1],
@@ -18,13 +47,16 @@ export function fetchWithProxy(
     dispatchers.set(timeoutMs, dispatcher);
   }
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as { url?: string }).url ?? '';
+  const startedAt = performance.now();
   return undiciFetch(input, {
     ...init,
     signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
     dispatcher,
   }).catch((err: unknown) => {
+    traceHttp(init?.method, url, startedAt, 'failed');
     throw describeNetworkFailure(err, url);
   }).then((response) => {
+    traceHttp(init?.method, url, startedAt, response.status);
     // Every platform response names the consumer contract it implements (X-SW-Consumer-Contract);
     // keeping the last one lets typecheck and lint say when this CLI is out of date, offline.
     // A response without the header (npm, third parties) records nothing. The record is

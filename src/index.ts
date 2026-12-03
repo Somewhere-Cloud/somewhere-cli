@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './lib/client.js';
+import { installFetchTrace } from './lib/http.js';
 import { configureContractWarning } from './lib/platform-contract.js';
 import { CLI_PACKAGE_ROOT } from './lib/package-root.js';
 import { cliInvocation } from './lib/cli-invocation.js';
@@ -117,6 +118,7 @@ export async function runCli(): Promise<void> {
     readFileSync(join(CLI_PACKAGE_ROOT, 'package.json'), 'utf8'),
   ) as { version: string };
 
+  installFetchTrace();
   const program = new Command()
     .name(cliInvocation())
     .description(`CLI for somewhere.cloud. Run ${cliInvocation()} init first, then read generated AGENTS.md: call shapes and access patterns for a typical app; docs are for exceptions.`)

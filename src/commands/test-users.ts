@@ -236,11 +236,11 @@ export function registerTestUsers(program: Command): void {
 
   group
     .command('inbox <actorOrAddress>')
-    .description('The newest verification code (or link) sent to a test address after a checkpoint')
+    .description('Every message sent to a test address after a checkpoint, newest first, with its verification code (or link)')
     .option('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. the checkpoint from `address`; default: the last 10 minutes')
     .option('--wait <ms>', 'Wait up to this long for new mail (max 10000)', '0')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
-    .option('--json', 'Print the message as JSON')
+    .option('--json', 'Print { address, since, message (the newest), messages (all, newest first) } as JSON')
     .option('--include-link', 'With --json: include the magic link')
     .option('--link-out <file>', `Write the magic link to a private file under ${TEST_STATE_DIR}/`)
     .action(async (who: string, opts: { since?: string; wait: string; project?: string; json?: boolean; includeLink?: boolean; linkOut?: string }) => {
@@ -258,30 +258,36 @@ export function registerTestUsers(program: Command): void {
         }
         const body = await target.client.call<{ messages?: unknown }>('GET', '/email/test-inbox', undefined,
           { project_id: target.projectId, address, limit: 20, since, wait_ms: waitMs || undefined }, { timeoutMs: waitMs + 30_000 });
-        const [newest] = messagesAfter(body?.messages, address, since);
+        // Every message after the checkpoint, newest first: a later invitation must not hide the sign-up code.
+        const found = messagesAfter(body?.messages, address, since);
+        const [newest] = found;
         if (!newest) {
           throw Object.assign(new Error(`No mail to ${address} newer than ${iso(since)}${waitMs ? ` after waiting ${waitMs} ms` : ''}. Older mail is never returned; send again from the app if needed.`), { code: 'TEST_INBOX_NO_NEW_MESSAGE' });
         }
         let linkFile: string | undefined;
+        const linked = found.find((m) => m.magic_link);
         if (opts.linkOut) {
-          if (!newest.magic_link) throw Object.assign(new Error('The newest message has no magic link.'), { code: 'NO_MAGIC_LINK' });
+          if (!linked?.magic_link) throw Object.assign(new Error('No message after the checkpoint has a magic link.'), { code: 'NO_MAGIC_LINK' });
           const name = basename(opts.linkOut);
           if (name !== opts.linkOut || !/^[A-Za-z0-9._-]{1,64}$/.test(name)) throw new Error(`--link-out takes a file name; it is written under ${TEST_STATE_DIR}/.`);
           ensurePrivateDir(stateDir(target.root));
-          writePrivateFile(join(stateDir(target.root), name), newest.magic_link + '\n');
+          writePrivateFile(join(stateDir(target.root), name), linked.magic_link + '\n');
           linkFile = `${TEST_STATE_DIR}/${name}`;
         }
-        const message = {
-          id: newest.id, to: newest.to, subject: newest.subject, created_at: newest.created_at,
-          verification_code: newest.verification_code, magic_link_present: !!newest.magic_link,
-          ...(opts.includeLink && newest.magic_link ? { magic_link: newest.magic_link } : {}),
-          ...(linkFile ? { magic_link_file: linkFile } : {}),
-        };
-        if (opts.json) { printJson({ address, since, message }); return; }
-        info(`${newest.subject}  (${newest.created_at})`);
-        if (newest.verification_code) info(`verification_code: ${newest.verification_code}`);
-        if (newest.magic_link) info(linkFile ? `magic link written to ${linkFile}` : 'magic link: present (use --json --include-link, or --link-out <file>)');
-        if (!newest.verification_code && !newest.magic_link) info('This message has no verification code or link.');
+        const shape = (m: typeof newest) => ({
+          id: m.id, to: m.to, subject: m.subject, created_at: m.created_at,
+          verification_code: m.verification_code, magic_link_present: !!m.magic_link,
+          ...(opts.includeLink && m.magic_link ? { magic_link: m.magic_link } : {}),
+          ...(linkFile && m === linked ? { magic_link_file: linkFile } : {}),
+        });
+        const messages = found.map(shape);
+        if (opts.json) { printJson({ address, since, message: messages[0], messages }); return; }
+        for (const m of found) {
+          info(`${m.subject}  (${m.created_at})`);
+          if (m.verification_code) info(`  verification_code: ${m.verification_code}`);
+          if (m.magic_link) info(linkFile && m === linked ? `  magic link written to ${linkFile}` : '  magic link: present (use --json --include-link, or --link-out <file>)');
+          if (!m.verification_code && !m.magic_link) info('  no verification code or link');
+        }
       } catch (cause) { fail(opts, cause); }
     });
 

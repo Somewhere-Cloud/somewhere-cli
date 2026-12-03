@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.194
+
+- The starters use SDK 0.14.6. An accepted email verification code updates the signed-in user immediately.
+
 ## 0.38.193
 
 - `somewhere test-users inbox` reads the last 10 minutes when you omit `--since`.

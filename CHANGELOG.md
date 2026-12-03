@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.191
+
+- When npm has not cached the version your project pins, the CLI checks the registry once more for that exact version.
+
 ## 0.38.190
 
 - The starter guide explains how to invite staff and grant the first manager role.

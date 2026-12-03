@@ -14,7 +14,7 @@ export const AGENT_WORKFLOW = `## Build, deploy, test
 | Either, personal rows | Use \`owner()\`. The platform stamps the owner from the signed-in user. |
 | Either, shared private row | Use a read-only \`grant()\` for a known app-user ID. Adding the grant widens existing caller-scoped reads. See \`somewhere docs declared-data --section read-only-sharing-without-email-verification\`. |
 | No, share by email address | Without verification, whoever signs up first with an address owns it. Match the existing account, tell the sharer plainly when none exists, and show the sharer that the recipient's address is unverified so they can revoke. For private data, grant the share only after the recipient opens an \`sw.auth.invite\` link sent to that address. See \`somewhere docs declared-data --section sharing-by-email-without-verification\`. |
-| Either, public pages from private drafts | Use conditional \`client.publicRead: { where: { published: true } }\`. A change, an unpublish included, reaches signed-out readers within about a minute, usually within seconds. Publish from a function with caller-scoped \`sw.db.update\`, so the table's update rule decides who may publish. |
+| Either, public pages from private drafts | Use conditional \`client.publicRead: { where: { published: true } }\`. Publish from a function with caller-scoped \`sw.db.update\`, so the table's update rule decides who may publish. |
 
 ### Schema and data
 

@@ -1,5 +1,5 @@
 {
-  "source_commit": "b6c77e35dbf8367a9fa486f4cc18f0a4ce3dad42",
+  "source_commit": "4a62caa293eafbb544a45fc3b9f17f0a50a22278",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -62,7 +62,7 @@
     "worker/src/utils/dev-health-class.ts": "fd430f31b9c8469f3d90e118fd8c75d1836ebcf705c1f9e93915ffa53a4cb066",
     "worker/src/utils/errors.ts": "f57505fc7cb515abb2e2e62fc8211f359200df1183689dc621dec10c8c7f03e3",
     "worker/src/utils/event-log.ts": "6224ef4e42e409f7cd9b96e02442d2c3e64cceacb21a2979d77431771eda9eff",
-    "worker/src/utils/feed-kinds.ts": "f25edd760037120af9bc699f37f8c5c0ad5b02bcc706a707565a420c1bad75b7",
+    "worker/src/utils/feed-kinds.ts": "d108d14e940dab7712fab05bf1048dcea63bf6780ce3fdb4f992beb470566aaa",
     "worker/src/utils/journey-segment.ts": "623837dec9b24c211b1f3be4908f6780bb4cdba175f2dfa5f34ccccfe5a1a5fc",
     "worker/src/utils/json-exact-integers.ts": "e2eb8d3b2e17da363eb14fb46d876208579e2e92bfac173fb27527e6c4fb575e",
     "worker/src/utils/log-sanitize.ts": "f4591089c16a34e4cbc271ec22b48566b970a62e30d3e9856b7dcd9c479fb0e8",

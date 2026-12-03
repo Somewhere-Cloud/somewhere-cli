@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.190
+
+- The starter guide explains how to invite staff and grant the first manager role.
+
 ## 0.38.189
 
 - Local schema checks and editor types follow the updated deploy rules.

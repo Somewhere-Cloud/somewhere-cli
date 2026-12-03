@@ -183,7 +183,10 @@ test('a version-only pin delegates commands through npm and upgrade changes only
   chmodSync(join(dir, 'bin/npx'), 0o755);
   const result = run(dir, ['deploy', '--message', 'name with spaces'], { PATH: [join(dir, 'bin'), process.env.PATH].join(delimiter) });
   assert.equal(result.status, 7, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), {
+  const delegated = JSON.parse(result.stdout);
+  // npm gets its own log folder for the run (read only to tell a stale version list apart).
+  assert.equal(delegated.argv.filter((arg) => arg.startsWith('--logs-dir=')).length, 1);
+  assert.deepEqual({ ...delegated, argv: delegated.argv.filter((arg) => !arg.startsWith('--logs-dir=')) }, {
     argv: ['--yes', '--prefer-offline', '--ignore-scripts', '@somewhere-cloud/cli@0.38.12', 'deploy', '--message', 'name with spaces'],
     child: '1',
   });
@@ -192,4 +195,38 @@ test('a version-only pin delegates commands through npm and upgrade changes only
   assert.deepEqual(moved.updated, ['package.json']);
   assert.deepEqual(moved.next, []);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')), { name: 'app', somewhere: { cli_version: '0.38.15' } });
+});
+
+test('a stale npm version list (ETARGET) for the pinned CLI is retried once against the registry, and says so', { skip: process.platform === 'win32' }, () => {
+  const dir = folder({ 'package.json': { name: 'app', private: true, somewhere: { cli_version: '0.0.2' } } });
+  const bin = join(dir, '..', `fake-npx-${n++}`);
+  mkdirSync(bin, { recursive: true });
+  // Offline-preferring: answers ETARGET in its own log, as npm does with a stale cached list. Online: runs the CLI.
+  writeFileSync(join(bin, 'npx'), `#!/bin/sh
+logs=""; offline=0
+for a in "$@"; do case "$a" in --prefer-offline) offline=1;; --logs-dir=*) logs="\${a#--logs-dir=}";; esac; done
+if [ "$offline" = 1 ]; then
+  [ -n "$logs" ] && printf '16 error code ETARGET\\n17 error notarget No matching version found for @somewhere-cloud/cli@0.0.2.\\n' > "$logs/debug-0.log"
+  echo "npm error code ETARGET" >&2; exit 1
+fi
+echo "ran online: $*"; exit 0
+`);
+  chmodSync(join(bin, 'npx'), 0o755);
+  const result = run(dir, ['status'], { PATH: `${bin}${delimiter}${process.env.PATH}` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^ran online: --yes --ignore-scripts @somewhere-cloud\/cli@0\.0\.2 status$/m);
+  const lines = result.stderr.split('\n').filter((line) => /version list/.test(line));
+  assert.deepEqual(lines, ['npm’s cached version list predates somewhere CLI 0.0.2; fetching it from the registry.']);
+});
+
+test('a pinned CLI that fails on its own is not run again', { skip: process.platform === 'win32' }, () => {
+  const dir = folder({ 'package.json': { name: 'app', private: true, somewhere: { cli_version: '0.0.2' } } });
+  const bin = join(dir, '..', `fake-npx-${n++}`);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'npx'), '#!/bin/sh\necho "ran: $*"; exit 3\n');
+  chmodSync(join(bin, 'npx'), 0o755);
+  const result = run(dir, ['status'], { PATH: `${bin}${delimiter}${process.env.PATH}` });
+  assert.equal(result.status, 3);
+  assert.equal(result.stdout.split('\n').filter((line) => line.startsWith('ran:')).length, 1);
+  assert.doesNotMatch(result.stderr, /version list/);
 });

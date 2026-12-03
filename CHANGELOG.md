@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.189
+
+- Local schema checks and editor types follow the updated deploy rules.
+
 ## 0.38.188
 
 - Login help explains how to check when unused developer keys can expire.

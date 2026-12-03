@@ -29,7 +29,7 @@ const packageJson = (appName: string) => `{
     "typecheck": "npx -y @somewhere-cloud/cli typecheck"
   },
   "dependencies": {
-    "@somewhere-cloud/sdk": "0.14.5",
+    "@somewhere-cloud/sdk": "0.14.6",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },

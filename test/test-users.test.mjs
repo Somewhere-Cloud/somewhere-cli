@@ -182,6 +182,22 @@ test('inbox returns only mail newer than the checkpoint, and reveals the magic l
   assert.equal(wait.query.address, address);
 });
 
+test('inbox without --since reads the last 10 minutes', async () => {
+  reset();
+  const { app, configDir } = fixture();
+  const address = 'signup-def@tu-app.test.somewhere.site';
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  api.messages = [{ id: 'old', to: address, subject: 'Old', verification_code: '111111', magic_link: null, created_at: ago(11) }];
+  const none = await run(['inbox', address], app, configDir);
+  assert.equal(none.status, 1);
+  assert.match(none.out, /TEST_INBOX_NO_NEW_MESSAGE/);
+  assert.doesNotMatch(none.out, /111111/, 'mail older than 10 minutes is not returned');
+  api.messages.push({ id: 'new', to: address, subject: 'Verify', verification_code: '525252', magic_link: null, created_at: ago(2) });
+  const json = JSON.parse((await run(['inbox', address, '--json'], app, configDir)).out);
+  assert.equal(json.message.verification_code, '525252');
+  assert.ok(Date.now() - json.since >= 10 * 60_000 - 5_000 && Date.now() - json.since <= 10 * 60_000 + 5_000, 'since defaults to 10 minutes ago');
+});
+
 test('address gives a fresh test-domain mailbox and checkpoint without creating anyone', async () => {
   reset();
   const { app, configDir } = fixture();

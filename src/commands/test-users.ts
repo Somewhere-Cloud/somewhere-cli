@@ -14,6 +14,9 @@ import {
   type IssuedIdentity, type ManifestActor, type TestManifest, type TestRole,
 } from '../lib/test-identities.js';
 
+/** `inbox` without --since reads the last 10 minutes: an address from `address` is new, so nothing older exists. */
+const INBOX_DEFAULT_WINDOW_MS = 10 * 60_000;
+
 interface Target { client: ApiClient; root: string; projectId: string; subdomain: string; origin: string; host: string }
 
 /** The current folder must be linked to the target project: state never lands anywhere else. */
@@ -234,15 +237,15 @@ export function registerTestUsers(program: Command): void {
   group
     .command('inbox <actorOrAddress>')
     .description('The newest verification code (or link) sent to a test address after a checkpoint')
-    .requiredOption('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. the checkpoint from `address`')
+    .option('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. the checkpoint from `address`; default: the last 10 minutes')
     .option('--wait <ms>', 'Wait up to this long for new mail (max 10000)', '0')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--json', 'Print the message as JSON')
     .option('--include-link', 'With --json: include the magic link')
     .option('--link-out <file>', `Write the magic link to a private file under ${TEST_STATE_DIR}/`)
-    .action(async (who: string, opts: { since: string; wait: string; project?: string; json?: boolean; includeLink?: boolean; linkOut?: string }) => {
+    .action(async (who: string, opts: { since?: string; wait: string; project?: string; json?: boolean; includeLink?: boolean; linkOut?: string }) => {
       try {
-        const since = parseSince(opts.since);
+        const since = opts.since === undefined ? Date.now() - INBOX_DEFAULT_WINDOW_MS : parseSince(opts.since);
         const waitMs = Number(opts.wait);
         if (!Number.isInteger(waitMs) || waitMs < 0 || waitMs > 10_000) throw new Error('--wait must be 0-10000 milliseconds.');
         if (opts.includeLink && !opts.json) throw new Error('--include-link needs --json.');

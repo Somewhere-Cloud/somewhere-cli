@@ -40,7 +40,7 @@ const server = createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 test.after(() => server.close());
 
-function run(args, { link, config } = {}) {
+function run(args, { link, config, envToken = '' } = {}) {
   requests.length = 0;
   const base = mkdtempSync(join(tmpdir(), 'sw-signed-out-'));
   const app = join(base, 'app'), cfg = join(base, 'config');
@@ -52,7 +52,7 @@ function run(args, { link, config } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cli, ...args], { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: {
       ...process.env, SOMEWHERE_CONFIG_DIR: cfg, SOMEWHERE_API_URL: `${url}/v1`, SOMEWHERE_MCP_URL: `${url}/mcp`, SOMEWHERE_RUNNER_URL: url,
-      SOMEWHERE_TOKEN: '', SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1', NO_COLOR: '1',
+      SOMEWHERE_TOKEN: envToken, SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1', NO_COLOR: '1',
     } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (v) => stdout += v); child.stderr.on('data', (v) => stderr += v);
@@ -95,8 +95,31 @@ test('signed out, unlinked: the first anonymous deploy still mints and goes live
   assert.deepEqual(requests.filter((r) => r.path.startsWith('/v1/auth/')).map((r) => r.path).slice(0, 2), ['/v1/auth/temp-create', '/v1/auth/temp-handoff/register']);
 });
 
+for (const [label, config] of [
+  ['no saved session', undefined],
+  ['a different saved temporary session', { token: 'smt_tmp_cached', temporary: true, user: { email: '', username: '' } }],
+]) {
+  test(`an unimported token with ${label} stops before any request`, async () => {
+    const envToken = 'smt_fixture_import';
+    const result = await run(['deploy', '--json'], { envToken, config });
+    assert.equal(result.status, 1, result.out);
+    const out = JSON.parse(result.stdout);
+    assert.equal(out.error, 'SIGN_IN_REQUIRED');
+    assert.match(out.message, /SOMEWHERE_TOKEN is set.*somewhere auth set/);
+    assert.ok(!result.out.includes(envToken));
+    assert.deepEqual(requests, []);
+  });
+}
+
+test('an explicit temporary deploy still works with an environment token set', async () => {
+  const result = await run(['deploy', '--json', '--temporary'], { envToken: 'smt_fixture_import' });
+  assert.equal(result.status, 0, result.out);
+  assert.equal(JSON.parse(result.stdout).url, 'https://proj_tmp_new.somewhere.site');
+});
+
 test('a live cached temporary session redeploys its own linked project without minting', async () => {
   const result = await run(['deploy', '--json'], {
+    envToken: 'smt_tmp_cached',
     link: { project_id: 'proj_tmp_cached', name: 'Cached', subdomain: 'cached' },
     config: { token: 'smt_tmp_cached', temporary: true, temp_expires_at: new Date(Date.now() + 3600e3).toISOString(), claim_url: 'https://somewhere.cloud/claim/swtc_c', user: { email: '', username: '' } },
   });

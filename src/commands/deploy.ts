@@ -836,6 +836,19 @@ export function registerDeploy(program: Command) {
       }
 
       const storedConfig = loadConfig();
+      // Signed-out deploys start a temporary workspace. An explicit
+      // --temporary still requests one even when an import key is present.
+      const useTemporary = Boolean(
+        opts.temporary || !storedConfig?.token || storedConfig.temporary,
+      );
+      const importToken = process.env.SOMEWHERE_TOKEN?.trim();
+      if (useTemporary && !opts.temporary && !opts.dryRun && importToken
+        && (storedConfig?.token !== importToken || !hasReusableTempCredential(storedConfig))) {
+        const message = `SOMEWHERE_TOKEN is set. Run \`${cliInvocation()} auth set\` to sign in before deploying. To deploy to a temporary workspace, pass --temporary.`;
+        if (opts.json) printJsonError('SIGN_IN_REQUIRED', message);
+        else console.error(message);
+        process.exit(1);
+      }
       const foundProjectEntry = opts.new ? null : findProjectConfigEntry(targetDir);
       let typecheckMs = 0;
       const typecheckStartedAt = performance.now();
@@ -894,15 +907,6 @@ export function registerDeploy(program: Command) {
         else console.error(message);
         process.exit(1);
       }
-
-      // Anonymous deploy is the default first-touch path. A caller with no
-      // saved credential should get a live app from `somewhere deploy`, not a
-      // successful no-op that asks them to discover and rerun a hidden flag.
-      // Stored temporary sessions follow the same path so every redeploy keeps
-      // relaying its claim link and expiry without requiring --temporary again.
-      const useTemporary = Boolean(
-        opts.temporary || !storedConfig?.token || storedConfig.temporary,
-      );
 
       // Resolved below: present only for a temp (minted or reused) session,
       // never for a normal login — gates both project auto-create and the

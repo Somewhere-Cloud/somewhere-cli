@@ -3,7 +3,8 @@ import { configureContractWarning } from './lib/platform-contract.js';
 import { CLI_PACKAGE_ROOT } from './lib/package-root.js';
 import { cliInvocation } from './lib/cli-invocation.js';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command, CommanderError } from 'commander';
 import { registerAuth } from './commands/auth.js';
@@ -63,26 +64,42 @@ import { loadProjectConfig } from './lib/config.js';
 import { noteLastRunCommand, recordLastRun, removeStaleRunRecord } from './lib/last-run.js';
 import { recoverClaimHandoff } from './lib/claim-handoff.js';
 import { helpSummary } from './lib/help-summary.js';
-import { decidePin, pinnedNpx, PINNED_CHILD_ENV } from './lib/project-pin.js';
+import { decidePin, npmReportedError, npmVersionNotFound, pinnedNpx, PINNED_CHILD_ENV } from './lib/project-pin.js';
 import { CLI_VERSION } from './lib/version.js';
 
 export async function runCli(): Promise<void> {
   // Run a project's pinned CLI from its dependencies or npm's cache.
   const pinned = decidePin(process.cwd(), CLI_VERSION, process.argv, process.env);
   if (pinned.notice) process.stderr.write(pinned.notice + '\n');
+  const npmLogs = !pinned.delegate && pinned.delegateVersion ? mkdtempSync(join(tmpdir(), 'somewhere-pin-')) : undefined;
   const invocation = pinned.delegate
     ? { command: process.execPath, args: [pinned.delegate] }
-    : pinned.delegateVersion && pinnedNpx(pinned.delegateVersion);
+    : pinned.delegateVersion && pinnedNpx(pinned.delegateVersion, { logsDir: npmLogs });
   if (!invocation && pinned.delegateVersion) {
+    if (npmLogs) rmSync(npmLogs, { recursive: true, force: true });
     process.stderr.write(`Could not find npx. Run npx -y @somewhere-cloud/cli@${pinned.delegateVersion} with this command.\n`);
     process.exitCode = 1;
     return;
   }
   if (invocation) {
-    const child = spawnSync(invocation.command, [...invocation.args, ...process.argv.slice(2)], {
+    const run = (call: { command: string; args: string[] }) => spawnSync(call.command, [...call.args, ...process.argv.slice(2)], {
       stdio: 'inherit',
       env: { ...process.env, [PINNED_CHILD_ENV]: '1' },
     });
+    let child = run(invocation);
+    let retried = false;
+    // npm can trust a cached version list from before the pin was published and answer ETARGET
+    // without asking the registry. Nothing ran then: ask the registry once.
+    if (npmLogs && pinned.delegateVersion && child.status !== 0 && npmVersionNotFound(npmLogs, pinned.delegateVersion)) {
+      const online = pinnedNpx(pinned.delegateVersion, { offline: false });
+      if (online) {
+        process.stderr.write(`npm’s cached version list predates somewhere CLI ${pinned.delegateVersion}; fetching it from the registry.\n`);
+        child = run(online);
+        retried = true;
+      }
+    }
+    // Keep npm's log only when its own error message points the user at it.
+    if (npmLogs && (retried || !npmReportedError(npmLogs))) rmSync(npmLogs, { recursive: true, force: true });
     if (child.error) {
       process.stderr.write(`Could not start the pinned CLI: ${child.error.message}\n`);
       process.exitCode = 1;

@@ -1,7 +1,7 @@
 import { CLI_PACKAGE_ROOT } from './package-root.js';
 import { cliInvocation } from './cli-invocation.js';
 import { loadConfig } from './config.js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import semver from 'semver';
 
@@ -154,8 +154,12 @@ export function decidePin(dir: string, running: string, argv: string[], env: Nod
   return { notice: pinNotice(pin, running, installed?.version ?? null), delegate: installed?.bin ?? null };
 }
 
-export function pinnedNpx(version: string): { command: string; args: string[] } | null {
-  const args = ['--yes', '--prefer-offline', '--ignore-scripts', `${CLI_PACKAGE_NAME}@${version}`];
+/** The npx invocation for a pinned version. `logsDir` gives npm its own log folder for this run, so a failed
+ *  version lookup can be told apart from the pinned CLI's own failure (npmVersionNotFound). `offline: false`
+ *  drops --prefer-offline, so npm refreshes a cached version list that predates the pin. */
+export function pinnedNpx(version: string, options: { offline?: boolean; logsDir?: string } = {}): { command: string; args: string[] } | null {
+  const args = ['--yes', ...(options.offline === false ? [] : ['--prefer-offline']), '--ignore-scripts',
+    ...(options.logsDir ? [`--logs-dir=${options.logsDir}`] : []), `${CLI_PACKAGE_NAME}@${version}`];
   if (process.platform !== 'win32') return { command: 'npx', args };
   const besideNode = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
   const besideNpm = process.env.npm_execpath?.endsWith('npm-cli.js')
@@ -163,6 +167,27 @@ export function pinnedNpx(version: string): { command: string; args: string[] } 
     : besideNode;
   const entry = [besideNpm, besideNode].find(path => existsSync(path));
   return entry ? { command: process.execPath, args: [entry, ...args] } : null;
+}
+
+function npmLogs(logsDir: string): string[] {
+  try {
+    return readdirSync(logsDir).map(name => readFileSync(join(logsDir, name), 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+/** True when npm itself failed and its error message points the user at this folder's log.
+ *  npm logs every run; a pinned CLI failing on its own adds no npm error lines. */
+export function npmReportedError(logsDir: string): boolean {
+  return npmLogs(logsDir).some(log => /^\d+ error /m.test(log));
+}
+
+/** True when npm's own log for the run says it found no matching version of the pinned CLI (ETARGET).
+ *  Nothing ran then, so running again is safe. */
+export function npmVersionNotFound(logsDir: string, version: string): boolean {
+  const missing = `No matching version found for ${CLI_PACKAGE_NAME}@${version}.`;
+  return npmLogs(logsDir).some(log => /\berror code ETARGET\b/.test(log) && log.includes(missing));
 }
 
 function repairStarterReact(json: Record<string, unknown>, from: string): boolean {

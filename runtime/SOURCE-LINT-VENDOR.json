@@ -16,16 +16,16 @@
     "worker/src/utils/db-schema-deploy/extract-schema-app-roles.ts": "04e2b1b92838c38085283c9b1983c6911b96afecdb33d2c07b68d256d951dfe8",
     "worker/src/utils/db-schema-deploy/extract-schema-bindings.ts": "f323bb7d4f27b74270bccfe7e3e14e7d3b00d8464ca7a42ea726eae8ca208c7d",
     "worker/src/utils/db-schema-deploy/extract-schema-column-rules.ts": "736cf931d3e98e51a00337e359859396a39e95f154520ad9d97fd541f3ebc4a1",
-    "worker/src/utils/db-schema-deploy/extract-schema-files.ts": "00bea24e28a90d1deff83bab4ca92f5e17929281b4f63c3617d95b38f4384677",
+    "worker/src/utils/db-schema-deploy/extract-schema-files.ts": "c426313b2dbff43b67c333b4aff875fd54379d5dd38f78038757eb177a506fdd",
     "worker/src/utils/db-schema-deploy/extract-schema-grants.ts": "17078498006a2f2d8e54535493e7ea17065c72b3cd48eaf75529d5906dbcf544",
-    "worker/src/utils/db-schema-deploy/extract-schema-groups.ts": "7e38ce06c6628506263a14354ad26bdb93a3ff09e0ef0fbf6a1e0227584374ea",
+    "worker/src/utils/db-schema-deploy/extract-schema-groups.ts": "b88c3544a10d99b81c03a19ff828773a15e915f7da4f20164bcea06f60f5e1a1",
     "worker/src/utils/db-schema-deploy/extract-schema-intake.ts": "65e2db5853d7a680e7634eb72ee76875eb560526c88e19f3425f02a5b88b6314",
     "worker/src/utils/db-schema-deploy/extract-schema-links.ts": "0d5c7f8d939d1924ae7f9349278c7f095b5e38b32dc8915a2a836364ff5ba60b",
     "worker/src/utils/db-schema-deploy/extract-schema-options.ts": "0998748a953fa9df742a7bdcbbce01f4fc56f9735ddbe3adf9e01facd82f87ad",
     "worker/src/utils/db-schema-deploy/extract-schema-parents.ts": "623a0034c5196e7655574387493574ce59555d0a1cffd88ff696ce85b9f56228",
     "worker/src/utils/db-schema-deploy/extract-schema-relations.ts": "f5deac350ee915758f61d4be33711d23bad51ab20abcf153a463f0c90bfc3e27",
     "worker/src/utils/db-schema-deploy/extract-schema-roles.ts": "a5cc7524108c19121445ea2feb85c155067b790075eb823a5d5f8c2a12e92e78",
-    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "98c5a90eef641a19643fb9989f3476cdcfd66c35f1cc6063bac63e98ba9ead99",
+    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "82fc165c88041efee8b2845c5609965b72a443a68450cca9a511de6bd23ced61",
     "worker/src/utils/db-schema-deploy/schema-constants.ts": "9742bc649f494963af4ae2039a1d6062cc6dbe087285bdf470f6ee71d9f76aac",
     "worker/src/utils/db-schema-deploy/schema-ownership.ts": "e6c811a87bc657707be3518dfe547c6d97718ac073108b126eb7f791c9c08202",
     "worker/src/utils/deploy-classify.ts": "d565b3c1d7628932ba69a1d93a82364319b66cfed1147b8639fff567a1e63b88",
@@ -33,6 +33,6 @@
     "worker/src/utils/managed-groups/errors.ts": "18d952edd7f46bb7e459d4e6678226f4bd6e040ab40073ee5a8d0802be2f3721",
     "worker/src/utils/managed-groups/policy.ts": "2c5b48479a2925bea9a820022c63ca5fa827e2ff5531fe1ab6c0b058b7212b39"
   },
-  "sha256": "f90beab02fe8069d43107e8f8f915cd6bbccbb0c7ebf5d178582d906a7c421d1",
+  "sha256": "c59959191eb8b82a7012948f76592b2c472fc6b153d61cbf564521fb1e23fef6",
   "fixtures_sha256": "908827d1430f4af5a83cae59ed476abc51dc9648757eac0089fe6e6db95f66c5"
 }

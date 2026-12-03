@@ -4326,17 +4326,40 @@ var require_schema_types = __commonJS({
   interface TableMarker { readonly __somewhereTableMarker: unique symbol }
   interface ColumnMarker { readonly __somewhereColumnMarker: unique symbol }
   interface Relation { readonly __somewhereRelation: unique symbol }
+  /** Any rule. A table's scope takes a TableScope and a file collection's a FileScope (the reader's two
+   *  grammars; test-schema-types-agree.mts keeps the types and the reader in step). */
   interface Scope { readonly __somewhereScope: unique symbol }
-  interface OwnerScope extends Scope { readonly __somewhereOwner: unique symbol }
-  interface MemberScope extends Scope { readonly __somewhereMember: unique symbol }
+  interface TableScope extends Scope { readonly __somewhereTableScope: unique symbol }
+  interface FileScope extends Scope { readonly __somewhereFileScope: unique symbol }
+  /** owner(), shared() and serverOnly(): tables and file collections alike. */
+  interface OwnerScope extends TableScope, FileScope { readonly __somewhereOwner: unique symbol }
+  interface EitherScope extends TableScope, FileScope { readonly __somewhereEither: unique symbol }
+  /** owner({ read }): a branch of a table's anyOf() only. */
+  interface OwnerBranch extends Scope { readonly __somewhereOwnerBranch: unique symbol }
+  interface MemberScope extends TableScope { readonly __somewhereMember: unique symbol }
+  /** member() a file collection takes: one group key, file verbs. */
+  interface FileMemberScope extends FileScope { readonly __somewhereFileMember: unique symbol }
+  /** member() with one group key and only read/delete (or none): valid on a table and on a file collection. */
+  interface EitherMemberScope extends MemberScope, FileMemberScope { readonly __somewhereEitherMember: unique symbol }
   interface MemberJoin {
     group: string | string[]; membership: string; member_user: string; member_group: string | string[];
-    operations?: Array<'read' | 'create' | 'update' | 'delete' | 'upload' | 'replace'>;
+    operations?: Array<'read' | 'create' | 'update' | 'delete'>;
   }
+  interface EitherMemberJoin {
+    group: string; membership: string; member_user: string; member_group: string;
+    operations?: Array<'read' | 'delete'>; where?: never; read?: never; deleteWhere?: never;
+  }
+  interface FileMemberJoin {
+    group: string; membership: string; member_user: string; member_group: string;
+    operations?: Array<FileOperation>;
+  }
+  /** anyOf(owner(), member()) whose member() a file collection also takes. */
+  interface EitherAnyOfScope extends TableScope, FileScope { readonly __somewhereEitherAnyOf: unique symbol }
+  /** grant(): a branch of anyOf(owner(), \u2026) only. */
   interface GrantScope extends Scope { readonly __somewhereGrant: unique symbol }
-  interface GroupScope extends Scope { readonly __somewhereGroup: unique symbol }
-  interface AppRoleScope extends Scope { readonly __somewhereAppRole: unique symbol }
-  interface AnyOfScope extends Scope { readonly __somewhereAnyOf: unique symbol }
+  interface GroupScope extends TableScope { readonly __somewhereGroup: unique symbol }
+  interface AppRoleScope extends TableScope { readonly __somewhereAppRole: unique symbol }
+  interface AnyOfScope extends TableScope { readonly __somewhereAnyOf: unique symbol }
   interface ColumnOptions<Default> {
     nullable?: boolean; default?: Default | null; unique?: boolean;
     references?: string; onDelete?: 'cascade' | 'restrict'; renamedFrom?: string;
@@ -4353,7 +4376,7 @@ var require_schema_types = __commonJS({
   interface FileCollection { readonly __somewhereFileCollection: unique symbol }
   type FileOperation = 'read' | 'upload' | 'replace' | 'delete';
   interface FileCollectionOptions {
-    path: string; scope: Scope; public?: boolean;
+    path: string; scope: FileScope; public?: boolean;
     client?: Partial<Record<FileOperation, boolean>>;
     limits?: { maxSize?: string | number; types?: string[] };
   }
@@ -4365,7 +4388,7 @@ var require_schema_types = __commonJS({
   interface JobBinding { table: string; operations: RowOperation[]; maxDurationSeconds: number }
   interface ServiceRole { tables: Record<string, Array<'read' | 'create' | 'update' | 'delete'>> }
   interface TableOptions<Field extends string> {
-    scope?: Scope; client?: ClientPermissions<Field>; indexes?: string[][];
+    scope?: TableScope; client?: ClientPermissions<Field>; indexes?: string[][];
     unique?: string[][]; relations?: Record<string, Relation>;
     /** sw.rooms: a room per row; save = a json() column only the room writes, referee = an app function path. */
     rooms?: { save?: Field; referee?: string };
@@ -4386,11 +4409,14 @@ function boolean(options?: SomewhereSchemaDeclaration.ColumnOptions<boolean>): S
 function timestamp(options?: SomewhereSchemaDeclaration.ColumnOptions<string>): SomewhereSchemaDeclaration.Column;
 function json(options?: SomewhereSchemaDeclaration.ColumnOptions<string>): SomewhereSchemaDeclaration.Column;
 function blob(options?: SomewhereSchemaDeclaration.ColumnOptions<never>): SomewhereSchemaDeclaration.Column;
-function owner(options?: { column?: string; visitors?: boolean; read?: string[] }): SomewhereSchemaDeclaration.OwnerScope;
-function shared(): SomewhereSchemaDeclaration.Scope;
-function serverOnly(): SomewhereSchemaDeclaration.Scope;
+function owner(options?: { column?: string; visitors?: boolean; read?: never }): SomewhereSchemaDeclaration.OwnerScope;
+function owner(options: { column?: string; read: string[] }): SomewhereSchemaDeclaration.OwnerBranch;
+function shared(): SomewhereSchemaDeclaration.EitherScope;
+function serverOnly(): SomewhereSchemaDeclaration.EitherScope;
+function member(options: SomewhereSchemaDeclaration.EitherMemberJoin): SomewhereSchemaDeclaration.EitherMemberScope;
 function member(options: SomewhereSchemaDeclaration.MemberJoin & { where?: Record<string, string | string[]>; read?: string[]; deleteWhere?: never }): SomewhereSchemaDeclaration.MemberScope;
-function member(options: SomewhereSchemaDeclaration.MemberJoin & { deleteWhere: Record<string, string | string[]>; where?: never }): SomewhereSchemaDeclaration.Scope;
+function member(options: SomewhereSchemaDeclaration.MemberJoin & { deleteWhere: Record<string, string | string[]>; where?: never }): SomewhereSchemaDeclaration.TableScope;
+function member(options: SomewhereSchemaDeclaration.FileMemberJoin): SomewhereSchemaDeclaration.FileMemberScope;
 function files(options: SomewhereSchemaDeclaration.FileCollectionOptions): SomewhereSchemaDeclaration.FileCollection;
 function hasMany(table: string, foreignKey: string): SomewhereSchemaDeclaration.Relation;
 function belongsTo(table: string, foreignKey: string): SomewhereSchemaDeclaration.Relation;
@@ -4398,12 +4424,19 @@ function removed(): SomewhereSchemaDeclaration.ColumnMarker;
 function removedTable(): SomewhereSchemaDeclaration.TableMarker;
 function exported(): SomewhereSchemaDeclaration.TableMarker;
 `;
-    var policySignatures = `function anyOf(owner: SomewhereSchemaDeclaration.OwnerScope, ordinary: SomewhereSchemaDeclaration.MemberScope, restricted: SomewhereSchemaDeclaration.MemberScope): SomewhereSchemaDeclaration.AnyOfScope;
+    var policySignatures = `function anyOf(owner: (SomewhereSchemaDeclaration.OwnerScope | SomewhereSchemaDeclaration.OwnerBranch), ordinary: SomewhereSchemaDeclaration.MemberScope, restricted: SomewhereSchemaDeclaration.MemberScope): SomewhereSchemaDeclaration.AnyOfScope;
+function anyOf(owner: SomewhereSchemaDeclaration.OwnerScope, other: SomewhereSchemaDeclaration.EitherMemberScope): SomewhereSchemaDeclaration.EitherAnyOfScope;
+function anyOf(other: SomewhereSchemaDeclaration.EitherMemberScope, owner: SomewhereSchemaDeclaration.OwnerScope): SomewhereSchemaDeclaration.EitherAnyOfScope;
+/** A file collection's anyOf(owner(), member()). */
+function anyOf(owner: SomewhereSchemaDeclaration.OwnerScope, other: SomewhereSchemaDeclaration.FileMemberScope): SomewhereSchemaDeclaration.FileScope;
+function anyOf(other: SomewhereSchemaDeclaration.FileMemberScope, owner: SomewhereSchemaDeclaration.OwnerScope): SomewhereSchemaDeclaration.FileScope;
 function grant(options: { table: string; grantee: string; row?: string; operations: readonly ['read'] | readonly ['read', 'update']; read?: string[] }): SomewhereSchemaDeclaration.GrantScope;
-function anyOf(owner: SomewhereSchemaDeclaration.OwnerScope, other: SomewhereSchemaDeclaration.GrantScope | SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope): SomewhereSchemaDeclaration.AnyOfScope;
-function anyOf(other: SomewhereSchemaDeclaration.GrantScope | SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope, owner: SomewhereSchemaDeclaration.OwnerScope): SomewhereSchemaDeclaration.AnyOfScope;
-function allOf(gate: SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope, who: SomewhereSchemaDeclaration.OwnerScope | SomewhereSchemaDeclaration.AnyOfScope): SomewhereSchemaDeclaration.Scope;
-function parent(options: { via: string; table?: string; author?: string; update?: Array<'author' | 'parent'>; delete?: Array<'author' | 'parent'> }): SomewhereSchemaDeclaration.Scope;
+function anyOf(owner: (SomewhereSchemaDeclaration.OwnerScope | SomewhereSchemaDeclaration.OwnerBranch), other: SomewhereSchemaDeclaration.GrantScope | SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope): SomewhereSchemaDeclaration.AnyOfScope;
+function anyOf(other: SomewhereSchemaDeclaration.GrantScope | SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope, owner: (SomewhereSchemaDeclaration.OwnerScope | SomewhereSchemaDeclaration.OwnerBranch)): SomewhereSchemaDeclaration.AnyOfScope;
+function allOf(gate: SomewhereSchemaDeclaration.MemberScope | SomewhereSchemaDeclaration.GroupScope | SomewhereSchemaDeclaration.AppRoleScope, who: SomewhereSchemaDeclaration.OwnerScope | SomewhereSchemaDeclaration.AnyOfScope): SomewhereSchemaDeclaration.TableScope;
+function parent(options: { via: string; table?: never; author?: string; update?: Array<'author' | 'parent'>; delete?: Array<'author' | 'parent'> }): SomewhereSchemaDeclaration.TableScope;
+/** A file collection's parent row. */
+function parent(options: { table: string; via: string }): SomewhereSchemaDeclaration.FileScope;
 function group(options?: { column?: string; roles?: Partial<Record<'read' | 'create' | 'update' | 'delete', string[]>>; read?: string[] }): SomewhereSchemaDeclaration.GroupScope;
 function appRole(options: { roles: Partial<Record<'read' | 'create' | 'update' | 'delete', string[]>>; read?: string[] }): SomewhereSchemaDeclaration.AppRoleScope;
 /** The app's owner: the signed-in user whose verified email is the project owner's. Reads, creates, updates and deletes every row. */
@@ -4612,8 +4645,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 56,
-      digest: "c88d6655d4442321e569110ce31bb0d768d5f5b3f6e4e360606b7816371fef3f"
+      version: 59,
+      digest: "baaa740cff768a0a718f350e67f533c5cd79f4ffcbb9e2167bae7a032807a8fc"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -6371,14 +6404,17 @@ function readFileMember(r, fail, name, line) {
   if (missing.length > 0) {
     fail(line, `member() on file collection "${name}" is missing ${missing.join(", ")}. It needs member({ group, membership, member_user, member_group }).`);
   }
-  return {
+  const member = {
     group: seen.get("group"),
     membership: seen.get("membership"),
     memberUser: seen.get("member_user"),
     memberGroup: seen.get("member_group"),
     ...operations && operations.length < FILE_OPERATIONS.length ? { operations } : {}
   };
+  if (!operations) fileMemberOperationsDefaulted.set(member, line);
+  return member;
 }
+var fileMemberOperationsDefaulted =                 new WeakMap();
 function readFileOwner(r, fail, name) {
   r.expectPunct("(", 'after "owner"');
   if (r.tryPunct(")")) return;
@@ -7884,9 +7920,15 @@ function readMemberScope(r, tableName, scopeLine, context) {
   const restrictedOperations = selectorOption === "deleteWhere" ? ["delete"] : operations ?? [...MEMBER_OPERATIONS];
   const node = { kind: "member", group, membership, memberUser, memberGroup, ...selector ? { restriction: { ...selector, operations: restrictedOperations } } : {}, ...operations !== void 0 ? { operations } : {}, ...read ? { read } : {} };
   if (operationsSeen) explicitMemberOperations.add(node);
+  else memberOperationsDefaulted.set(node, [scopeLine]);
   return node;
 }
 var explicitMemberOperations =                 new WeakSet();
+var memberOperationsDefaulted =                 new WeakMap();
+var clientIdentityWritten =                 new WeakMap();
+function memberOperationsDefaultedAt(node) {
+  return memberOperationsDefaulted.get(node) ?? [];
+}
 function readPolicyOwner(r, tableName, line) {
   r.expectPunct("(", 'after "owner"');
   let column = DEFAULT_OWNER_COLUMN;
@@ -7981,6 +8023,8 @@ function readAnyOfScope(r, tableName, line) {
     const combined = MEMBER_OPERATIONS.filter((op) => ordinaryOps.includes(op) || (restricted.operations ?? MEMBER_OPERATIONS).includes(op));
     const narrow = restricted.restriction;
     secondPolicy = { ...a, operations: combined, restriction: { ...narrow, operations: narrow.operations.filter((op) => !ordinaryOps.includes(op)) } };
+    const defaulted = [...memberOperationsDefaultedAt(a), ...memberOperationsDefaultedAt(b)];
+    if (defaulted.length) memberOperationsDefaulted.set(secondPolicy, defaulted);
     r.tryPunct(",");
   }
   r.expectPunct(")", "closing anyOf()");
@@ -8295,6 +8339,7 @@ function readTable(r, rawName, nameLine) {
   let relations = [];
   let relationsDeclared = false;
   let clientInput;
+  let clientLine = 0;
   let roomsInput;
   let columnOptions;
   if (r.tryPunct(",")) {
@@ -8320,6 +8365,7 @@ function readTable(r, rawName, nameLine) {
         relations = readRelations(r, rawName);
       } else if (key.name === "client") {
         if (clientInput) throw new SchemaTsError(`line ${key.line}: table "${rawName}" declares "client" twice.`);
+        clientLine = key.line;
         clientInput = readClientPermissions(r);
       } else if (key.name === "rooms") {
         if (roomsInput) throw new SchemaTsError(`line ${key.line}: table "${rawName}" declares "rooms" twice.`);
@@ -8458,6 +8504,7 @@ function readTable(r, rawName, nameLine) {
       throw new SchemaTsError(`line ${nameLine}: table "${rawName}": client.read must include primary key "${key}" for stable pagination.`);
     }
     client = parsed.permissions;
+    if (clientInput.identity !== void 0) clientIdentityWritten.set(client, clientLine);
   }
   const rooms = roomsInput ? validateRoomsOption(roomsInput, rawName, nameLine, columns, scope, client, relations) : void 0;
   if (scope.kind === "policy" && scope.policy.kind === "parent" && scope.policy.author) {

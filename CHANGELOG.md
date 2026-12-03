@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.193
+
+- `somewhere test-users inbox` reads the last 10 minutes when you omit `--since`.
+- The starter guide explains which access rules to use for shared personal rows and group-owned rows.
+
 ## 0.38.192
 
 - If you set `SOMEWHERE_TOKEN` but have not imported it, deploy asks you to import the token before it creates a temporary app.

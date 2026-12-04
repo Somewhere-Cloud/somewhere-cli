@@ -21,6 +21,7 @@ let deployCalls = 0;
 let createdSubdomain = 'stub-project';
 let lastProjectRequest;
 let projectReply;
+const deployRequests = [];
 
 const server = createServer((req, res) => {
   let body = '';
@@ -65,7 +66,14 @@ const server = createServer((req, res) => {
       return;
     }
 
+    if (req.method === 'POST' && req.url === '/v1/deploy/prestart') {
+      deployRequests.push({ path: req.url, project: JSON.parse(body).project_id, auth: req.headers.authorization });
+      send(202, { ok: true, data: { prestarted: true } });
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/v1/deploy') {
+      deployRequests.push({ path: req.url, project: JSON.parse(body).project_id, auth: req.headers.authorization });
       deployCalls++;
       send(200, {
         ok: true,
@@ -162,6 +170,9 @@ test('deploy while logged out — mint, auto-create project, claim relay, then s
   assert.equal(tempCreateCalls, 1, 'still exactly ONE temp-create total — silent reuse');
   assert.equal(projectsCalls, 1, 'still exactly ONE project create total — .somewhere.json was reused');
   assert.equal(deployCalls, 2);
+  assert.deepEqual(deployRequests, ['/v1/deploy/prestart', '/v1/deploy', '/v1/deploy/prestart', '/v1/deploy']
+    .map((path) => ({ path, project: 'proj_e2e_1', auth: `Bearer ${config.token}` })),
+  'first deploy and redeploy prestart the same project with the same temporary key before uploading');
 });
 
 test('deploy --temporary reuses old temp configs without temp_expires_at and keeps fallback copy', async () => {

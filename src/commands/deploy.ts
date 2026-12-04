@@ -1171,9 +1171,8 @@ export function registerDeploy(program: Command) {
         deployStateEntry = linkedProjectEntry;
       }
 
-      // The target is known: let a cold compile container boot while the files are packed and uploaded
-      //. Not for a dry run (nothing compiles) or a temporary workspace's new project.
-      const stopPrestart = projectId && !tempSession && !opts.dryRun && !storedConfig?.claim_access
+      // Let the project's compiler start while the app is being uploaded.
+      const stopPrestart = projectId && !opts.dryRun && !storedConfig?.claim_access
         ? startDeployPrestart(client, projectId) : () => undefined;
 
       // An explicit --project is bound to the VERIFIED current project before

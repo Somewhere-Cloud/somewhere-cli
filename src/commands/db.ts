@@ -12,6 +12,18 @@ import { Command } from 'commander';
 import ora from '../lib/spinner.js';
 import { ApiClient, CliApiError, responseRefusal } from '../lib/client.js';
 
+/** How many tables db/schema.ts declares in their own (managed) plane, from the export manifest: 0 when there are
+ *  none or a legacy project keeps them in the raw database already, null when the manifest cannot be read
+ *  (it is the project owner's). */
+async function declaredTableCount(client: ApiClient, projectId: string): Promise<number | null> {
+  const res = await client.callRaw('POST', '/db/dump', { project_id: projectId, format: 'manifest' });
+  if (!res.ok) return null;
+  let planes: { managed?: { tables?: unknown }; raw?: { shares_database_with_managed?: unknown } } | undefined;
+  try { planes = JSON.parse(res.body)?.data?.planes; } catch { return null; }
+  if (!planes || !Array.isArray(planes.managed?.tables)) return null;
+  return planes.raw?.shares_database_with_managed === true ? 0 : planes.managed.tables.length;
+}
+
 /** A background export (POST /v1/db/exports) as the platform reports it. */
 interface DbExport { id: string; state: string; plane?: string; size_bytes: number; tables: number; rows: number; exact: boolean | null; detail: string | null; consistency: string | null }
 const sizeText = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`;
@@ -161,7 +173,7 @@ export function registerDb(program: Command) {
     .command('dump')
     .description(`Export the database as SQL (schema + every row). Pipe to a file: ${cliInvocation()} db dump > backup.sql. Tables declared in db/schema.ts: --plane managed (project owner only); what each plane holds: --manifest`)
     .option('--project <id>', 'Project ID (defaults to .somewhere.json)')
-    .option('--plane <plane>', 'raw (SQL tables, default) or managed (tables declared in db/schema.ts; owner only)')
+    .option('--plane <plane>', 'raw (SQL tables) or managed (tables declared in db/schema.ts; owner only). Default: raw, or the declared tables when the raw database has none')
     .option('--manifest', 'Print the export manifest (tables per plane, name collisions, schema and access) as JSON')
     .option('-o, --output <file>', 'Write to file instead of stdout')
     .option('--json', 'Print the dump response as JSON')
@@ -187,17 +199,18 @@ export function registerDb(program: Command) {
       const client = new ApiClient(getToken());
       const spinner = opts.json || opts.manifest ? null : ora('Dumping database…').start();
       try {
-        const res = await client.callRaw('POST', '/db/dump', {
+        let res = await client.callRaw('POST', '/db/dump', {
           project_id: projectId,
           ...(opts.manifest ? { format: 'manifest' } : {}),
           ...(opts.plane ? { plane: opts.plane } : {}),
         });
 
-        if (!res.ok) {
-          const refusal = responseRefusal(res.status, res.body, name => res.headers[name]);
+        // True when the background export wrote the file; otherwise throws the refusal as sent.
+        const refused = async (answer: typeof res, plane: string | undefined): Promise<true> => {
+          const refusal = responseRefusal(answer.status, answer.body, name => answer.headers[name]);
           // Too large for one response, in either plane: the background export copies it, but only when the
           // refusal itself says this project and credential can start one. Otherwise it is reported as sent.
-          if (res.status === 413 && refusal.data?.background_export === true && !opts.manifest
+          if (answer.status === 413 && refusal.data?.background_export === true && !opts.manifest
             && ['DUMP_SIZE_LIMIT_EXCEEDED', 'DUMP_ROW_LIMIT_EXCEEDED', 'EXPORT_SIZE_LIMIT_EXCEEDED', 'EXPORT_ROW_LIMIT_EXCEEDED'].includes(refusal.code)) {
             // Keep JSON and the SQL file separate. Do not start a job without a destination.
             if (opts.json && !opts.output) {
@@ -205,10 +218,11 @@ export function registerDb(program: Command) {
               const hint = refusal.hint ? `${refusal.hint} ${outputHint}` : outputHint;
               throw new CliApiError(refusal.code, refusal.message, refusal.statusCode, refusal.data, hint, refusal.meta);
             }
-            if (await backgroundExport(client, projectId, opts.plane, opts.output, Boolean(opts.json), spinner)) return;
+            if (await backgroundExport(client, projectId, plane, opts.output, Boolean(opts.json), spinner)) return true;
           }
           throw refusal;
-        }
+        };
+        if (!res.ok && await refused(res, opts.plane)) return;
 
         // Checked before any file is created or any byte reaches stdout. An API that
         // predates managed export ignores plane/format and answers 200 with the RAW
@@ -230,6 +244,29 @@ export function registerDb(program: Command) {
           process.exit(1);
         }
 
+        // No --plane: the raw SQL database is dumped. When it has no tables and the app declares tables, the
+        // declared tables are what the caller has, so those are dumped instead; either way one line says what
+        // was dumped and where the other plane's tables are (tsk_fa3ab020).
+        let plane = opts.plane ?? 'raw';
+        let notice: string | null = null;
+        if (opts.plane === undefined) {
+          const rawTables = Number(res.headers['x-tables']);
+          const declared = await declaredTableCount(client, projectId);
+          const tablesText = (n: number) => `${n} table${n === 1 ? '' : 's'}`;
+          if (rawTables === 0 && declared) {
+            const managed = await client.callRaw('POST', '/db/dump', { project_id: projectId, plane: 'managed' });
+            if (!managed.ok && await refused(managed, 'managed')) return;
+            if (managed.headers['x-dump-plane'] !== 'managed') throw new Error('The API did not return the managed tables (it predates managed export). Nothing was written.');
+            res = managed;
+            plane = 'managed';
+            notice = `The raw SQL database has no tables, so this is the ${tablesText(declared)} declared in db/schema.ts (as --plane managed).`;
+          } else if (declared) {
+            notice = `This is the raw SQL database. The ${tablesText(declared)} declared in db/schema.ts are a separate export: --plane managed.`;
+          } else if (rawTables === 0 && declared === null) {
+            notice = 'The raw SQL database has no tables. Tables declared in db/schema.ts are exported with --plane managed (project owner only).';
+          }
+        }
+
         const sql = res.body;
         const tables = res.headers['x-tables'] ?? '?';
         const rows = res.headers['x-rows'] ?? '?';
@@ -239,6 +276,8 @@ export function registerDb(program: Command) {
           tables,
           rows,
           truncated_tables: truncated ?? null,
+          plane,
+          ...(notice ? { notice } : {}),
         };
 
         if (opts.output) {
@@ -264,6 +303,7 @@ export function registerDb(program: Command) {
             yellow(`⚠ Per-table row cap reached on: ${truncated}. Read those tables in pages with \`somewhere db rows <table>\`.`) + '\n',
           );
         }
+        if (notice && !opts.json) process.stderr.write(notice + '\n');
       } catch (err) {
         spinner?.fail('Dump failed');
         const message = err instanceof CliApiError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err);

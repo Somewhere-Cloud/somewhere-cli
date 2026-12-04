@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.195
+
+- Name an app on its first deploy with `somewhere deploy --name <name>`. If that name is in use, link the existing app or choose another name.
+- Read up to 20 test inbox messages since a given time, newest first. Use the `since` returned by `somewhere test-users address --json`.
+- Set `SOMEWHERE_TRACE=1` to see each HTTP call’s method, host, path, status and elapsed time on stderr.
+- Read the confirmation code from `confirmation_code` in `somewhere project delete --json`.
+
 ## 0.38.194
 
 - The starters use SDK 0.14.6. An accepted email verification code updates the signed-in user immediately.

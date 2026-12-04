@@ -8,6 +8,7 @@ import { getToken, loadProjectConfig } from '../lib/config.js';
 import { dim, error, info, platformErrorEnvelope, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { saveLastActivation } from '../lib/base-files.js';
 
 /** Remember in the linked folder that it put this release live itself, so a
@@ -84,10 +85,10 @@ export function registerRollback(program: Command) {
         const config = loadProjectConfig();
         if (!config) {
           if (opts.json) {
-            printJsonError('NO_PROJECT', 'No project specified and no .somewhere.json found.' + unlinkedFolderHint());
+            printJsonError('NO_PROJECT', `No project specified and no .somewhere.json found. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`.` + unlinkedFolderHint());
             process.exit(1);
           }
-          error('No project specified and no .somewhere.json found.' + unlinkedFolderHint());
+          error(`No project specified and no .somewhere.json found. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`.` + unlinkedFolderHint());
           process.exit(1);
         }
         projectId = config.project_id;

@@ -7,6 +7,7 @@ import { getToken, loadProjectConfig } from '../lib/config.js';
 import { dim, error, info, platformErrorEnvelope, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { formatRollbackNotes, rememberActivation, rollbackErrorMessage, type RollbackResult } from './rollback.js';
 
 /** `somewhere restore <version>`: make an earlier version live again through the
@@ -38,7 +39,7 @@ export function registerRestore(program: Command) {
       let projectId = chosen.kind === 'ref' ? chosen.ref : undefined;
       if (!projectId) {
         const config = loadProjectConfig();
-        if (!config) fail('NO_PROJECT', 'No project specified and no .somewhere.json found.' + unlinkedFolderHint());
+        if (!config) fail('NO_PROJECT', `No project specified and no .somewhere.json found. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`.` + unlinkedFolderHint());
         projectId = config!.project_id;
       }
 

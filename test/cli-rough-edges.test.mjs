@@ -147,10 +147,23 @@ test('project view with no argument reads the linked project; unlinked it asks f
     assert.deepEqual(JSON.parse(unlinked.stdout), {
       ok: false,
       error: 'CLI_ERROR',
-      message: 'No project. Pass --project <slug-or-id> or run from a linked directory.'
+      message: 'No project. Pass it: `somewhere project view --json --project <slug-or-id>`, or run from a linked directory.'
         + ' Link this folder to a project: `somewhere init --link --project <name-or-id>` (list yours with `somewhere projects`), or create one: `somewhere init --bare --name <name>`.',
     });
     assert.equal(calls.length, 0, 'no request for a project nobody named');
+  });
+});
+
+test('test-users outside a project folder says why, that --project does not replace the folder, and the exact command', async () => {
+  await withPlatform(async ({ calls, env }) => {
+    const bare = mkdtempSync(join(tmpdir(), 'sw-rough-testusers-'));
+    const out = await run(['test-users', 'inbox', 'alice', '--project', 'my-app'], { cwd: bare, env });
+    assert.notEqual(out.status, 0);
+    const text = out.stdout + out.stderr;
+    assert.match(text, /--project does not replace the folder/);
+    assert.ok(text.includes('`cd <project folder> && somewhere test-users inbox alice --project my-app`'), text);
+    assert.match(text, /NOT_A_PROJECT_FOLDER/);
+    assert.equal(calls.length, 0, 'nothing is sent from a folder that cannot hold the state');
   });
 });
 

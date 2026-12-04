@@ -1,4 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { Command } from 'commander';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -140,7 +141,7 @@ export function registerApi(program: Command) {
             });
             throw new CliApiError(
               'INVALID_RESPONSE',
-              `Non-JSON response (${response.status}). Use --raw to print it.`,
+              response.ok ? notJsonMessage(response.status) : `Non-JSON response (${response.status}). Use --raw to print it.`,
               response.status,
             );
           }
@@ -186,6 +187,10 @@ export function registerApi(program: Command) {
         const result = await client.call(method.toUpperCase(), apiPath, body);
         printJson(result);
       } catch (err) {
+        if (err instanceof CliApiError && err.code === 'INVALID_RESPONSE' && err.statusCode >= 200 && err.statusCode < 300) {
+          printJson({ ok: false, error: 'INVALID_RESPONSE', message: notJsonMessage(err.statusCode), status: err.statusCode });
+          process.exit(1);
+        }
         if (err instanceof Error && 'code' in err) {
           capture(err);
           const apiErr = err as Error & { code: string; statusCode: number };
@@ -204,6 +209,14 @@ export function registerApi(program: Command) {
         process.exit(1);
       }
     });
+}
+
+/** A call that succeeded but answered with something other than JSON (an image, a file, text). */
+function notJsonMessage(status: number): string {
+  const args = process.argv.slice(2);
+  const at = args.indexOf('api');
+  const withRaw = at === -1 ? args : [...args.slice(0, at + 1), '--raw', ...args.slice(at + 1)];
+  return `The call succeeded (HTTP ${status}), but its answer is not JSON (an image, a file or text), so it was not printed. Rerun with --raw to receive it as-is: \`${rerunCommand(withRaw)}\``;
 }
 
 const API_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);

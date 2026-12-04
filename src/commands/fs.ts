@@ -1,4 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { stat, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -202,7 +203,7 @@ function resolveProject(explicit?: string): string {
   if (!linked) {
     throw new CliApiError(
       'NO_PROJECT',
-      `No project linked. Run \`${cliInvocation()} init\` or pass --project <slug>.`,
+      `No project linked. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`, or link this folder with \`${cliInvocation()} init\`.`,
       0,
     );
   }

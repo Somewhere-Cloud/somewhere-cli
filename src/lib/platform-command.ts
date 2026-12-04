@@ -1,11 +1,12 @@
 import { loadProjectConfig } from './config.js';
 import { unlinkedFolderHint } from './link-hint.js';
+import { rerunCommand } from './rerun-command.js';
 
 export function resolveProjectRef(explicit: string | undefined, hint = ''): string {
   if (explicit) return explicit;
   const config = loadProjectConfig();
   if (config?.project_id) return config.project_id;
-  throw new Error('No project. Pass --project <slug-or-id> or run from a linked directory.' + hint + unlinkedFolderHint());
+  throw new Error(`No project. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`, or run from a linked directory.` + hint + unlinkedFolderHint());
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

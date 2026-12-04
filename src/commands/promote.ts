@@ -1,4 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { Command } from 'commander';
 import ora from '../lib/spinner.js';
 import prompts from 'prompts';
@@ -178,10 +179,10 @@ export function registerPromote(program: Command) {
       if (!projectId) {
         if (!linkedProjectEntry) {
           if (opts.json) {
-            printJsonError('NO_PROJECT', `No project linked and no --project given. Run \`${cliInvocation()} init\` or pass --project <id>.`);
+            printJsonError('NO_PROJECT', `No project linked and no --project given. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`, or link this folder with \`${cliInvocation()} init\`.`);
             process.exit(1);
           }
-          error(`No project linked and no --project given. Run \`${cliInvocation()} init\` or pass --project <id>.`);
+          error(`No project linked and no --project given. Pass it: \`${rerunCommand(undefined, '--project <slug-or-id>')}\`, or link this folder with \`${cliInvocation()} init\`.`);
           process.exit(1);
         }
         projectId = linkedProjectEntry.config.project_id;

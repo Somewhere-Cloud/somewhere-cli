@@ -23,6 +23,7 @@ import { registerPromote } from './commands/promote.js';
 import { registerRollback } from './commands/rollback.js';
 import { registerRestore } from './commands/restore.js';
 import { registerDb } from './commands/db.js';
+import { registerGroups } from './commands/groups.js';
 import { registerPostgres } from './commands/postgres.js';
 import { registerDocs } from './commands/docs.js';
 import { registerAdvisor } from './commands/advisor.js';
@@ -172,6 +173,7 @@ export async function runCli(): Promise<void> {
   registerRollback(program);
   registerRestore(program);
   registerDb(program);
+  registerGroups(program);
   registerPostgres(program);
   registerDocs(program);
   registerAdvisor(program);

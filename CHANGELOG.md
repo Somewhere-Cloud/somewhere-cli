@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.200
+
+- Export an app’s groups, memberships, and app-role grants to a JSON file with `somewhere groups export`.
+
 ## 0.38.199
 
 - Fix named first deploys, preview startup, test actor cleanup, and database dump refusals.

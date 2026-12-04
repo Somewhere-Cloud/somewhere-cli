@@ -147,17 +147,16 @@ test('fixture: a static site with robots/sitemap/favicon/.well-known is unchange
   assert.equal(collected.files['.well-known/security.txt'], 'Contact: mailto:a@b.c');
 });
 
-test('fixture: a functions-only project is unchanged', () => {
+test('fixture: a functions-only project keeps its SQL schema local', () => {
   const dir = fixture({
     'package.json': '{"name":"api-only"}',
     'api/health.ts': 'export default async () => new Response("ok");',
     'api/_lib/db.ts': 'export const x = 1;',
     'db/schema.sql': 'CREATE TABLE t (id TEXT);',
   });
-  const collected = assertByteIdentical('functions-only', dir);
-  assert.ok(collected.functions['api/health.ts']);
-  assert.ok(collected.functions['api/_lib/db.ts']);
-  assert.ok(collected.files['db/schema.sql']);
+  const collected = collectFiles(dir);
+  assert.deepEqual(deployedKeys(collected), ['api/_lib/db.ts', 'api/health.ts', 'package.json']);
+  assert.deepEqual(collected.excluded.map(({ path }) => path), ['db/schema.sql']);
 });
 
 test('fixture: an unreferenced-looking root file that IS referenced still ships', () => {

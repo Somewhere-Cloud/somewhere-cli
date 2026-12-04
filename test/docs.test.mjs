@@ -381,9 +381,9 @@ test('published topic views share plain progress text and allow a summary on cap
     assert.equal(section.status, 0, section.stderr);
     assert.equal(JSON.parse(section.stdout).view, 'section');
     assert.deepEqual(requests, [
-      '/docs/sw.db.txt?view=summary',
-      '/docs/sw.db.txt?view=full',
-      '/docs/sw.db.txt?view=section&section=reads',
+      '/docs/sw.db.txt?view=summary&format=json',
+      '/docs/sw.db.txt?view=full&format=json',
+      '/docs/sw.db.txt?view=section&section=reads&format=json',
     ]);
   } finally {
     await new Promise(resolve => server.close(resolve));

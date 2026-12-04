@@ -160,7 +160,7 @@ test('`docs search` with no term still opens the search topic; trailing terms se
     assert.equal(flagged.status, 0, flagged.stderr);
     assert.deepEqual(JSON.parse(flagged.stdout), body);
     assert.deepEqual(requests, [
-      '/docs/search.txt?view=summary',
+      '/docs/search.txt?view=summary&format=json',
       '/docs-manifest.json',
       '/docs-search.json?q=extra&topic=sw.auth',
       '/docs-search.json?q=magic+link&topic=sw.auth',

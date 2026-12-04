@@ -249,10 +249,21 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       if (!ids.size && !remains.length) await control.close();
     } else if (ids.size) {
       try {
-        await client!.call('DELETE', '/auth/test-users', { project_id: projectId, ids: [...ids] });
-        const { identities } = await client!.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId });
-        const left = new Set(identities.map((user) => user.id));
-        for (const id of [...ids]) if (left.has(id)) remains.push(`test user ${id}`); else ids.delete(id);
+        const requested = [...ids];
+        const receipt = await client!.call<{ deleted?: number; ids?: string[] }>(
+          'DELETE', '/auth/test-users', { project_id: projectId, ids: requested },
+        );
+        const confirmed = receipt?.ids;
+        if (receipt?.deleted === requested.length && Array.isArray(confirmed)
+          && confirmed.length === requested.length && requested.every(id => confirmed.includes(id))) {
+          for (const id of requested) ids.delete(id);
+        } else {
+          const { identities } = await client!.call<{ identities: Array<{ id: string }> }>(
+            'GET', '/auth/test-users', undefined, { project_id: projectId },
+          );
+          const left = new Set(identities.map(user => user.id));
+          for (const id of requested) if (left.has(id)) remains.push(`test user ${id}`); else ids.delete(id);
+        }
       } catch (error) {
         remains.push(`test users ${[...ids].join(', ')} (${describeCallError(error)})`);
       }

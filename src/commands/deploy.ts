@@ -1,4 +1,4 @@
-import { databaseDeployPathClass } from '../lib/vendor/serve-guard.js';
+import { isDatabaseFilePath, isRootDatabaseProjectPath } from '../lib/vendor/serve-guard.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
 import { protectDeployFiles } from '../lib/vendor/deploy-protected-files.js';
 import { FIRST_CLI_PERMISSION } from '../lib/first-cli-permission.js';
@@ -2451,7 +2451,7 @@ export function printExcludedFiles(
   _targetDir: string,
   { list = false }: { list?: boolean } = {},
 ): void {
-  const databasePaths = excluded.filter(({ path }) => databaseDeployPathClass(path)).map(({ path }) => path);
+  const databasePaths = excluded.filter(({ path }) => isDatabaseFilePath(path) || isRootDatabaseProjectPath(path)).map(({ path }) => path);
   if (!list) {
     const singular = excluded.length === 1;
     const names = databasePaths.length ? ` Kept private: ${databasePaths.join(', ')}.` : '';

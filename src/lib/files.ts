@@ -9,7 +9,7 @@ import {
   isAppSurfaceRootFile,
   isReferenceCorpusPath,
 } from './publish-surface.js';
-import { databaseDeployPathClass } from './vendor/serve-guard.js';
+import { isDatabaseFilePath, isRootDatabaseProjectPath } from './vendor/serve-guard.js';
 import { isSensitiveDeployPath } from './vendor/deploy-paths.js';
 import { shellQuote } from './next-actions.js';
 
@@ -373,7 +373,7 @@ function walk(
       continue;
     }
     if (!entry.isFile()) continue;
-    if (databaseDeployPathClass(relPath)) {
+    if (isDatabaseFilePath(relPath) || isRootDatabaseProjectPath(relPath)) {
       out.excluded.push({ path: relPath, reason: 'database files and project folders stay private' });
       continue;
     }

@@ -120,16 +120,19 @@ test('database files and provider folders stay local even when included', () => 
   const dir = mkdtempSync(join(tmpdir(), 'sw-deploy-database-files-'));
   const privatePaths = [
     'dump.SQL', 'archive.sqlite', 'archive.sqlite3', 'archive.db', 'archive.dump',
-    'schema.prisma', 'supabase/functions/index.ts', 'nested/prisma/guide.html',
+    'schema.prisma', 'supabase/config.toml', 'supabase/functions/index.ts', 'prisma/config.json',
   ];
-  const ordinaryPaths = ['index.html', 'docs/prisma-guide.html', 'assets/database.svg'];
+  const ordinaryPaths = [
+    'index.html', 'src/integrations/supabase/client.ts', 'public/supabase/index.html',
+    'public/images/prisma/logo.png',
+  ];
   for (const file of [...privatePaths, ...ordinaryPaths]) {
     const slash = file.lastIndexOf('/');
     if (slash !== -1) mkdirSync(join(dir, file.slice(0, slash)), { recursive: true });
     writeFileSync(join(dir, file), 'synthetic fixture');
   }
   writeFileSync(join(dir, '.somewhereignore'), '!supabase/\n!dump.SQL\n');
-  const collected = collectFiles(dir, { include: [...privatePaths, 'supabase', 'nested/prisma'] });
+  const collected = collectFiles(dir, { include: [...privatePaths, 'supabase', 'prisma'] });
   assert.deepEqual(collected.published.sort(), ordinaryPaths.sort());
   assert.deepEqual(collected.excluded.map(({ path }) => path).sort(), privatePaths.sort());
 });

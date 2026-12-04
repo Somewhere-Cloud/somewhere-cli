@@ -9,13 +9,19 @@ export function isSecurityReviewArtifactPath(filePath: string): boolean {
   return f === '_security-reviews' || f.startsWith('_security-reviews/');
 }
 
+function decodePathForInspection(path: string): string {
+  try { return decodeURIComponent(path); } catch { return path; }
+}
 
-export function databaseDeployPathClass(filePath: string): 'database-file' | 'database-project-folder' | null {
-  let path = filePath;
-  try { path = decodeURIComponent(path); } catch {                                                 }
-  if (/(?:^|\/)(?:supabase|prisma)\//i.test(path)) return 'database-project-folder';
-  if (/\.(?:sql|sqlite|sqlite3|db|dump|prisma)$/i.test(path)) return 'database-file';
-  return null;
+
+export function isDatabaseFilePath(path: string): boolean {
+  const suffix = /\.(?:sql|sqlite|sqlite3|db|dump|prisma)$/i;
+  return suffix.test(path) || suffix.test(decodePathForInspection(path));
+}
+
+
+export function isRootDatabaseProjectPath(sourcePath: string): boolean {
+  return /^(?:supabase|prisma)\//i.test(decodePathForInspection(sourcePath));
 }
 
 
@@ -24,7 +30,7 @@ export function databaseDeployPathClass(filePath: string): 'database-file' | 'da
 
 export function isBlockedStaticPath(filePath: string): boolean {
   const f = filePath.replace(/^\/+/, '');
-  return databaseDeployPathClass(f) !== null || isSecurityReviewArtifactPath(f) || /(^|\/)_source\//.test(f) ||
+  return isDatabaseFilePath(f) || isSecurityReviewArtifactPath(f) || /(^|\/)_source\//.test(f) ||
     /(^|\/)_internal\//.test(f) || isPublicBuildInput(f);
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.201
+
+- Test file access with the same via key your browser code uses.
+- Database dumps use declared tables when the raw database is empty.
+- Database artifacts stay local when you deploy.
+- New projects include updated getting-started guidance.
+- Typecheck explains which two-rule forms anyOf() supports.
+
 ## 0.38.200
 
 - Export an app’s groups, memberships, and app-role grants to a JSON file with `somewhere groups export`.

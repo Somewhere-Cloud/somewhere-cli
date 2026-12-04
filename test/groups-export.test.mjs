@@ -94,14 +94,14 @@ test('groups export never overwrites an existing file and sends nothing', async 
 test('a refusal (over the cap, or not the owner) is printed as the platform said it and writes no file', async () => {
   const dir = home();
   const output = join(dir, 'groups.json');
-  const message = 'This app has 1 groups, 10,000 memberships and 0 app-role grants, 10,001 in all; one groups export carries up to 10,000. Nothing was exported.';
+  const message = 'This app has more than 10,000 groups, memberships and app-role grants in all; one groups export carries up to 10,000. Nothing was exported.';
   await withServer((req, res) => {
     res.writeHead(413, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: false, error: 'GROUPS_EXPORT_LIMIT_EXCEEDED', message, data: { counts: { groups: 1, members: 10000, app_roles: 0 }, limit: 10000 } }));
+    res.end(JSON.stringify({ ok: false, error: 'GROUPS_EXPORT_LIMIT_EXCEEDED', message, data: { limit: 10000 } }));
   }, async (apiUrl) => {
     const result = await run(['groups', 'export', '--project', 'p-1', '--output', output], envFor(dir, apiUrl));
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /10,001 in all/);
+    assert.match(result.stderr, /more than 10,000 .*Nothing was exported\./);
   });
   assert.equal(existsSync(output), false);
 });

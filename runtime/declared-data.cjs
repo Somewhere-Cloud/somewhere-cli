@@ -4649,8 +4649,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 64,
-      digest: "737c1b74765023372bd131715b509668c26369d5121b99b47759e7904b681553"
+      version: 65,
+      digest: "6a668c66f142a645fb3685a0d9b21ae71bef81baf1e49e8996534a3a1b1d50ea"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -8022,7 +8022,7 @@ function readPolicyMember(r, tableName, line) {
   if (scope.kind !== "member") throw new SchemaTsError(`line ${line}: invalid member() policy.`);
   return scope;
 }
-var ANY_OF_FORMS = "anyOf() accepts exactly one owner() and one member(), grant(), group() or appRole().";
+var ANY_OF_FORMS = "anyOf() takes one owner() and one member(), grant(), group(), appRole() or appOwner(); its one wider form is owner() with two member() branches over the same roster, one of them narrowed with where.";
 function readAnyOfBranch(r, tableName, which) {
   const tok = r.expectIdent(`for the ${which} policy in anyOf() on table "${tableName}"`);
   const failAt = (at, message) => {
@@ -8043,7 +8043,7 @@ function readAnyOfScope(r, tableName, line) {
   let secondPolicy = readAnyOfBranch(r, tableName, "second");
   if (r.tryPunct(",") && !(r.peek().kind === "punct" && r.peek().value === ")")) {
     const third = readAnyOfBranch(r, tableName, "second");
-    if (secondPolicy.kind !== "member" || third.kind !== "member" || firstPolicy.kind !== "owner") throw new SchemaTsError("Three-branch anyOf accepts owner and two same-relation member branches only.");
+    if (secondPolicy.kind !== "member" || third.kind !== "member" || firstPolicy.kind !== "owner") throw new SchemaTsError(`line ${line}: ${ANY_OF_FORMS}`);
     const a = secondPolicy, b = third;
     if (JSON.stringify([a.group, a.membership, a.memberUser, a.memberGroup]) !== JSON.stringify([b.group, b.membership, b.memberUser, b.memberGroup])) throw new SchemaTsError("Two member branches over different membership relations are not supported.");
     if (!!a.restriction === !!b.restriction) throw new SchemaTsError("Two member branches need exactly one restricted branch; more than one restricted branch is not supported.");

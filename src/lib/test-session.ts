@@ -1,6 +1,6 @@
 import { assertRefused, type RefusalClient } from './test-refusal.js';
 import { localFilesContract } from './declared-data.js';
-import { transferTestFile, type FilesRequest, type UploadLink } from './test-files.js';
+import { filesScope, transferTestFile, type FilesRequest, type UploadLink } from './test-files.js';
 import { ApiClient } from './client.js';
 import { getToken, loadProjectConfig } from './config.js';
 import { fixtureTestTarget, type TestTarget } from './test-target.js';
@@ -137,7 +137,7 @@ export class UserSession {
       this.post('/__sw/files', { ...fields, contract, collection, operation });
     switch (request.operation) {
       case 'list':
-        return post('list', { ...request.scope, limit: request.limit, cursor: request.cursor });
+        return post('list', { ...filesScope(request), limit: request.limit, cursor: request.cursor });
       case 'shareLink':
         return post('link', { id: request.id, expires_in: request.expiresIn });
       case 'delete':
@@ -146,7 +146,7 @@ export class UserSession {
         const { file } = request;
         const name = request.name || (file instanceof File ? file.name : 'file');
         const type = (request.contentType || file.type || 'application/octet-stream').split(';')[0].trim().toLowerCase();
-        const minted = await post('upload', { ...request.scope, name, size: file.size, content_type: type });
+        const minted = await post('upload', { ...filesScope(request), name, size: file.size, content_type: type });
         if (!minted.ok) return minted;
         const { data: link } = await minted.json() as { data: UploadLink };
         const uploaded = await transferTestFile(link, file, type, singleRequestMaxBytes);

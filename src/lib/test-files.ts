@@ -1,10 +1,20 @@
 type Scope = Record<string, string | number>;
 
+/** A collection's via key (team_id, …) goes beside the options, as in the browser's
+ *  files.<name>.list({ team_id }), or under scope; scope wins when both name it. */
 export type FilesRequest =
-  | { operation: 'upload'; file: Blob; name?: string; contentType?: string; scope?: Scope }
-  | { operation: 'list'; limit?: number; cursor?: string; scope?: Scope }
+  | { operation: 'upload'; file: Blob; name?: string; contentType?: string; scope?: Scope; [via: string]: unknown }
+  | { operation: 'list'; limit?: number; cursor?: string; scope?: Scope; [via: string]: unknown }
   | { operation: 'url' | 'delete'; id: string }
   | { operation: 'shareLink'; id: string; expiresIn?: number };
+
+const FILES_OPTIONS = new Set(['operation', 'file', 'name', 'contentType', 'limit', 'cursor', 'scope']);
+
+/** The parent row a list or upload names: top-level via keys, then scope over them. */
+export function filesScope(request: Record<string, unknown>): Record<string, unknown> {
+  const top = Object.entries(request).filter(([key, value]) => !FILES_OPTIONS.has(key) && value !== undefined);
+  return { ...Object.fromEntries(top), ...(request.scope as Scope | undefined) };
+}
 
 export interface UploadLink {
   id: string;

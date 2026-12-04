@@ -53,3 +53,46 @@ test('caller methods send JSON and read the reply', async (t) => {
   await caller.delete('/api/tasks/1');
   assert.deepEqual(seen, [['POST', '/api/tasks', '{"title":"x"}'], ['GET', '/api/tasks', null], ['DELETE', '/api/tasks/1', null]]);
 });
+
+test('a test user makes the browser groups calls through /__sw/data with the linked contract', async (t) => {
+  const origin = 'https://fixture.test';
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    seen.push({ path: url.pathname, origin: options.headers.get('Origin'), body });
+    if (body.groups === 'leave') return Response.json({ error: 'LAST_OWNER', message: 'last owner' }, { status: 409 });
+    return Response.json({ data: { op: body.groups } });
+  });
+  let writes = 0;
+  const target = { projectId: 'fixture', origin, contractDigest: 'c'.repeat(64) };
+  const groups = callerOf(new UserSession(origin, { target }), () => { writes++; }).groups;
+  const created = await groups.create({ name: 'Crew' });
+  assert.deepEqual([created.status, created.body], [200, { data: { op: 'create' } }]);
+  await groups.list();
+  await groups.get('grp_1');
+  await groups.members('grp_1', { limit: 5 });
+  await groups.invite('grp_1', { email: 'b@example.test', role: 'member' });
+  await groups.invitations('grp_1');
+  await groups.revokeInvitation('inv_12345678');
+  await groups.remove('grp_1', 'u2');
+  await groups.setRole('grp_1', 'u2', 'admin');
+  const left = await groups.leave('grp_1');
+  // A refusal is a reply with the platform's status and code, not a throw.
+  assert.deepEqual([left.status, left.ok, left.body.error], [409, false, 'LAST_OWNER']);
+  const contract = target.contractDigest;
+  assert.deepEqual(seen.map(({ body }) => body), [
+    { name: 'Crew', contract, groups: 'create' },
+    { contract, groups: 'list' },
+    { group_id: 'grp_1', contract, groups: 'get' },
+    { group_id: 'grp_1', limit: 5, contract, groups: 'members' },
+    { group_id: 'grp_1', email: 'b@example.test', role: 'member', contract, groups: 'invite' },
+    { group_id: 'grp_1', contract, groups: 'invitations' },
+    { invite_id: 'inv_12345678', contract, groups: 'revoke_invitation' },
+    { group_id: 'grp_1', user_id: 'u2', contract, groups: 'remove' },
+    { group_id: 'grp_1', user_id: 'u2', role: 'admin', contract, groups: 'set_role' },
+    { group_id: 'grp_1', contract, groups: 'leave' },
+  ]);
+  assert.ok(seen.every((call) => call.path === '/__sw/data' && call.origin === origin));
+  // create, invite, revokeInvitation, remove and setRole succeeded; reads and the refused leave are not writes.
+  assert.equal(writes, 5);
+});

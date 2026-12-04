@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { DataRequest } from './test-session.js';
+import type { DataRequest, GroupsOperation } from './test-session.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
 import { CliApiError } from './client.js';
 
@@ -439,6 +439,28 @@ export interface Caller {
   patch(path: string, body?: unknown): Promise<Reply>;
   delete(path: string, body?: unknown): Promise<Reply>;
   data(table: string, request: DataRequest): Promise<Reply>;
+  /** Built-in groups as this caller: the calls `groups` from `somewhere:data` makes in the browser. */
+  groups: TestGroups;
+}
+
+type Page = { cursor?: string; limit?: number };
+/**
+ * The browser's built-in groups calls, same names and arguments, through the same
+ * POST /__sw/data and the same groups.client grants and group roles. Each returns
+ * a Reply; a refusal is a Reply with its status and `body.error` code.
+ */
+export interface TestGroups {
+  list(options?: Page): Promise<Reply>;
+  get(groupId: string): Promise<Reply>;
+  members(groupId: string, options?: Page): Promise<Reply>;
+  create(input: { name: string }): Promise<Reply>;
+  /** One email; the person joins when they sign in with that address verified. redirect_uri defaults to '/'. */
+  invite(groupId: string, input: { email: string; role: string; redirect_uri?: string; expires_in?: number }): Promise<Reply>;
+  invitations(groupId: string, options?: Page): Promise<Reply>;
+  revokeInvitation(inviteId: string): Promise<Reply>;
+  remove(groupId: string, userId: string): Promise<Reply>;
+  leave(groupId: string): Promise<Reply>;
+  setRole(groupId: string, userId: string, role: string): Promise<Reply>;
 }
 
 export async function readReply(response: Response): Promise<Reply> {
@@ -470,6 +492,29 @@ export function callerOf(session: UserSession, onWrite: () => void = () => {}): 
       if (request.operation !== 'list' && request.operation !== 'get' && reply.ok) onWrite();
       return reply;
     },
+    groups: groupsOf(session, onWrite),
+  };
+}
+
+function groupsOf(session: UserSession, onWrite: () => void): TestGroups {
+  const call = async (operation: GroupsOperation, input: Record<string, unknown>) => {
+    const reply = await readReply(await session.groups(operation, input));
+    if (!['list', 'get', 'members', 'invitations'].includes(operation) && reply.ok) onWrite();
+    return reply;
+  };
+  return {
+    list: (o = {}) => call('list', { cursor: o.cursor, limit: o.limit }),
+    get: (group_id) => call('get', { group_id }),
+    members: (group_id, o = {}) => call('members', { group_id, cursor: o.cursor, limit: o.limit }),
+    create: (input) => call('create', { name: input?.name }),
+    invite: (group_id, input) => call('invite', {
+      group_id, email: input?.email, role: input?.role, redirect_uri: input?.redirect_uri, expires_in: input?.expires_in,
+    }),
+    invitations: (group_id, o = {}) => call('invitations', { group_id, cursor: o.cursor, limit: o.limit }),
+    revokeInvitation: (invite_id) => call('revoke_invitation', { invite_id }),
+    remove: (group_id, user_id) => call('remove', { group_id, user_id }),
+    leave: (group_id) => call('leave', { group_id }),
+    setRole: (group_id, user_id, role) => call('set_role', { group_id, user_id, role }),
   };
 }
 

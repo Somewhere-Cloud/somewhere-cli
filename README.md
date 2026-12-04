@@ -332,7 +332,10 @@ MIT © Somewhere HQ, Inc.
 Use the supported `@somewhere-cloud/cli/testing` import from Node or Playwright.
 `openTestApp()` opens the linked app, `app.users(3)` returns signed-in sessions,
 and `app.cleanup()` removes this test's fixtures. For a saved preview use
-`openTestApp({ preview: true })`. See [Testing your app](https://somewhere.cloud/docs/test)
+`openTestApp({ preview: true })`. Each user's `groups` makes the built-in groups
+calls the browser makes through `somewhere:data`, as that user:
+`(await owner.groups.create({ name: 'Crew' })).body.data.id`, then `invite`,
+`members`, `leave` and the rest. See [Testing your app](https://somewhere.cloud/docs/test)
 for the complete example.
 
 Add the CLI with `npm install --save-dev @somewhere-cloud/cli`, then import

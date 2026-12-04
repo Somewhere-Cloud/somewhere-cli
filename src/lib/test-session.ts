@@ -167,16 +167,32 @@ export class UserSession {
     if (typeof requestOrContract === 'string') {
       return this.post('/__sw/data', { ...request, table, contract: requestOrContract });
     }
+    return this.post('/__sw/data', { ...requestOrContract, table, contract: await this.linkedContract('data') });
+  }
+
+  /**
+   * One built-in groups operation as this signed-in user: the same POST /__sw/data
+   * that `groups` from `somewhere:data` sends in the browser, under the same
+   * groups.client grants and group roles.
+   */
+  async groups(operation: GroupsOperation, input: Record<string, unknown> = {}): Promise<Response> {
+    return this.post('/__sw/data', { ...input, contract: await this.linkedContract('groups'), groups: operation });
+  }
+
+  private async linkedContract(helper: string): Promise<string> {
     if (!this.target) {
       const projectId = loadProjectConfig()?.project_id;
-      if (!projectId) throw new Error('Use the data helper from a linked project folder.');
+      if (!projectId) throw new Error('Use the ' + helper + ' helper from a linked project folder.');
       this.target = fixtureTestTarget(new ApiClient(process.env.SW_TEST_TARGET ? null : getToken()), projectId);
     }
     const target = await this.target;
     if (target.origin !== this.origin) throw new Error('This session belongs to a different app than the linked test target.');
-    return this.post('/__sw/data', { ...requestOrContract, table, contract: target.contractDigest ?? '' });
+    return target.contractDigest ?? '';
   }
 }
+/** The operations `groups` from `somewhere:data` sends to /__sw/data. */
+export type GroupsOperation = 'list' | 'get' | 'members' | 'create' | 'invite' | 'invitations'
+  | 'revoke_invitation' | 'remove' | 'leave' | 'set_role';
 export type DataRequest =
   | { operation: 'list'; limit?: number; after?: string | number; where?: Record<string, unknown> }
   | { operation: 'get' | 'delete'; id: string | number }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.196
+
+- Code(person) reads a signUp person's newest verification code; verify says it uses the route.
+- Create never adopts an existing project: refuse created: false in init, project create and deploy.
+- somewhere typecheck checks db/schema.ts with the platform's current rules.
+- Lint checks match the platform's current rules.
+- The agent skills somewhere init writes match the platform's current pack.
+
 ## 0.38.195
 
 - Name an app on its first deploy with `somewhere deploy --name <name>`. If that name is in use, link the existing app or choose another name.

@@ -382,7 +382,7 @@ export function registerDb(program: Command) {
       }
 
       try {
-        const r = await client.call<{ tables: Array<string | { name: string; row_count?: number }>; hint?: string }>(
+        const r = await client.call<{ tables: Array<string | { name: string }>; hint?: string }>(
           'GET',
           '/db/tables',
           undefined,
@@ -392,20 +392,14 @@ export function registerDb(program: Command) {
           printJson(r);
           return;
         }
-        // The API returns tables as an array of NAME STRINGS. (The old CLI read
-        // them as { name, row_count } objects, so every name came back empty and
-        // every row count printed "?" — audit #5.) Normalize defensively so a
-        // future object shape still works.
-        const rows = (r.tables ?? []).map((t) => (typeof t === 'string' ? { name: t } : t));
-        if (rows.length) {
-          table(
-            ['Table', 'Rows'],
-            rows.map((t) => [teal(t.name), t.row_count != null ? String(t.row_count) : dim('—')]),
-          );
+        // The table list has names, without row counts.
+        const names = (r.tables ?? []).map((entry) => typeof entry === 'string' ? entry : entry.name);
+        if (names.length) {
+          table(['Table'], names.map((name) => [teal(name)]));
         } else {
           info(dim('No tables yet.'));
         }
-        const hint = r.hint ?? (rows.length ? undefined : 'To add declared tables, define them in db/schema.ts and deploy.');
+        const hint = r.hint ?? (names.length ? undefined : 'To add declared tables, define them in db/schema.ts and deploy.');
         if (hint) info(dim(hint));
       } catch (err) {
         error(err instanceof Error ? err.message : String(err), err);

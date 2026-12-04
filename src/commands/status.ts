@@ -160,6 +160,25 @@ function printProductionDeployment(deployment: Record<string, unknown>): void {
   }
 }
 
+interface ProjectStatus {
+  name: string;
+  status: string;
+  subdomain: string;
+  slug?: string;
+  updated_at?: string;
+}
+
+interface WorkspaceStatus {
+  status: string;
+  terminal_url?: string | null;
+}
+
+async function readStatus<T>(started: PromiseSettledResult<T> | undefined, read: () => Promise<T>): Promise<T> {
+  if (!started) return read();
+  if (started.status === 'rejected') throw started.reason;
+  return started.value;
+}
+
 export function registerStatus(program: Command) {
   program
     .command('status [project]')
@@ -168,7 +187,8 @@ export function registerStatus(program: Command) {
     .option('--json', 'Print the raw status responses as JSON')
     .action(async (projectArg: string | undefined, opts) => {
       const token = getToken();
-      const claimConnection = Boolean(loadConfig()?.claim_access);
+      const session = loadConfig();
+      const claimConnection = Boolean(session?.claim_access);
 
       const chosen = chooseProjectRef(projectArg, opts.project);
       if (chosen.kind === 'conflict') {
@@ -186,36 +206,38 @@ export function registerStatus(program: Command) {
       }
 
       const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
-      let projectStatus: {
-        name: string;
-        status: string;
-        subdomain: string;
-        slug?: string;
-        updated_at?: string;
-      } | null = null;
+      let projectStatus: ProjectStatus | null = null;
       let projectError: string | null = null;
       let deploymentStatus: Record<string, unknown> | null = null;
       let deploymentError: string | null = null;
       let deploymentEntitlement: PlanEntitlementNote | null = null;
-      let workspaceStatus: {
-        status: string;
-        terminal_url?: string | null;
-      } | null = null;
+      let workspaceStatus: WorkspaceStatus | null = null;
+
+      const ref = projectId;
+      const readProject = () => client.call<ProjectStatus>('GET', `/projects/${encodeURIComponent(ref)}`);
+      const readUrls = () => opts.json ? getAuthoritativeAppUrl(client, ref) : getProjectServingUrl(client, ref);
+      const readDeployment = () => claimConnection
+        ? client.call('GET', '/deploy/status', undefined, { project_id: ref })
+        : callPlatformTool('deploy_status', { project_id: ref }, { allTools: true }).then(unwrapPlatformData);
+      const readWorkspace = () => client.call<WorkspaceStatus>('GET', '/hosted/status');
+      // A refresh can rotate the credential used by both REST and MCP. Keep
+      // the existing order when the saved key could need renewal in this run.
+      const expiresAt = Date.parse(session?.access_expires_at ?? '');
+      const refreshMayBeNeeded = session?.refresh_token && !(expiresAt - Date.now() > 120_000);
+      const reads = refreshMayBeNeeded ? undefined : await Promise.allSettled([
+        readProject(),
+        claimConnection ? null : readUrls(),
+        readDeployment(),
+        claimConnection ? null : readWorkspace(),
+      ] as const);
 
       try {
-        const p = await client.call<{
-          name: string;
-          status: string;
-          subdomain: string;
-          slug?: string;
-          updated_at?: string;
-        }>('GET', `/projects/${encodeURIComponent(projectId)}`);
+        const p = await readStatus(reads?.[0], readProject);
         projectStatus = p;
 
-        const servingUrl = claimConnection ? fallbackProjectServingUrl(p)
-          : await getProjectServingUrl(client, projectId).catch(() => fallbackProjectServingUrl(p));
-
         if (!opts.json) {
+          const servingUrl = claimConnection ? fallbackProjectServingUrl(p)
+            : await readStatus(reads?.[1], readUrls).catch(() => fallbackProjectServingUrl(p));
           console.log(`\n  Project: ${teal(p.name)} (${statusDot(p.status)})`);
           if (servingUrl) info(`URL: ${servingUrl}`);
           if (p.updated_at) {
@@ -230,9 +252,7 @@ export function registerStatus(program: Command) {
       }
 
       try {
-        const deployment = claimConnection
-          ? await client.call('GET', '/deploy/status', undefined, { project_id: projectId })
-          : unwrapPlatformData(await callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true }));
+        const deployment = await readStatus(reads?.[2], readDeployment);
         if (!isRecord(deployment)) throw new Error('deploy_status returned an unexpected response.');
         deploymentStatus = deployment;
         if (!opts.json) {
@@ -288,13 +308,10 @@ export function registerStatus(program: Command) {
       }
 
       if (!claimConnection) try {
-        const ws = await client.call<{
-          status: string;
-          terminal_url?: string | null;
-        }>('GET', '/hosted/status');
+        const ws = await readStatus(reads?.[3], readWorkspace);
         workspaceStatus = ws;
 
-        if (!opts.json) {
+        if (ws && !opts.json) {
           console.log('');
           // The hosted code workspace is OPTIONAL and separate from the deployed
           // app — a non-'ready' status here (e.g. "waking") NEVER means the live
@@ -316,7 +333,7 @@ export function registerStatus(program: Command) {
         try {
           appUrl = claimConnection
             ? projectStatus && fallbackProjectServingUrl(projectStatus)
-            : await getAuthoritativeAppUrl(client, projectId);
+            : await readStatus(reads?.[1], readUrls);
           if (!appUrl) appUrlError = { code: 'APP_URL_NOT_REPORTED', message: 'The platform reported no https app URL for this project. Deploy it, then run this again.' };
         } catch (err) {
           appUrlError = { code: 'APP_URL_UNAVAILABLE', message: `Could not read the project's URLs: ${err instanceof Error ? err.message : String(err)}` };

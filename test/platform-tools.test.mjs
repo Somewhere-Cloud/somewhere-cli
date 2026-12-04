@@ -332,7 +332,7 @@ test('generic and Tier-1 commands are thin adapters over the full MCP tool surfa
     assert.deepEqual(JSON.parse(oldPlatformInbox.stdout), {
       ok: false,
       error: 'EMAIL_TEST_INBOX_NOT_AVAILABLE',
-      message: 'Test inbox is not available on this platform version yet.',
+      message: 'This platform version does not serve the test inbox.',
     });
 
     const callCount = calls.length;

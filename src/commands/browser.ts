@@ -828,7 +828,7 @@ export function registerBrowser(program: Command) {
           || typeof opts.screenshot === 'string';
         if (needsNewActions && err instanceof CliApiError && err.code === 'VALIDATION_ERROR'
             && /provide exactly one of|unknown action|unsupported action|upload is not supported|screenshot is not supported/i.test(err.message)) {
-          error('BROWSER_ACTION_NOT_AVAILABLE: Browser upload and named screenshot actions are not available on this platform version yet.');
+          error('BROWSER_ACTION_NOT_AVAILABLE: This platform version does not serve browser upload or named screenshot actions.');
           process.exit(1);
         }
         if (err instanceof CliApiError) {

@@ -70,7 +70,7 @@ export function registerSkills(program: Command) {
         return;
       }
       success(`Skills ${teal(result.version)} installed in ${SKILLS_DIR} (${result.written.length} files, ${source === 'docs-host' ? 'from the docs host' : `from CLI ${CLI_VERSION}`})`);
-      if (!latest && !opts.offline) info('The docs host did not serve a pack (offline, or not published there yet); installed the pack inside this CLI.');
+      if (!latest && !opts.offline) info('The docs host did not serve a pack; installed the pack inside this CLI.');
       if (result.claude === 'copy') info(`Links are not available here; ${CLAUDE_SKILLS_DIR} holds copies.`);
       if (result.removed.length) info(`Removed skills no longer in the pack: ${result.removed.join(', ')}`);
     });

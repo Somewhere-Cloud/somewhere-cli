@@ -2211,7 +2211,7 @@ with account access. Print the full flow schema with ${cliInvocation()} verify -
       } catch (cause) {
         if (cause instanceof CliApiError && cause.code === 'VALIDATION_ERROR'
             && /provide exactly one of|unknown action|unsupported action|upload is not supported|screenshot is not supported/i.test(cause.message)) {
-          error('VERIFY_ACTION_NOT_AVAILABLE: Browser upload and named screenshot actions are not available on this platform version yet.');
+          error('VERIFY_ACTION_NOT_AVAILABLE: This platform version does not serve browser upload or named screenshot actions.');
           process.exit(1);
         }
         if (cause instanceof CliApiError) {

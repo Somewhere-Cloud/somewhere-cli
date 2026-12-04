@@ -53,7 +53,7 @@ function printCatalog(catalog: CatalogResponse): void {
 function parseLoadedCatalogResponse(text: string): LoadedCatalogResponse {
   const parsed = JSON.parse(text) as Partial<LoadedCatalogResponse>;
   if (!Array.isArray(parsed.tools)) {
-    throw new Error('CATALOG_SCHEMA_NOT_AVAILABLE: Catalog input schemas are not available on this platform version yet.');
+    throw new Error('CATALOG_SCHEMA_NOT_AVAILABLE: This platform version does not serve catalog input schemas.');
   }
   const tools = parsed.tools.map((tool, index) => {
     if (!tool
@@ -63,7 +63,7 @@ function parseLoadedCatalogResponse(text: string): LoadedCatalogResponse {
         || !tool.inputSchema
         || typeof tool.inputSchema !== 'object'
         || Array.isArray(tool.inputSchema)) {
-      throw new Error(`CATALOG_SCHEMA_NOT_AVAILABLE: Catalog tool ${index} does not include a usable input schema on this platform version yet.`);
+      throw new Error(`CATALOG_SCHEMA_NOT_AVAILABLE: Catalog tool ${index} has no usable input schema on this platform version.`);
     }
     return tool as CatalogToolDefinition;
   });
@@ -89,7 +89,7 @@ async function loadCatalogTool(query: string): Promise<CatalogToolDefinition> {
   }
   const loaded = parseLoadedCatalogResponse(await callPlatformHelpTool('catalog', { load: exact.group }));
   const tool = loaded.tools.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`CATALOG_SCHEMA_NOT_AVAILABLE: The input schema for "${query}" is not available on this platform version yet.`);
+  if (!tool) throw new Error(`CATALOG_SCHEMA_NOT_AVAILABLE: The input schema for "${query}" is not served by this platform version.`);
   return tool;
 }
 

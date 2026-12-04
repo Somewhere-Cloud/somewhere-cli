@@ -227,7 +227,7 @@ test('cron run maps rollout 404 and 403 responses to a typed availability error'
       assert.deepEqual(JSON.parse(result.stdout), {
         ok: false,
         error: 'CRON_RUN_NOT_AVAILABLE',
-        message: 'Cron run is not available on this platform version yet.',
+        message: 'This platform version does not serve cron run.',
       });
       assert.doesNotMatch(result.stdout, /\bat\s+\S+\.ts:\d+/);
     });

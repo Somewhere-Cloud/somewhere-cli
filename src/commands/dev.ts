@@ -334,8 +334,8 @@ export function registerPreview(program: Command) {
         + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
         + 'built-in teams work with the preview\'s own users (invitations are captured). '
         + 'Test your change in the preview before you promote it: `somewhere test --preview`. '
-        + 'Not available in a preview yet: jobs and cron handlers, '
-        + `rooms and AI (${cliInvocation()} docs dev-environments lists them). `
+        + 'Schedules, rooms and AI run on the live app '
+        + `(${cliInvocation()} docs dev-environments lists what runs in production). `
         + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '
         + 'The plans that include it are listed at https://somewhere.cloud/pricing; '
         + `\`${cliInvocation()} dev\` provides frontend hot reload against the deployed backend.`,

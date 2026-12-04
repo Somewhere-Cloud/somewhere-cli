@@ -503,13 +503,12 @@ export function registerPostgres(program: Command): void {
       'after',
       '\nThis removes the attachment on our side. It never calls Neon\'s delete: your database,\n' +
         'its data and its Neon billing continue.\n' +
-        'It is also not an immediate cut-off — a release that is already deployed keeps the\n' +
-        'connection details it was built with. Rotate the credential in Neon to cut those off.\n' +
+        'A release that is already deployed keeps the connection details it was built with;\n' +
+        'rotate the credential in Neon to end them.\n' +
         '\nThe stored Neon API key is kept by default, so you can attach again without supplying it.\n' +
         `Pass --forget-key to delete it too; a later attach then needs \`${cliInvocation()} postgres connect\` first.\n` +
-        '\nDisconnecting also clears a create that never resolved. If that create had already reached\n' +
-        'your provider, the id of the database it left behind is printed once here — after this the\n' +
-        'platform no longer stores it, and that database keeps billing until you attach or delete it.\n',
+        '\nDisconnecting also clears a create that never resolved; if it left a database in your\n' +
+        'Neon account, its id is printed here once.\n',
     )
     .action(async (opts: ProjectOptions & { yes?: boolean; forgetKey?: boolean }) => {
       try {

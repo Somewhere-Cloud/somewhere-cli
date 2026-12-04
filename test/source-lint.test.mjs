@@ -75,6 +75,39 @@ test('typecheck reports the platform lint warning alongside a clean TypeScript r
   assert.ok(warning?.fix);
 });
 
+test('typecheck prints a declaration diagnostic once and keeps independent lint findings', () => {
+  const handler = 'export default () => Response.json({ ok: true });';
+  const dir = project({
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true }, include: ['api', 'db'] }),
+    'db/schema.ts': `
+      import { schema, table, id, text, owner, parent } from 'somewhere/db';
+      export default schema({
+        posts: table({ id: id() }, { scope: owner() }),
+        comments: table({ id: id(), post_id: text({ references: 'posts', onDelete: 'cascade' }), author_id: text() }, {
+          scope: parent({ via: 'post_id', author: 'author_id', update: ['author'] }),
+        }),
+      });
+    `,
+    'api/help.ts': handler,
+    'api/help/index.ts': handler,
+  });
+  const config = mkdtempSync(join(tmpdir(), 'typecheck-schema-dedup-'));
+  const command = (...args) => spawnSync(process.execPath, [join(root, 'dist/index.js'), 'typecheck', dir, ...args], {
+    encoding: 'utf8', env: { ...process.env, SOMEWHERE_CONFIG_DIR: config }, timeout: 10_000,
+  });
+  const text = command();
+  assert.equal(text.status, 1, text.stdout + text.stderr);
+  assert.equal(text.stdout.match(/must name a declared text/g)?.length, 1);
+  assert.doesNotMatch(text.stdout, /declaration only/);
+  assert.match(text.stdout, /somewhere\/index-route/);
+  const json = command('--json');
+  assert.equal(json.status, 1);
+  const report = JSON.parse(json.stdout);
+  assert.equal(report.errors.length, 1);
+  assert.equal(report.errors[0].code, 'SCHEMA_DECLARATION_INVALID');
+  assert.deepEqual(report.sourceLint.findings.map(finding => finding.rule), ['somewhere/index-route']);
+});
+
 test('unreadable advisory source preserves the compiler verdict in text and JSON', {
   skip: process.platform === 'win32' || process.getuid?.() === 0,
 }, () => {
@@ -184,36 +217,3 @@ test('lint --help names every vendored source-lint rule', () => {
   for (const [rule, phrase] of Object.entries(words)) assert.ok(help.includes(phrase), `help mentions ${rule}`);
 });
 
-
-test('typecheck prints a declaration diagnostic once and keeps independent lint findings', () => {
-  const handler = 'export default () => Response.json({ ok: true });';
-  const dir = project({
-    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true }, include: ['api', 'db'] }),
-    'db/schema.ts': `
-      import { schema, table, id, text, owner, parent } from 'somewhere/db';
-      export default schema({
-        posts: table({ id: id() }, { scope: owner() }),
-        comments: table({ id: id(), post_id: text({ references: 'posts', onDelete: 'cascade' }), author_id: text() }, {
-          scope: parent({ via: 'post_id', author: 'author_id', update: ['author'] }),
-        }),
-      });
-    `,
-    'api/help.ts': handler,
-    'api/help/index.ts': handler,
-  });
-  const config = mkdtempSync(join(tmpdir(), 'typecheck-schema-dedup-'));
-  const command = (...args) => spawnSync(process.execPath, [join(root, 'dist/index.js'), 'typecheck', dir, ...args], {
-    encoding: 'utf8', env: { ...process.env, SOMEWHERE_CONFIG_DIR: config }, timeout: 10_000,
-  });
-  const text = command();
-  assert.equal(text.status, 1, text.stdout + text.stderr);
-  assert.equal(text.stdout.match(/must name a declared text/g)?.length, 1);
-  assert.doesNotMatch(text.stdout, /declaration only/);
-  assert.match(text.stdout, /somewhere\/index-route/);
-  const json = command('--json');
-  assert.equal(json.status, 1);
-  const report = JSON.parse(json.stdout);
-  assert.equal(report.errors.length, 1);
-  assert.equal(report.errors[0].code, 'SCHEMA_DECLARATION_INVALID');
-  assert.deepEqual(report.sourceLint.findings.map(finding => finding.rule), ['somewhere/index-route']);
-});

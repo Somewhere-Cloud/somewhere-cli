@@ -13,9 +13,9 @@ const packageJson = (appName: string) => `{
   "type": "module",
   "somewhere": { "cli_version": "${CLI_VERSION}", "project_name": ${JSON.stringify(appName)} },
   "scripts": {
-    "dev": "npx -y @somewhere-cloud/cli dev",
+    "dev": "somewhere dev",
     "test": "node tests/starter.mjs",
-    "typecheck": "npx -y @somewhere-cloud/cli typecheck"
+    "typecheck": "somewhere typecheck"
   },
   "dependencies": {
     "@somewhere-cloud/sdk": "0.14.6",

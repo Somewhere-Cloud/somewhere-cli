@@ -709,3 +709,14 @@ test('init templates ignore exactly the generated declaration files', async () =
     for (const keep of ['src', 'api', 'db', 'db/schema.ts', '*.ts']) assert.ok(!ignored.includes(keep), `${keep} stays tracked`);
   }
 });
+
+test('feature and green starter scripts use the installed Somewhere CLI', async () => {
+  const { createGreenTemplate } = await import('../dist/lib/init-green-template.js');
+  const selection = { requested: ['auth'], added: [], modules: ['auth'], ui: 'styled' };
+  for (const files of [createFeatureTemplate(selection, { appName: 'Starter' }), createGreenTemplate()]) {
+    const { scripts, devDependencies } = JSON.parse(files.find(file => file.path === 'package.json').content);
+    assert.ok(devDependencies['@somewhere-cloud/cli']);
+    assert.equal(scripts.dev, 'somewhere dev');
+    assert.equal(scripts.typecheck, 'somewhere typecheck');
+  }
+});

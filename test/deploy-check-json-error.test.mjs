@@ -71,3 +71,24 @@ for (const [code, message] of [
     assert.ok(text.stderr.includes(code), text.stderr);
   });
 }
+
+test('schema refusal shows independent lint findings and names the skipped checks', async () => {
+  const lint = {
+    coverage: { request_ownership: 'skipped' },
+    findings: [
+      { rule: 'somewhere/schema-declaration', file: 'db/schema.ts', line: 1, message: 'Unknown schema helper.' },
+      { rule: 'somewhere/index-route', file: 'api/form/index.ts', line: 1, message: 'Duplicate route.', fix: 'Keep one handler.', docs: 'https://somewhere.cloud/docs/functions.txt' },
+    ],
+  };
+  reply = { status: 400, body: { ok: false, error: 'SCHEMA_DECLARATION_INVALID', message: 'Unknown schema helper.', data: { lint } } };
+  const text = await run(['deploy-check', '--project', 'proj_fixture']);
+  assert.equal(text.status, 1);
+  assert.match(text.stderr, /Unknown schema helper/);
+  assert.match(text.stdout, /warning somewhere\/index-route: Duplicate route/);
+  assert.match(text.stdout, /Not checked: somewhere\/request-ownership/);
+  assert.match(text.stdout, /Platform compilation was skipped/);
+  assert.doesNotMatch(text.stdout, /warning somewhere\/schema-declaration/);
+  const json = await run(['deploy-check', '--project', 'proj_fixture', '--json']);
+  assert.equal(json.status, 1);
+  assert.deepEqual(JSON.parse(json.stdout).data.lint, lint);
+});

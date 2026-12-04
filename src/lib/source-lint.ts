@@ -58,7 +58,8 @@ export async function lintProject(directory: string, options: { generic?: boolea
   return {
     ...report,
     findings: [...report.findings, ...dataFilterFindings({ ...collected.files, ...collected.functions, ...readHeldBackTests(directory, collected.excluded.map((entry) => entry.path)) })],
-    ok: collected.skipped.length === 0 && !['failed', 'unavailable'].includes(generic.status),
+    ok: report.coverage.request_ownership !== 'skipped' && collected.skipped.length === 0
+      && !['failed', 'unavailable'].includes(generic.status),
     duration_ms: Math.round((performance.now() - started) * 1000) / 1000,
     checked_files: Object.keys(collected.files).length + Object.keys(collected.functions).length,
     skipped: collected.skipped,

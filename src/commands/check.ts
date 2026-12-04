@@ -9,6 +9,8 @@ import { getToken, loadProjectConfig } from '../lib/config.js';
 import { collectFiles, formatBytes, sensitiveReferenceRefusal, type CollectedFiles } from '../lib/files.js';
 import { shellQuote } from '../lib/next-actions.js';
 import { printExcludedFiles, printSensitiveFiles } from './deploy.js';
+import { printSourceLint } from './lint.js';
+import type { SourceLintSnapshot } from '../lib/source-lint.js';
 import { MISSING_TSCONFIG_GUIDANCE } from './typecheck.js';
 import { announceNpxTypeScriptFetch, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
@@ -453,6 +455,11 @@ export function registerCheck(program: Command) {
             `${err.message} ${dim(err.statusCode ? `[${err.code}, HTTP ${err.statusCode}]` : `[${err.code}]`)}`,
             err,
           );
+          if (!opts.json && !isRun && err.code === 'SCHEMA_DECLARATION_INVALID') {
+            const lint = err.data?.lint as SourceLintSnapshot | undefined;
+            if (lint?.coverage && Array.isArray(lint.findings)) printSourceLint(lint, true);
+            info('Platform compilation was skipped. Fix the schema and rerun deploy-check.');
+          }
         } else {
           error(err instanceof Error ? err.message : String(err), err);
         }

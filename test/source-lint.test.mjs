@@ -28,7 +28,8 @@ for (const fixture of fixtures) test(fixture.name, async () => {
   const dir = project(fixture.files, fixture.functions);
   const result = await lintProject(dir);
   assert.deepEqual(result.findings.map(({ rule, file, line }) => ({ rule, file, line })), fixture.expected);
-  assert.equal(result.ok, true, 'findings are warnings');
+  const declarationFailed = fixture.expected.some(({ rule }) => rule === 'somewhere/schema-declaration');
+  assert.equal(result.ok, !declarationFailed, 'advisory findings pass, but a schema that prevents a check fails');
   assert.equal(result.generic.status, 'not-requested');
   assert.equal(result.coverage.authorization, 'not-assessed');
   const collected = collectFiles(dir);
@@ -184,3 +185,25 @@ test('lint --help names every vendored source-lint rule', () => {
   for (const [rule, phrase] of Object.entries(words)) assert.ok(help.includes(phrase), `help mentions ${rule}`);
 });
 
+
+test('lint reports independent findings and exits nonzero when the schema prevents ownership lint', () => {
+  const dir = project({
+    'db/schema.ts': "import { schema, table, id, owner } from 'somewhere/db'; export default schema({ notes: table({ id: id(), body: typo() }, { scope: owner() }) });",
+    'api/notes.ts': 'export default async function (req, sw) { const body = await req.json(); await sw.db.server.insert("notes", { user_id: body.user_id }); return Response.json({}); }',
+    'api/notes/index.ts': 'export default () => Response.json({});',
+  });
+  const config = mkdtempSync(join(tmpdir(), 'incomplete-lint-config-'));
+  const run = (...args) => spawnSync(process.execPath, [join(root, 'dist/index.js'), 'lint', dir, ...args], {
+    encoding: 'utf8', env: { ...process.env, SOMEWHERE_CONFIG_DIR: config }, timeout: 10_000,
+  });
+  const text = run();
+  assert.equal(text.status, 2, text.stdout + text.stderr);
+  assert.match(text.stdout, /warning somewhere\/index-route/);
+  assert.match(text.stdout, /warning somewhere\/schema-declaration/);
+  assert.equal(text.stdout.match(/Not checked: somewhere\/request-ownership/g)?.length, 1);
+  const json = run('--json');
+  assert.equal(json.status, 2, json.stdout + json.stderr);
+  const report = JSON.parse(json.stdout);
+  assert.equal(report.ok, false);
+  assert.equal(report.coverage.request_ownership, 'skipped');
+});

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.38.198
+
+- Fix typecheck hints and reduce CLI status and test-kit waits.
+- Fix fresh starter, preview refusal and CLI JSON frictions.
+- Speed up CLI type checks, starter scripts and test-user commands.
+- Report lint checks skipped by invalid schemas.
+- Remove unavailable row counts from the table list.
+- CLI help and warnings: say what the platform does.
+- Tests expect format=json on CLI docs fetches and the postgres refusal that names the command.
+- somewhere typecheck checks db/schema.ts with the platform's current rules.
+- Lint checks match the platform's current rules.
+- The agent skills somewhere init writes match the platform's current pack.
+
 ## 0.38.197
 
 - Ask published topic views for the JSON envelope (format=json).

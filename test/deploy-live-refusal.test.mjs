@@ -97,11 +97,11 @@ test('live refusals are recognised only when production serves the refused relea
   assert.equal(liveRefusal(err({ ...BLOCKED_409.data, active_release_id: 'rel_other' })), null, 'live:true never outranks the pointer');
   assert.equal(liveRefusal(err({ live: true })), null, 'no release named: nothing to record');
   assert.equal(liveRefusal(new Error('plain')), null);
-  assert.equal(formatLiveRefusalMessage(LIVE_MESSAGE), LIVE_MESSAGE, 'the platform\'s own live statement is printed as written');
-  assert.equal(formatLiveRefusalMessage(ASYNC_BLOCKED.message),
+  assert.equal(formatLiveRefusalMessage(LIVE_MESSAGE, 'AUTO_ROLLBACK_BLOCKED'), LIVE_MESSAGE, 'the platform\'s own live statement is printed as written');
+  assert.equal(formatLiveRefusalMessage(ASYNC_BLOCKED.message, 'DEPLOY_BLANK_PAGE'),
     `This version is live, but it failed its check and could not be switched back automatically: ${ASYNC_BLOCKED.message}`,
     'framed as live; its own next step is kept, not repeated');
-  assert.match(formatLiveRefusalMessage('The role check refused.'), /^This version is live, but .*: The role check refused\. Deploy a corrected version to replace it\.$/);
+  assert.match(formatLiveRefusalMessage('The role check refused.', 'POSTVERIFY_RECOVERY_FAILED'), /^This version is live, but .*: The role check refused\. Deploy a corrected version to replace it\.$/);
 });
 
 test('409 AUTO_ROLLBACK_BLOCKED, live: says it is live, records the new release as the base, exits 1; the corrected deploy is admitted without --force', async () => {
@@ -177,5 +177,33 @@ test('a refusal that left production as it was keeps the old base and the failed
     assert.equal(readFileSync(join(f.dir, '.somewhere.json'), 'utf8'), before);
     const json = await deploy(f, apiUrl, ['--json']);
     assert.equal(JSON.parse(json.stdout).live, undefined);
+  });
+});
+
+// A live release whose sign-in setup is still finishing (503 EXEC_CONTROL_PUBLICATION_PENDING) did not fail:
+// the platform's message and code are printed as written, never the "failed its check" frame.
+const PENDING_MESSAGE = 'This deploy is live (release rel_new, version 8): its files are published. The app\'s sign-in setup is still finishing, and the deploy completes on its own, with no further deploy.';
+const PENDING_503 = {
+  ok: false, error: 'EXEC_CONTROL_PUBLICATION_PENDING', message: PENDING_MESSAGE, retry: false,
+  data: { release_id: 'rel_new', active_release_id: 'rel_new', version: 8, base_release_id: 'rel_old' },
+};
+
+test('a pending publication prints the platform\'s text and code, not a failed check, and still records the base', async () => {
+  assert.equal(formatLiveRefusalMessage(PENDING_MESSAGE, 'EXEC_CONTROL_PUBLICATION_PENDING'), PENDING_MESSAGE);
+  for (const code of ['RELEASE_NATIVE_RECOVERY_FAILED', 'GROUPS_POLICY_TRANSITION_UNRESOLVED']) {
+    assert.equal(formatLiveRefusalMessage('The deploy record could not be saved.', code), 'The deploy record could not be saved.', `${code} is not a failed check`);
+  }
+  const f = fixture(); const srv = server({ answers: [{ http: 503, body: PENDING_503 }] });
+  await withServer(srv.handler, async (apiUrl) => {
+    const r = await deploy(f, apiUrl);
+    const out = r.stdout + r.stderr;
+    assert.match(out, /its files are published\. The app's sign-in setup is still finishing/);
+    assert.match(out, /EXEC_CONTROL_PUBLICATION_PENDING, HTTP 503/);
+    assert.doesNotMatch(out, /failed its check|Deploy a corrected version|Deploy failed/);
+    assert.match(out, /Live, not yet confirmed/);
+    assert.equal(link(f).source_base.release_id, 'rel_new');
+    const json = JSON.parse((await deploy(f, apiUrl, ['--json'])).stdout);
+    assert.equal(json.error, 'EXEC_CONTROL_PUBLICATION_PENDING');
+    assert.equal(json.message, PENDING_MESSAGE);
   });
 });

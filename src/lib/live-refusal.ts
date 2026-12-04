@@ -33,12 +33,28 @@ export function liveRefusal(err: unknown): LiveRefusal | null {
 }
 
 /**
- * The plain statement for a live refusal. The platform's own message already says it when it begins with
- * "This version is live"; any other message is the reason, framed so it never reads as "nothing happened".
+ * The codes that mean this version failed its post-live check and could not be switched back: its page rendered
+ * blank, or the switch back was refused (AUTO_ROLLBACK_BLOCKED, DEPLOY_BLANK_PAGE and its post-verify codes).
+ * Every other live refusal did not fail a check: the publication is still finishing
+ * (EXEC_CONTROL_PUBLICATION_PENDING), the deploy record could not be saved (RELEASE_NATIVE_RECOVERY_FAILED), or the
+ * outcome is unknown (GROUPS_POLICY_TRANSITION_UNRESOLVED). Its platform message says what is true and what to do,
+ * so it is printed as written.
  */
-export function formatLiveRefusalMessage(message: string): string {
+const FAILED_CHECK_CODES = new Set(['AUTO_ROLLBACK_BLOCKED', 'DEPLOY_BLANK_PAGE', 'POSTVERIFY_ROLLBACK_BLOCKED', 'POSTVERIFY_RECOVERY_FAILED']);
+
+/** The spinner's one-line headline for a live refusal. */
+export function liveRefusalHeadline(code: string): string {
+  return FAILED_CHECK_CODES.has(code) ? 'Live, but this version failed its check' : 'Live, not yet confirmed';
+}
+
+/**
+ * The plain statement for a live refusal. The platform's own message already says it when it begins with
+ * "This version is live", or when the code is not a failed check; a failed check's other message is the
+ * reason, framed so it never reads as "nothing happened".
+ */
+export function formatLiveRefusalMessage(message: string, code: string): string {
   const text = message.trim();
-  if (/^This version is live\b/.test(text)) return text;
+  if (!FAILED_CHECK_CODES.has(code) || /^This version is live\b/.test(text)) return text;
   const nextStep = /\bDeploy a (corrected|working) version\b|\bA deploy of a working version\b/i.test(text)
     ? '' : ' Deploy a corrected version to replace it.';
   return `This version is live, but it failed its check and could not be switched back automatically: ${text}${nextStep}`;

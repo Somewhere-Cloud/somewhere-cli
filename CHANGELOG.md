@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.199
+
+- Fix named first deploys, preview startup, test actor cleanup, and database dump refusals.
+- Speed up preview status checks and add app user inventory export.
+- Let test users call the built-in groups operations available in the browser.
+- Show the platform's reason and code when a live deploy is refused.
+
 ## 0.38.198
 
 - Fix typecheck hints and reduce CLI status and test-kit waits.

@@ -27,10 +27,21 @@ const server = createServer(async (req, res) => {
   const send = (status, value) => { res.statusCode = status; res.end(JSON.stringify(value)); };
   const p = url.pathname;
   if (req.method === 'GET' && p.endsWith('/db/access-map')) {
+    if (api.waitForOrigin && !api.originSeen) {
+      await Promise.race([
+        new Promise(resolve => { api.originArrived = resolve; }),
+        new Promise(resolve => setTimeout(resolve, 1_000)),
+      ]);
+      if (!api.originSeen) return send(503, { ok: false, error: 'UNAVAILABLE', message: 'Origin was not requested concurrently.' });
+    }
     assert.equal(url.searchParams.get('project_id'), 'proj_tu');
     return send(200, { ok: true, data: { browser_data: { contract_digest: 'a'.repeat(64) } } });
   }
-  if (req.method === 'GET' && p.endsWith('/projects/proj_tu/urls')) return send(200, { ok: true, data: { prod_fallback: ORIGIN } });
+  if (req.method === 'GET' && p.endsWith('/projects/proj_tu/urls')) {
+    api.originSeen = true;
+    api.originArrived?.();
+    return send(200, { ok: true, data: { prod_fallback: ORIGIN } });
+  }
   if (req.method === 'GET' && /\/projects\/(proj_tu|tu-app)$/.test(p)) return send(200, { ok: true, data: { id: 'proj_tu', subdomain: 'tu-app' } });
   if (req.method === 'POST' && p.endsWith('/auth/test-users')) {
     api.createCount += 1;
@@ -49,8 +60,9 @@ const server = createServer(async (req, res) => {
     return send(200, { ok: true, data: { identities: [...api.live.keys()].map((id) => ({ id, test: true })) } });
   }
   if (req.method === 'DELETE' && p.endsWith('/auth/test-users')) {
-    for (const id of body.ids ?? []) if (!api.keepOnDelete?.includes(id)) api.live.delete(id);
-    return send(200, { ok: true, data: { deleted: (body.ids ?? []).length, ids: body.ids } });
+    const ids = (body.ids ?? []).filter(id => !api.keepOnDelete?.includes(id));
+    for (const id of ids) api.live.delete(id);
+    return send(200, { ok: true, data: { deleted: ids.length, ids } });
   }
   if (req.method === 'GET' && p.endsWith('/email/test-inbox')) return send(200, { ok: true, data: { address: url.searchParams.get('address'), messages: api.messages } });
   send(404, { ok: false, error: 'NOT_FOUND', message: req.url });
@@ -78,7 +90,7 @@ function fixture({ linked = 'proj_tu' } = {}) {
   if (linked) writeFileSync(join(app, '.somewhere.json'), JSON.stringify({ project_id: linked }));
   return { app, configDir };
 }
-const reset = () => { api.calls = []; api.live = new Map(); api.failCreateAt = null; api.createCount = 0; api.messages = []; api.listFails = false; api.keepOnDelete = undefined; };
+const reset = () => { api.calls = []; api.live = new Map(); api.failCreateAt = null; api.createCount = 0; api.messages = []; api.listFails = false; api.keepOnDelete = undefined; api.waitForOrigin = false; api.originSeen = false; api.originArrived = undefined; };
 const mode = (path) => statSync(path).mode & 0o777;
 const allStateText = (app) => readdirSync(join(app, '.somewhere', 'test')).map((f) => readFileSync(join(app, '.somewhere', 'test', f), 'utf8')).join('\n');
 
@@ -118,6 +130,19 @@ test('prepare writes one private Playwright storageState per actor with the host
   assert.ok(!allStateText(app).includes(DEV_KEY), 'the developer key is never written to state');
   const creates = api.calls.filter((c) => c.method === 'POST');
   assert.deepEqual(creates.map((c) => [c.body.role, c.body.count, c.body.include_tokens]), [['user', 1, true], ['admin', 1, true]]);
+});
+
+test('prepare overlaps the origin and access-map reads before creating users', async () => {
+  reset();
+  api.waitForOrigin = true;
+  const { app, configDir } = fixture();
+  const r = await run(['prepare', 'alice', '--json'], app, configDir);
+  assert.equal(r.status, 0, r.out);
+  const routes = api.calls.map(c => [c.method, c.path]);
+  const create = routes.findIndex(([method, path]) => method === 'POST' && path.endsWith('/auth/test-users'));
+  assert.equal(create, 3);
+  assert.ok(routes.slice(0, create).some(([, path]) => path.endsWith('/urls')));
+  assert.ok(routes.slice(0, create).some(([, path]) => path.endsWith('/access-map')));
 });
 
 test('prepare refuses an unlinked folder, another project, and any non-production origin, before creating anyone', async () => {
@@ -228,7 +253,7 @@ test('address gives a fresh test-domain mailbox and the time to read from, witho
   assert.equal(api.calls.filter((c) => c.path.endsWith('/auth/test-users')).length, 0);
 });
 
-test('cleanup deletes only the recorded ids, reads back, reports each class separately and keeps app data', async () => {
+test('cleanup deletes only the recorded ids, trusts their complete receipt and keeps app data', async () => {
   reset();
   const { app, configDir } = fixture();
   assert.equal((await run(['prepare', 'alice', 'bob'], app, configDir)).status, 0);
@@ -236,7 +261,9 @@ test('cleanup deletes only the recorded ids, reads back, reports each class sepa
   const r = await run(['cleanup', '--json'], app, configDir);
   assert.equal(r.status, 0, r.out);
   const receipt = JSON.parse(r.out);
-  const del = api.calls.find((c) => c.method === 'DELETE');
+  const delIndex = api.calls.findIndex(c => c.method === 'DELETE');
+  const del = api.calls[delIndex];
+  assert.equal(api.calls.slice(delIndex + 1).some(c => c.method === 'GET' && c.path.endsWith('/auth/test-users')), false);
   assert.deepEqual(del.body, { project_id: 'proj_tu', ids: ['u_1_0', 'u_1_1'] }, 'only recorded ids, never all:true');
   assert.deepEqual(receipt.identities.removed, ['u_1_0', 'u_1_1']);
   assert.deepEqual([receipt.identities.remaining, receipt.identities.unknown], [[], []]);

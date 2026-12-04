@@ -492,6 +492,8 @@ async function fetchPublishedDocsView(topic: string, view: DocsView | DocsExampl
   const params = new URLSearchParams({ view: view.kind === 'default' ? 'summary' : view.kind });
   if (view.kind === 'section') params.set('section', view.id);
   if (view.kind === 'example' && view.slug) params.set('slug', view.slug);
+  // Topic addresses answer in plain text for readers; the CLI asks for the JSON envelope.
+  params.set('format', 'json');
   const response = await fetch(`${DOCS_BASE}/docs/${encodeURIComponent(topic.toLowerCase())}.txt?${params}`);
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
   const value: unknown = await response.json();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.197
+
+- Ask published topic views for the JSON envelope (format=json).
+- somewhere browser prints navigation_note; refusals that need a project show the exact command.
+- somewhere typecheck checks db/schema.ts with the platform's current rules.
+- The agent skills somewhere init writes match the platform's current pack.
+
 ## 0.38.196
 
 - Code(person) reads a signUp person's newest verification code; verify says it uses the route.

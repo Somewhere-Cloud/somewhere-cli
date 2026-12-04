@@ -1589,34 +1589,6 @@ type SomewhereAuthVerificationSent =
   | { already_verified: true }
   | { sent: true; code_created: true; expires_in_seconds: number }
   | { sent: boolean; code_created: false; pending: true; code: 'EMAIL_SEND_PENDING'; message: string };
-interface SomewhereAuthProfileUpdate {
-  display_name?: string | null;
-  // Replaces the stored metadata blob (JSON, max 16 KB); null clears it.
-  metadata?: __SomewhereJson;
-  email?: never;
-}
-interface SomewhereAuthEmailChangeRequest {
-  email: string;
-  current_password?: string;
-  display_name?: never;
-  metadata?: never;
-}
-interface SomewhereAuthUpdatedUser extends SomewhereAuthUser {
-  role: SomewhereAuthRole;
-  display_name: string | null;
-  email_verified: boolean;
-  created_at: number;
-  last_login_at: number | null;
-  metadata: unknown;
-}
-interface SomewhereAuthEmailChange {
-  id: string;
-  new_email: string;
-  phase: string;
-  pending?: true;
-  expires_in_seconds?: number;
-}
-type SomewhereAuthEmailChangeStarted = { email_change: SomewhereAuthEmailChange } & SomewhereJsonObject;
 // Options for fromRequest / requireUser: optional enrichment join and an explicitly forwarded app-user token.
 interface SomewhereAuthRequestOptions {
   enrichFrom?: string;
@@ -1629,7 +1601,6 @@ interface SomewhereAuthRequestOptions {
 }
 interface SomewhereAuthRequireOptions extends SomewhereAuthRequestOptions { role?: 'admin' }
 interface SomewhereAuthAnonSession { id: string; isAnon: true; expiresAt: number }
-interface SomewhereAuthModerationRevoked { revoked_sessions: number; revoked_refresh_tokens: number }
 // The app's own users under explicit server authority (deployed production
 // functions; not row-bound jobs). Check the caller first: this is not a
 // browser user list. ids: exact lookup (max 200, no limit/cursor); otherwise
@@ -1663,18 +1634,7 @@ interface SomewhereAuthUserCopy {
   not_in_copy: { tables: readonly string[]; reason: string };
   not_covered: readonly string[];
 }
-interface SomewhereRuntimeAuthModeration {
-  ban(req: Request, userId: string, options?: { reason?: string | null } | null): Promise<SomewhereAuthModerationRevoked & {
-    user: { id: string; email: string; banned: true; banned_reason: string | null };
-  }>;
-  unban(req: Request, userId: string): Promise<{ user: { id: string; email: string; banned: false } }>;
-  deleteUser(req: Request, userId: string): Promise<SomewhereAuthUserDeletion & { user_id: string }>;
-  revokeSessions(req: Request, userId: string): Promise<SomewhereAuthModerationRevoked>;
-  setRole(req: Request, userId: string, role: SomewhereAuthRole): Promise<SomewhereAuthModerationRevoked & {
-    user: { id: string; email: string; role: SomewhereAuthRole };
-  }>;
-}
-// Email sign-in codes. Authenticator-app activation (reauthenticate*) answers 501 AUTH_FEATURE_UNAVAILABLE.
+// Email sign-in codes.
 type SomewhereMfaDelivery = 'sent' | 'pending' | 'unknown';
 interface SomewhereMfaCodeSent { challenge_id: string; delivery: SomewhereMfaDelivery; expires_in: number }
 type SomewhereMfaRecovery =
@@ -1690,15 +1650,11 @@ interface SomewhereRuntimeAuthMfa {
   unenroll(options: { token: string; challenge_id: string; code: string }): Promise<{ enrolled: false }>;
   recover(options: { email: string; password: string }): Promise<SomewhereMfaRecovery>;
   cancelRecovery(options: { token: string }): Promise<{ outcome: 'cancelled' | 'already_closed' | 'completed'; message: string }>;
-  reauthenticate(options: { token: string; enrollment_id: string; method: 'password' | 'email'; password?: string }): Promise<never>;
-  verifyReauthentication(options: { token: string; enrollment_id: string; challenge_id: string; code: string }): Promise<never>;
   // The same steps for the request's own session (cookie or Bearer). Turning codes on or off ends no session.
   enrollWithCookie(req: Request): Promise<SomewhereMfaCodeSent | { enrolled: true; method: 'email' }>;
   verifyWithCookie(req: Request, options: { challenge_id: string; code: string }): Promise<{ enrolled: true; method: 'email' }>;
   unenrollWithCookie(req: Request, options: { password: string }): Promise<SomewhereMfaCodeSent | { enrolled: false }>;
   unenrollWithCookie(req: Request, options: { challenge_id: string; code: string }): Promise<{ enrolled: false }>;
-  reauthenticateWithCookie(req: Request, options: { enrollment_id: string; method: 'password' | 'email'; password?: string }): Promise<never>;
-  verifyReauthenticationWithCookie(req: Request, options: { enrollment_id: string; challenge_id: string; code: string }): Promise<never>;
 }
 interface SomewhereRuntimeAuth {
   signup(options: SomewhereAuthSignupOptions): Promise<SomewhereAuthIssuedSession>;
@@ -1720,14 +1676,6 @@ interface SomewhereRuntimeAuth {
   // session_renewed false: this token keeps reading email_verified false for up to a minute.
   verifyEmail(token: string, options: { code: string }): Promise<{ verified: true; session_renewed: boolean }>;
   updatePassword(token: string, options: { new_password: string; current_password?: string }): Promise<{ updated: true }>;
-  updateProfile(token: string, options: SomewhereAuthProfileUpdate): Promise<{ user: SomewhereAuthUpdatedUser }>;
-  // Email change is verify-gated: sends a code, never writes the address immediately.
-  updateProfile(token: string, options: SomewhereAuthEmailChangeRequest): Promise<SomewhereAuthEmailChangeStarted>;
-  updateProfileWithCookie(req: Request, options: SomewhereAuthProfileUpdate): Promise<{ user: SomewhereAuthUpdatedUser }>;
-  updateProfileWithCookie(req: Request, options: SomewhereAuthEmailChangeRequest): Promise<{ email_change: SomewhereAuthEmailChange }>;
-  // Email change steps for the request's own session: change_id is email_change.id, code the 6-digit emailed code.
-  verifyEmailChangeCurrentWithCookie(req: Request, options: { change_id: string; code: string }): Promise<SomewhereAuthVerificationSent>;
-  verifyEmailChangeWithCookie(req: Request, options: { change_id: string; code: string }): Promise<{ changed: true; email: string }>;
   // Email verification for the request's own session (cookie or Bearer); no token in app code.
   requestEmailVerificationWithCookie(req: Request): Promise<SomewhereAuthVerificationSent>;
   // Renews the session when the request carries its refresh token (cookie, or X-Refresh-Token with Bearer):
@@ -1775,7 +1723,6 @@ interface SomewhereRuntimeAuth {
   // otherwise throws INVITE_NOT_ACCEPTED_BY_YOU (403) or AUTH_REQUIRED (401).
   getAcceptedInvite(req: Request, id: string): Promise<SomewhereAuthInvite>;
   anonSession(): Promise<SomewhereAuthAnonSession>;
-  readonly moderation: SomewhereRuntimeAuthModeration;
   readonly server: SomewhereRuntimeAuthServer;
 }
 interface SomewhereRuntimeCrypto {
@@ -4702,8 +4649,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 61,
-      digest: "a08303a2ddb1b9657108f126cce72477026d7f6897d79a70c1c763ada37ebce3"
+      version: 62,
+      digest: "45c3cbfabfe932fbc210ee60905d21b2b17a2190d5379052b32a392f885d051e"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

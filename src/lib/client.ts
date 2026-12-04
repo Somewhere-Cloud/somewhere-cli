@@ -461,51 +461,7 @@ export class ApiClient {
       return payload as T;
     }
 
-    const errBody = parsed as {
-      ok?: false;
-      error?: string;
-      message?: string;
-      data?: Record<string, unknown>;
-      hint?: string;
-      retry?: unknown;
-      retry_after_ms?: unknown;
-    };
-    const { ok: _ok, error, message, data, hint, retry, retry_after_ms, ...extra } = errBody;
-    const extraData = Object.keys(extra).length > 0 ? extra : undefined;
-    // `retry` is the platform's own verdict and it is a TOP-LEVEL field
-    // (worker errorResponse `opts.retry`), not part of `data`. It used to fall
-    // into the rest object and then be dropped whenever `data` was also
-    // present, so the platform said "retry, nothing changed" and the CLI
-    // stopped anyway.
-    if (typeof retry === 'boolean') meta.retry = retry;
-    if (typeof retry_after_ms === 'number' && Number.isFinite(retry_after_ms)) {
-      meta.retryAfterMs = Math.max(retryAfter ?? 0, retry_after_ms);
-    }
-    if (res.status === 503 && error === 'EXEC_CONTROL_PUBLICATION_PENDING') {
-      const retryAfter = res.headers.get('retry-after')?.trim();
-      if (retryAfter && /^\d+$/.test(retryAfter)) {
-        meta.retryAfterMs = Math.min(Number(retryAfter) * 1000, Number.MAX_SAFE_INTEGER);
-      } else if (retryAfter) {
-        const retryAt = Date.parse(retryAfter);
-        if (Number.isFinite(retryAt)) meta.retryAfterMs = Math.max(0, retryAt - Date.now());
-      }
-    }
-    const agentSignIn = `Run \`${cliInvocation()} login\` and ask the account owner to approve it.`;
-    const agentMessage = error === 'PROJECT_AGENT_OPERATION_FORBIDDEN'
-      ? `This app connection cannot use that feature. ${agentSignIn}`
-      : error === 'PROJECT_AGENT_PROJECT_FORBIDDEN'
-        ? `This app is outside this connection or no longer available. ${agentSignIn}`
-        : undefined;
-    throw new CliApiError(
-      error ?? 'UNKNOWN',
-      agentMessage ?? (error === undefined && message === undefined
-        ? unclassifiedResponseMessage(res.status, text)
-        : message ?? 'Unknown error'),
-      res.status,
-      data ?? extraData,
-      hint,
-      meta,
-    );
+    throw responseRefusal(res.status, text, name => res.headers.get(name), parsed);
   }
 
   /** Like call(), but returns the raw response TEXT instead of JSON-parsing it
@@ -618,6 +574,75 @@ export class CliApiError extends Error {
     super(message);
     this.name = 'CliApiError';
   }
+}
+
+/** Decode a platform refusal without assuming the success body of this route is JSON. */
+export function responseRefusal(
+  status: number,
+  text: string,
+  readHeader: (name: string) => string | null | undefined,
+  parsed?: unknown,
+): CliApiError {
+  const retryAfter = retryAfterMs(readHeader('retry-after') ?? null);
+  const meta: CliApiErrorMeta = {
+    requestId: readHeader('x-request-id') ?? undefined,
+    traceId: readHeader('x-trace-id') ?? undefined,
+    retryAfterMs: retryAfter,
+  };
+  if (parsed === undefined) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return new CliApiError('INVALID_RESPONSE', `Non-JSON response (${status}): ${text.slice(0, 200)}`, status, undefined, undefined, meta);
+    }
+  }
+  const errBody = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as {
+    ok?: false;
+    error?: unknown;
+    message?: unknown;
+    data?: Record<string, unknown>;
+    hint?: unknown;
+    retry?: unknown;
+    retry_after_ms?: unknown;
+  };
+  const { ok: _ok, error: rawCode, message: rawMessage, data, hint, retry, retry_after_ms, ...extra } = errBody;
+  const error = typeof rawCode === 'string' && rawCode ? rawCode : undefined;
+  const message = typeof rawMessage === 'string' ? rawMessage : undefined;
+  const extraData = Object.keys(extra).length > 0 ? extra : undefined;
+  // `retry` is the platform's own verdict and it is a TOP-LEVEL field
+  // (worker errorResponse `opts.retry`), not part of `data`. It used to fall
+  // into the rest object and then be dropped whenever `data` was also
+  // present, so the platform said "retry, nothing changed" and the CLI
+  // stopped anyway.
+  if (typeof retry === 'boolean') meta.retry = retry;
+  if (typeof retry_after_ms === 'number' && Number.isFinite(retry_after_ms)) {
+    meta.retryAfterMs = Math.max(retryAfter ?? 0, retry_after_ms);
+  }
+  if (status === 503 && error === 'EXEC_CONTROL_PUBLICATION_PENDING') {
+    const retryAfter = readHeader('retry-after')?.trim();
+    if (retryAfter && /^\d+$/.test(retryAfter)) {
+      meta.retryAfterMs = Math.min(Number(retryAfter) * 1000, Number.MAX_SAFE_INTEGER);
+    } else if (retryAfter) {
+      const retryAt = Date.parse(retryAfter);
+      if (Number.isFinite(retryAt)) meta.retryAfterMs = Math.max(0, retryAt - Date.now());
+    }
+  }
+  const agentSignIn = `Run \`${cliInvocation()} login\` and ask the account owner to approve it.`;
+  const agentMessage = error === 'PROJECT_AGENT_OPERATION_FORBIDDEN'
+    ? `This app connection cannot use that feature. ${agentSignIn}`
+    : error === 'PROJECT_AGENT_PROJECT_FORBIDDEN'
+      ? `This app is outside this connection or no longer available. ${agentSignIn}`
+      : undefined;
+  return new CliApiError(
+    error ?? 'UNKNOWN',
+    agentMessage ?? (error === undefined && message === undefined
+      ? unclassifiedResponseMessage(status, text)
+      : message ?? 'Unknown error'),
+    status,
+    data ?? extraData,
+    typeof hint === 'string' ? hint : undefined,
+    meta,
+  );
 }
 
 /** Typed capture for interrupted bodies; headers alone never establish a mutation's outcome. */

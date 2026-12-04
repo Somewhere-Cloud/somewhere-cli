@@ -10,7 +10,7 @@ import { registerDbImport } from './db-import.js';
 import { registerDbRows } from './db-rows.js';
 import { Command } from 'commander';
 import ora from '../lib/spinner.js';
-import { ApiClient, CliApiError } from '../lib/client.js';
+import { ApiClient, CliApiError, responseRefusal } from '../lib/client.js';
 
 /** A background export (POST /v1/db/exports) as the platform reports it. */
 interface DbExport { id: string; state: string; plane?: string; size_bytes: number; tables: number; rows: number; exact: boolean | null; detail: string | null; consistency: string | null }
@@ -20,8 +20,6 @@ const sizeText = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} 
  * False when the platform does not offer background exports for this project (404): the caller then
  * reports the dump's own refusal, as before. */
 async function backgroundExport(client: ApiClient, projectId: string, plane: string | undefined, output: string | undefined, json: boolean, spinner: ReturnType<typeof ora> | null): Promise<boolean> {
-  // One machine-readable result: with --json the file goes to --output, never mixed with JSON on stdout.
-  if (json && !output) throw new Error('This database is exported in the background as a file: pass --output <file> with --json.');
   const wanted = plane ?? 'raw';
   if (spinner) spinner.text = 'The database is larger than one dump response; exporting it in the background…';
   let current: DbExport;
@@ -40,7 +38,8 @@ async function backgroundExport(client: ApiClient, projectId: string, plane: str
   // Checked before any byte is written: never save one plane's tables as the other's.
   if ((current.plane ?? 'raw') !== wanted) throw new Error(`The platform returned an export of the ${current.plane} tables, not the ${wanted} ones. Nothing was written.`);
   const response = await client.callStream('GET', `/db/exports/${encodeURIComponent(current.id)}/sql?project_id=${encodeURIComponent(projectId)}`, undefined, { timeoutMs: 4 * 60 * 60_000 });
-  if (!response.ok || !response.body) throw new Error(`Downloading the export failed (HTTP ${response.status}).`);
+  if (!response.ok) throw responseRefusal(response.status, await response.text(), name => response.headers.get(name));
+  if (!response.body) throw new Error('The export download returned an empty response.');
   const body = Readable.fromWeb(response.body as never);
   if (output) {
     // Private like the data it holds (0600), written beside the target and renamed over it only when complete.
@@ -195,23 +194,20 @@ export function registerDb(program: Command) {
         });
 
         if (!res.ok) {
-          type Refusal = { error?: string; data?: { background_export?: unknown } };
-          let refused: Refusal | null = null;
-          try { refused = JSON.parse(res.body) as Refusal; } catch { refused = null; }
+          const refusal = responseRefusal(res.status, res.body, name => res.headers[name]);
           // Too large for one response, in either plane: the background export copies it, but only when the
           // refusal itself says this project and credential can start one. Otherwise it is reported as sent.
-          if (res.status === 413 && refused?.data?.background_export === true && !opts.manifest
-            && ['DUMP_SIZE_LIMIT_EXCEEDED', 'DUMP_ROW_LIMIT_EXCEEDED', 'EXPORT_SIZE_LIMIT_EXCEEDED', 'EXPORT_ROW_LIMIT_EXCEEDED'].includes(refused.error ?? '')) {
-            if (await backgroundExport(client, projectId!, opts.plane, opts.output, Boolean(opts.json), spinner)) return;
+          if (res.status === 413 && refusal.data?.background_export === true && !opts.manifest
+            && ['DUMP_SIZE_LIMIT_EXCEEDED', 'DUMP_ROW_LIMIT_EXCEEDED', 'EXPORT_SIZE_LIMIT_EXCEEDED', 'EXPORT_ROW_LIMIT_EXCEEDED'].includes(refusal.code)) {
+            // Keep JSON and the SQL file separate. Do not start a job without a destination.
+            if (opts.json && !opts.output) {
+              const outputHint = 'This database is exported in the background as a file: pass --output <file> with --json.';
+              const hint = refusal.hint ? `${refusal.hint} ${outputHint}` : outputHint;
+              throw new CliApiError(refusal.code, refusal.message, refusal.statusCode, refusal.data, hint, refusal.meta);
+            }
+            if (await backgroundExport(client, projectId, opts.plane, opts.output, Boolean(opts.json), spinner)) return;
           }
-          spinner?.fail('Dump failed');
-          try {
-            const json = JSON.parse(res.body) as { error?: string; message?: string };
-            error(`${json.error ?? 'ERROR'}: ${json.message ?? res.body.slice(0, 200)}`);
-          } catch {
-            error(`HTTP ${res.status}: ${res.body.slice(0, 200)}`);
-          }
-          process.exit(1);
+          throw refusal;
         }
 
         // Checked before any file is created or any byte reaches stdout. An API that
@@ -270,7 +266,8 @@ export function registerDb(program: Command) {
         }
       } catch (err) {
         spinner?.fail('Dump failed');
-        error(err instanceof Error ? err.message : String(err), err);
+        const message = err instanceof CliApiError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err);
+        error(message, err);
         process.exit(1);
       }
     });

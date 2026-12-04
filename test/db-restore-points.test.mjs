@@ -2,14 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Actual built command against a local HTTP server: list, take and delete call
 // the platform's restore point routes and print what the platform returned.
 test('db restore-points lists, takes and deletes through the restore point routes', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'cli-db-restore-points-'));
+  const configDir = join(home, '.somewhere');
+  mkdirSync(configDir);
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ token: 'smt_fixture_only' }));
   const requests = [];
   let reply;
   let route = null;
@@ -18,7 +22,7 @@ test('db restore-points lists, takes and deletes through the restore point route
     requests.push({ path: req.url, method: req.method, body: raw ? JSON.parse(raw) : null });
     const r = route ? route(req) : reply;
     if (r.raw) return r.raw(res);
-    res.writeHead(r.status ?? 200, { 'content-type': r.type ?? 'application/json' });
+    res.writeHead(r.status ?? 200, { 'content-type': r.type ?? 'application/json', ...r.headers });
     res.end(typeof r.body === 'string' ? r.body : JSON.stringify(r.body));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -28,20 +32,11 @@ test('db restore-points lists, takes and deletes through the restore point route
     rmSync(home, { recursive: true, force: true });
   });
   async function command(args, sub = ['restore-points', '--project', 'fixture-project']) {
-    args = [...sub, ...args];
-    const script = `
-      import { Command } from 'commander';
-      import { registerDb } from './dist/commands/db.js';
-      import { saveConfig } from './dist/lib/config.js';
-      saveConfig({ token: 'smt_fixture_only', user: { email: 'fixture@example.test' } });
-      const p = new Command(); registerDb(p);
-      await p.parseAsync(['node', 'somewhere', 'db', ...JSON.parse(process.env.FIXTURE_ARGS)]);
-    `;
-    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-      cwd: new URL('..', import.meta.url),
-      env: { ...process.env, HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home,
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/index.js', import.meta.url)), 'db', ...sub, ...args], {
+      cwd: home,
+      env: { ...process.env, SOMEWHERE_CONFIG_DIR: configDir, SOMEWHERE_NO_UPDATE_CHECK: '1', SOMEWHERE_NO_NOTIFICATIONS: '1',
         SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`,
-        FIXTURE_ARGS: JSON.stringify(args), NO_COLOR: '1' },
+        NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '', stderr = '';
@@ -151,21 +146,33 @@ test('db restore-points lists, takes and deletes through the restore point route
   const before = requests.length;
   route = (req) => req.url === '/v1/db/dump' ? { status: 413, body: { ok: false, error: 'DUMP_SIZE_LIMIT_EXCEEDED', message: 'too large', data: { background_export: true } } } : { body: { ok: true, data: { export: ex } } };
   r = await command([], ['dump', '--project', 'fixture-project', '--json']);
-  assert.notEqual(r.status, 0); assert.match(r.stdout + r.stderr, /pass --output <file> with --json/);
+  assert.equal(r.status, 1);
+  assert.equal(JSON.parse(r.stdout).error, 'DUMP_SIZE_LIMIT_EXCEEDED');
+  assert.match(JSON.parse(r.stdout).hint, /pass --output <file> with --json/);
   assert.ok(!requests.slice(before).some((q) => q.path === '/v1/db/exports'), 'nothing started');
   route = null;
 
   // Review 4: background export not offered (the refusal carries no background_export), in every flag
   // combination and plane: the dump's own refusal exactly as sent, no second request, nothing written.
   for (const [code, plane] of [['DUMP_SIZE_LIMIT_EXCEEDED', undefined], ['DUMP_ROW_LIMIT_EXCEEDED', 'raw'], ['EXPORT_SIZE_LIMIT_EXCEEDED', 'managed'], ['EXPORT_ROW_LIMIT_EXCEEDED', 'managed']]) {
-    const message = `${code}: the platform's own sentence.`;
+    const message = 'The tables are larger than one dump holds.';
     for (const flags of [[], ['--json'], ['--json', '--output', join(home, 'j.sql')], ['--output', join(home, 'o.sql')]]) {
       const start = requests.length;
-      route = () => ({ status: 413, body: { ok: false, error: code, message } });
+      route = () => ({
+        status: 413,
+        headers: { 'x-request-id': 'fixture-request' },
+        body: { ok: false, error: code, message, retry: false },
+      });
       r = await command([], ['dump', '--project', 'fixture-project', ...(plane ? ['--plane', plane] : []), ...flags]);
       const label = `${code} ${plane ?? '(default plane)'} ${flags.join(' ') || '(no flags)'}`;
-      assert.notEqual(r.status, 0, label);
-      assert.ok((r.stdout + r.stderr).includes(`${code}: ${message}`), `${label}: ${r.stdout + r.stderr}`);
+      assert.equal(r.status, 1, label);
+      if (flags.includes('--json')) {
+        assert.deepEqual(JSON.parse(r.stdout), { ok: false, error: code, message, request_id: 'fixture-request', retry: false }, label);
+      } else {
+        assert.equal(r.stdout, '', label);
+        assert.ok(r.stderr.includes(`${code}: ${message}`), `${label}: ${r.stderr}`);
+        assert.match(r.stderr, /fixture-request/, label);
+      }
       assert.doesNotMatch(r.stdout + r.stderr, /--output|Endpoint not found|FORBIDDEN|background/i, label);
       assert.deepEqual(requests.slice(start).map((q) => q.path), ['/v1/db/dump'], `${label}: one request`);
       assert.deepEqual(readdirSync(home).filter((f) => ['j.sql', 'o.sql'].includes(f) || f.endsWith('.tmp')), [], label);
@@ -181,6 +188,16 @@ test('db restore-points lists, takes and deletes through the restore point route
   assert.match(r.stdout + r.stderr, /DUMP_SIZE_LIMIT_EXCEEDED: The SQL tables are larger than one dump holds\./);
   assert.doesNotMatch(r.stdout + r.stderr, /Endpoint not found/);
   assert.deepEqual(readdirSync(home).filter((f) => f === 'off.sql' || f.endsWith('.tmp')), []);
+
+  // A refused download returns the download's code and does not create the destination.
+  route = (req) => req.url === '/v1/db/dump' ? { status: 413, body: { ok: false, error: 'DUMP_SIZE_LIMIT_EXCEEDED', message: 'too large', data: { background_export: true } } }
+    : req.url === '/v1/db/exports' ? { status: 202, body: { ok: true, data: { export: ex } } }
+    : { status: 404, body: { ok: false, error: 'NOT_FOUND', message: 'The export is no longer available.' } };
+  r = await command([], ['dump', '--project', 'fixture-project', '--json', '--output', join(home, 'unavailable.sql')]);
+  assert.equal(r.status, 1);
+  assert.deepEqual(JSON.parse(r.stdout), { ok: false, error: 'NOT_FOUND', message: 'The export is no longer available.' });
+  assert.ok(!readdirSync(home).includes('unavailable.sql'));
+
   // Review 3: a download interrupted mid-stream (some bytes written, then the connection drops) leaves no file.
   route = (req) => req.url === '/v1/db/dump' ? { status: 413, body: { ok: false, error: 'DUMP_SIZE_LIMIT_EXCEEDED', message: 'too large', data: { background_export: true } } }
     : req.url.startsWith('/v1/db/exports/cp_fixture/sql') ? { raw: (res) => { res.writeHead(200, { 'content-type': 'application/sql', 'content-length': '100000' }); res.write('CREATE TABLE t (x);\n'.repeat(50)); setTimeout(() => res.destroy(), 50); } }

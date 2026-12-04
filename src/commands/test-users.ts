@@ -106,7 +106,7 @@ export function registerTestUsers(program: Command): void {
     .option('-p, --project <project>', 'Project slug or ID; must be the project this folder is linked to (run from the project folder)')
     .option('--origin <url>', 'Only the project\'s production origin is supported; anything else is refused')
     .option('--replace', 'First remove the test users this folder recorded (as cleanup does), then prepare these; use it when a saved session stopped working')
-    .option('--json', 'Print the manifest and browser data contract digest as JSON')
+    .option('--json', 'Print prepared actor IDs, the manifest and the browser data contract digest as JSON')
     .addHelpText('after', [
       '',
       'From the linked project folder, run somewhere test-users prepare alice. It writes .somewhere/test/<actor>.state.json (a standard Playwright storageState) and manifest.json.',
@@ -197,8 +197,9 @@ export function registerTestUsers(program: Command): void {
       writeManifest(target.root, manifest);
 
       if (opts.json) {
-        if (failure) fail(opts, failure, { manifest, state_dir: TEST_STATE_DIR, created: manifest.actors.length, requested: specs.length });
-        else printJson({ manifest, state_dir: TEST_STATE_DIR, gitignore, contract_digest: contractDigest });
+        const actors = manifest.actors.map(({ name, user_id }) => ({ name, user_id }));
+        if (failure) fail(opts, failure, { actors, manifest, state_dir: TEST_STATE_DIR, created: actors.length, requested: specs.length });
+        else printJson({ actors, manifest, state_dir: TEST_STATE_DIR, gitignore, contract_digest: contractDigest });
         return;
       }
       for (const actor of manifest.actors) {

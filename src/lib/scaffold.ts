@@ -20,6 +20,7 @@ import { sha256, type BaseFiles } from './base-files.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
 
 export const SCAFFOLD_TSCONFIG_FILENAME = 'tsconfig.json';
+export const STARTER_VITE_VERSION = '7.2.2';
 export const SCAFFOLD_PACKAGE_FILENAME = 'package.json';
 export const SCAFFOLD_GITIGNORE_FILENAME = '.gitignore';
 

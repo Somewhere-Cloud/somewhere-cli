@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
+import { printJsonLine } from '../lib/output.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { prepareRunner, runTests } from '../lib/test-run.js';
 import { mark, markProcessStart } from '../lib/test-timeline.js';
@@ -51,7 +52,7 @@ export function registerTest(program: Command): void {
         }
         mark('cli:exit');
         const summary = deployChecksSummary(check);
-        if (opts.json) process.stdout.write(JSON.stringify(checksJsonReport(check)) + '\n');
+        if (opts.json) printJsonLine(checksJsonReport(check));
         else process.stdout.write(formatChecksReport(check).join('\n') + '\n');
         process.exitCode = checkSummaryExitCode(summary);
         return;
@@ -73,7 +74,7 @@ export function registerTest(program: Command): void {
         if (results.length) recordScriptResults(root, results, Boolean(opts.failed));
         mark('cli:exit');
         const failed = results.filter((result) => !result.ok).length;
-        if (opts.json) process.stdout.write(JSON.stringify({ passed: results.length - failed, failed, scripts: results }, null, 2) + '\n');
+        if (opts.json) printJsonLine({ passed: results.length - failed, failed, scripts: results });
         else process.stdout.write('\n' + describeScriptResults(results, { verbose: Boolean(opts.verbose) }).join('\n') + '\n');
         process.exitCode = failed || !results.length ? 1 : 0;
         return;

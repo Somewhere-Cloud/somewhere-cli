@@ -980,6 +980,17 @@ export async function readPublishConsent(publishFirst: boolean): Promise<Publish
   return ok === true ? 'granted' : 'declined';
 }
 
+async function reportCloudDevUnavailable(client: ApiClient, json?: boolean): Promise<void> {
+  const message = cloudDevUnavailableMessage(await readPreviewPlanNames(client));
+  if (json) printJsonError('CLOUD_DEV_NOT_ENABLED', message);
+  else {
+    error(message);
+    info('Nothing was created or changed — whatever is live stays live.');
+    info(`\`${cliInvocation()} deploy\` publishes to production on any plan, and \`${cliInvocation()} dev\` runs the same app on your machine.`);
+  }
+  process.exitCode = 1;
+}
+
 async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; json?: boolean; once?: boolean; new?: boolean }) {
   const token = getToken();
   const client = new ApiClient(token);
@@ -996,7 +1007,16 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     projectId = config.project_id;
     subdomain = config.subdomain;
   }
-  // Before any request: a credentials file the source names refuses here.
+  // The project read supplies the same entitlement as project_get, without
+  // starting an MCP session. An unknown result still follows the existing
+  // entitlement and release checks before any upload.
+  const project = await client.call<{ cloud_dev_allowed?: boolean }>('GET', `/projects/${encodeURIComponent(projectId)}`).catch(() => null);
+  const previewAllowed = typeof project?.cloud_dev_allowed === 'boolean' ? project.cloud_dev_allowed : null;
+  if (previewAllowed === false) {
+    await reportCloudDevUnavailable(client, opts.json);
+    return;
+  }
+  // A credentials file the source names refuses before upload.
   const collected = collectFiles(cwd);
   const sensitiveRefusal = sensitiveReferenceRefusal(collected);
   if (sensitiveRefusal) {
@@ -1068,7 +1088,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   if (expectedPreviewId === null) try {
     const resolved = await resolveBaseRelease({
       sourceBase: readSourceBase(loadProjectConfig(cwd), projectId),
-      cloudDevAllowed: () => phase('Checking preview access', () => readCloudDevAllowed(projectId)),
+      cloudDevAllowed: () => phase('Checking preview access', async () => previewAllowed ?? readCloudDevAllowed(projectId)),
       readBaseReleaseState: () => phase('Checking the production release', () => readBaseReleaseState(projectId)),
       confirmPublish: () => readPublishConsent(opts.publishFirst === true),
       announce: opts.json ? () => {} : info,
@@ -1102,15 +1122,8 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       process.exit(1);
     }
     if (err instanceof CloudDevUnavailableError) {
-      const message = cloudDevUnavailableMessage(await readPreviewPlanNames(client));
-      if (opts.json) {
-        printJsonError(err.code, message);
-        process.exit(1);
-      }
-      error(message);
-      info('Nothing was created or changed — whatever is live stays live.');
-      info(`\`${cliInvocation()} deploy\` publishes to production on any plan, and \`${cliInvocation()} dev\` runs the same app on your machine.`);
-      process.exit(1);
+      await reportCloudDevUnavailable(client, opts.json);
+      return;
     }
     if (err instanceof BaseReleaseUnknownError) {
       if (err.code === 'PROJECT_NOT_FOUND') {

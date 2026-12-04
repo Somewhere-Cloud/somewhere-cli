@@ -184,6 +184,7 @@ test('browser --json reports an unhealthy linked-directory URL as EYES passed:fa
     assert.equal(result.stderr, '');
     // The default report prints a `dom:` count, so every call asks for the map.
     assert.deepEqual(browserBody, { url: 'https://third-party.test/missing', include: ['dom'] });
+    assert.equal(result.stdout.trimEnd().split('\n').length, 1);
     const payload = JSON.parse(result.stdout);
     assert.equal(payload.passed, false);
     assert.equal(payload.failed_requests.length, 1);

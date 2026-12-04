@@ -125,7 +125,7 @@ test('wrong-account preview emits only a typed refusal and never the caller proj
   );
 });
 
-async function runTypedPreviewRefusal({ projectData, statusData, expected, sourceBase }) {
+async function runTypedPreviewRefusal({ projectData, statusData, expected, sourceBase, restEntitlement = false }) {
   const home = mkdtempSync(join(tmpdir(), 'sw-preview-typed-home-'));
   const source = mkdtempSync(join(tmpdir(), 'sw-preview-typed-source-'));
   mkdirSync(join(home, '.somewhere'), { recursive: true });
@@ -148,6 +148,10 @@ async function runTypedPreviewRefusal({ projectData, statusData, expected, sourc
     req.on('end', () => {
       const url = new URL(req.url, 'http://local');
       requests.push({ method: req.method, path: url.pathname });
+      if (restEntitlement && req.method === 'GET' && url.pathname === '/v1/projects/preview-project') {
+        sendJson(res, { ok: true, data: projectData });
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/v1/projects/preview-project/notices') {
         sendJson(res, { ok: true, data: { project_id: 'preview-project', notices: [] } });
         return;
@@ -205,6 +209,7 @@ async function runTypedPreviewRefusal({ projectData, statusData, expected, sourc
     false,
     'a typed preview refusal must happen before a deploy write',
   );
+  return requests;
 }
 
 test('preview --json preserves the typed plan refusal', async () => {
@@ -230,4 +235,20 @@ test('preview --json preserves the typed publish-consent refusal', async () => {
       message: 'This project has never been published, so a preview has no live version to build on. Re-run with --publish-first to publish deliberately. Nothing was created or changed.',
     },
   });
+});
+
+test('a known plan refusal skips notices and the deploy-status session', async () => {
+  const requests = await runTypedPreviewRefusal({
+    restEntitlement: true,
+    projectData: { cloud_dev_allowed: false },
+    expected: {
+      ok: false,
+      error: 'CLOUD_DEV_NOT_ENABLED',
+      message: "`somewhere preview` is not included in this account's plan. Plans that include hosted previews are listed at https://somewhere.cloud/pricing.",
+    },
+  });
+  assert.deepEqual(requests, [
+    { method: 'GET', path: '/v1/projects/preview-project' },
+    { method: 'GET', path: '/v1/pricing' },
+  ]);
 });

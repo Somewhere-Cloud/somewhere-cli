@@ -83,7 +83,7 @@ const WAIT_POLL_INTERVAL_MS = 1000;
 const JOB_SUCCESS_STATUS = 'complete';
 const JOB_FAILURE_STATUSES = new Set(['failed', 'cancelled']);
 
-const CRON_RUN_UNAVAILABLE = 'Cron run is not available on this platform version yet.';
+const CRON_RUN_UNAVAILABLE = 'This platform version does not serve cron run.';
 
 function parsePayload(value: string | undefined): Record<string, unknown> | undefined {
   if (value === undefined) return undefined;

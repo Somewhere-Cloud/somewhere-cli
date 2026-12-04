@@ -33,7 +33,7 @@ interface EmailTestInboxResult {
   limit?: number;
 }
 
-const TEST_INBOX_UNAVAILABLE = 'Test inbox is not available on this platform version yet.';
+const TEST_INBOX_UNAVAILABLE = 'This platform version does not serve the test inbox.';
 
 function parseTestInbox(value: unknown): EmailTestInboxResult {
   const data = unwrapPlatformData(value);

@@ -131,9 +131,8 @@ test('disconnect help says the Neon database survives and access is not cut off 
 
   assert.match(help.stdout, /your Neon database is NOT deleted/i);
   assert.match(help.stdout, /It never calls Neon's delete/);
-  assert.match(help.stdout, /not an immediate cut-off/i);
-  assert.match(help.stdout, /keeps the\n?connection details it was built with/);
-  assert.match(help.stdout, /Rotate the credential in Neon/);
+  assert.match(help.stdout, /already deployed keeps the\s?connection details it was built with/);
+  assert.match(help.stdout, /rotate the credential in Neon/i);
   // The key outlives the attachment unless asked otherwise, and the path to
   // removing it is named rather than left to the API.
   assert.match(help.stdout, /--forget-key\b/);

@@ -265,7 +265,7 @@ export function registerDb(program: Command) {
         if (truncated && !opts.json) {
           // stderr for the same reason (applies to the piped-dump path).
           process.stderr.write(
-            yellow(`⚠ Per-table row cap hit on: ${truncated} — contact support for a streaming dump if needed.`) + '\n',
+            yellow(`⚠ Per-table row cap reached on: ${truncated}. Read those tables in pages with \`somewhere db rows <table>\`.`) + '\n',
           );
         }
       } catch (err) {

@@ -45,7 +45,7 @@ const UI_MODES: readonly { id: InitUiMode; summary: string }[] = [
 
 // Listed so an agent reading the catalog does not invent them from scratch.
 const NOT_OFFERED: readonly { id: string; reason: string }[] = [
-  { id: 'private-files', reason: `Not offered by init yet; see \`${cliInvocation()} docs declared-files\`.` },
+  { id: 'private-files', reason: `Add it by hand: \`${cliInvocation()} docs declared-files\`.` },
   { id: 'oauth', reason: `Not a module: every auth starter has it. List \`google\`, \`github\` or \`discord\` in \`SIGN_IN_PROVIDERS\` (src/config.ts); the buttons and \`/auth/callback\` page are already wired. See \`${cliInvocation()} docs auth-client\`.` },
   { id: 'mfa', reason: 'Not generated.' },
   { id: 'payments', reason: `Not generated. See \`${cliInvocation()} docs payments\`.` },

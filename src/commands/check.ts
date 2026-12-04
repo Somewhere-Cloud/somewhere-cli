@@ -166,8 +166,8 @@ export function formatCompileOnlySuccess(totalFiles: number, totalBytes: number,
   return [
     `Platform compile passed. ${dim(`(${totalFiles} files, ${formatBytes(totalBytes)})`)}`,
     dim('Runtime behavior, auth, data access, and user flows were not exercised.'),
-    'Next: deploy, then run your app\'s tests with `somewhere test`.',
     dim(`Unsure about a platform contract? Run \`${cliInvocation()} advisor "<question>"\`.`),
+    `Next: deploy, run your app’s own tests with \`npm test\`, then read the platform checks with \`${cliInvocation()} test\`.`,
   ];
 }
 

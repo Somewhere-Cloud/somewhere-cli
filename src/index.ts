@@ -68,6 +68,20 @@ import { helpSummary } from './lib/help-summary.js';
 import { decidePin, npmReportedError, npmVersionNotFound, pinnedNpx, PINNED_CHILD_ENV } from './lib/project-pin.js';
 import { CLI_VERSION } from './lib/version.js';
 
+const UNKNOWN_COMMAND_HINTS = new Map([
+  ['delete', 'project delete <name-or-id>'],
+  ['remove', 'project delete <name-or-id>'],
+  ['rm', 'project delete <name-or-id>'],
+  ['destroy', 'project delete <name-or-id>'],
+  ['log', 'logs [project]'],
+]);
+
+function unknownCommandHint(message: string, rootCommand: string | undefined): string {
+  const unknown = /^error: unknown command '([^']+)'/.exec(message)?.[1] ?? undefined;
+  const usage = unknown && unknown === rootCommand ? UNKNOWN_COMMAND_HINTS.get(unknown) : undefined;
+  return usage ? `${message.trimEnd()}\nRun \`${cliInvocation()} ${usage}\`.\n` : message;
+}
+
 export async function runCli(): Promise<void> {
   // Run a project's pinned CLI from its dependencies or npm's cache.
   const pinned = decidePin(process.cwd(), CLI_VERSION, process.argv, process.env);
@@ -123,6 +137,9 @@ export async function runCli(): Promise<void> {
     .name(cliInvocation())
     .description(`CLI for somewhere.cloud. Run ${cliInvocation()} init first, then read generated AGENTS.md: call shapes and access patterns for a typical app; docs are for exceptions.`)
     .version(pkg.version);
+  program.configureOutput({
+    outputError: (message, write) => write(unknownCommandHint(message, program.args[0])),
+  });
 
   recordLastRun(pkg.version);
   const jsonOutputRequested = process.argv.includes('--json');
@@ -257,7 +274,8 @@ export async function runCli(): Promise<void> {
   } catch (err) {
     if (jsonOutputRequested && err instanceof CommanderError) {
       if (err.code !== 'commander.helpDisplayed' && err.code !== 'commander.version') {
-        printJsonError('USAGE_ERROR', stripAnsi(err.message.replace(/^error:\s*/i, '')));
+        const message = unknownCommandHint(err.message, program.args[0]);
+        printJsonError('USAGE_ERROR', stripAnsi(message.replace(/^error:\s*/i, '').trimEnd()));
         process.exitCode = err.exitCode || 1;
       }
     } else if (err instanceof Error) {

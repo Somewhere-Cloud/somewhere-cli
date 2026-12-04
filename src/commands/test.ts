@@ -64,8 +64,12 @@ export function registerTest(program: Command): void {
         .then((line) => { if (line) process.stderr.write(line + '\n'); });
       // No specs: the project's tests are ordinary scripts, each its own verdict.
       if (files.length ? files.every(isScript) : !hasSpecFiles(root)) {
-        const unsupported = [opts.preview && '--preview', opts.phone && '--phone', opts.grep && '--grep', opts.workers !== '5' && '--workers'].filter(Boolean);
-        if (unsupported.length) throw new Error(`${unsupported.join(', ')} apply to tests/**/*.spec.ts. A script chooses its own target and checks (openAppTest({ preview: true }) for a preview).`);
+        if (opts.preview) {
+          throw new Error('--preview is for Playwright specs (tests/**/*.spec.ts). '
+            + 'In your test script, use `openTestApp({ preview: true })`. Then run `npm test` for the starter or `node tests/<file>.mjs` for an individual script.');
+        }
+        const unsupported = [opts.phone && '--phone', opts.grep && '--grep', opts.workers !== '5' && '--workers'].filter(Boolean);
+        if (unsupported.length) throw new Error(`Only Playwright specs (tests/**/*.spec.ts) support ${unsupported.join(', ')}. A test script chooses its own checks.`);
         const scripts = opts.failed ? lastFailedScripts(root) : listScripts(root, files);
         if (opts.failed && !scripts.length) throw new Error('No failed scripts are recorded from the last run here; run somewhere test.');
         if (opts.failFast) process.env.SW_TEST_FAIL_FAST = '1';

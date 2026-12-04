@@ -336,7 +336,7 @@ export function registerPreview(program: Command) {
         + `mail is captured, never sent (\`${cliInvocation()} preview mail\`). Copied rows private to a production user are not visible `
         + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
         + 'built-in teams work with the preview\'s own users (invitations are captured). '
-        + 'Test your change in the preview before you promote it: `somewhere test --preview`. '
+        + 'For starter tests, use `openTestApp({ preview: true })` in the script and run `npm test`. For Playwright specs, run `somewhere test --preview`. '
         + 'Schedules, rooms and AI run on the live app '
         + `(${cliInvocation()} docs dev-environments lists what runs in production). `
         + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '

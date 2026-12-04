@@ -33,12 +33,24 @@ export function liveRefusal(err: unknown): LiveRefusal | null {
 }
 
 /**
- * The plain statement for a live refusal. The platform's own message already says it when it begins with
- * "This version is live"; any other message is the reason, framed so it never reads as "nothing happened".
+ * A live release whose publication is still finishing (503 EXEC_CONTROL_PUBLICATION_PENDING): nothing failed,
+ * so the platform's message, which says what is true and what to do, is printed as written.
  */
-export function formatLiveRefusalMessage(message: string): string {
+export const PUBLICATION_PENDING = 'EXEC_CONTROL_PUBLICATION_PENDING';
+
+/** The spinner's one-line headline for a live refusal. */
+export function liveRefusalHeadline(code: string): string {
+  return code === PUBLICATION_PENDING ? 'Live; the deploy is still finishing' : 'Live, but this version failed its check';
+}
+
+/**
+ * The plain statement for a live refusal. The platform's own message already says it when it begins with
+ * "This version is live", or when the publication is only pending; any other message is the reason, framed
+ * so it never reads as "nothing happened".
+ */
+export function formatLiveRefusalMessage(message: string, code?: string): string {
   const text = message.trim();
-  if (/^This version is live\b/.test(text)) return text;
+  if (code === PUBLICATION_PENDING || /^This version is live\b/.test(text)) return text;
   const nextStep = /\bDeploy a (corrected|working) version\b|\bA deploy of a working version\b/i.test(text)
     ? '' : ' Deploy a corrected version to replace it.';
   return `This version is live, but it failed its check and could not be switched back automatically: ${text}${nextStep}`;

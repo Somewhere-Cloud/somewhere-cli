@@ -30,7 +30,7 @@ import {
 } from '../lib/surface-counts.js';
 import { promotedDataNotes } from '../lib/promote-handoff.js';
 import { saveSourceBase } from '../lib/config.js';
-import { formatLiveRefusalMessage, liveRefusal } from '../lib/live-refusal.js';
+import { formatLiveRefusalMessage, liveRefusal, liveRefusalHeadline } from '../lib/live-refusal.js';
 import { saveBaseFiles } from '../lib/base-files.js';
 import { clearPreviewRecord, loadPreviewRecord } from '../lib/preview-record.js';
 
@@ -375,12 +375,12 @@ export function registerPromote(program: Command) {
         const live = liveRefusal(err);
         if (live && err instanceof CliApiError) {
           const envelope = platformErrorEnvelope(err);
-          const liveMessage = formatLiveRefusalMessage(envelope?.message ?? err.message);
+          const liveMessage = formatLiveRefusalMessage(envelope?.message ?? err.message, err.code);
           if (opts.json) {
             printJsonError(err.code, liveMessage, { ...(envelope?.extra ?? {}), live: true, deployment_outcome: 'live', release_id: live.releaseId });
             process.exit(1);
           }
-          spinner?.fail('Live, but this version failed its check');
+          spinner?.fail(liveRefusalHeadline(err.code));
           error(`${liveMessage} ${dim(`[${err.code}, HTTP ${err.statusCode}]`)}`);
           if (deployStateEntry) info(`Production now serves this version: run \`${cliInvocation()} pull\` before the next preview or deploy here (it keeps your edits).`);
           if (reference) info(dim(`Reference: ${reference}`));

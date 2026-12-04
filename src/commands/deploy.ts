@@ -20,7 +20,7 @@ import prompts from 'prompts';
 import ora, { type Ora } from '../lib/spinner.js';
 import { ApiClient, CliApiError, formatErrorReference, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { awaitPostLiveRender, POST_LIVE_RENDER_STILL_RUNNING, type PostLiveRenderRecord } from '../lib/post-live-render.js';
-import { formatLiveRefusalMessage, liveRefusal } from '../lib/live-refusal.js';
+import { formatLiveRefusalMessage, liveRefusal, liveRefusalHeadline } from '../lib/live-refusal.js';
 import { isBuildError, renderBuildError } from '../lib/build-errors.js';
 import {
   cliConfigDir,
@@ -1853,7 +1853,7 @@ export function registerDeploy(program: Command) {
           }
           rememberDeployedBase(live.releaseId);
           const envelope = platformErrorEnvelope(err);
-          const message = formatLiveRefusalMessage(envelope?.message ?? err.message);
+          const message = formatLiveRefusalMessage(envelope?.message ?? err.message, err.code);
           const liveUrl = answered?.url ? httpsOrigin(answered.url) : null;
           if (opts.json) {
             printJsonError(err.code, message, {
@@ -1866,7 +1866,7 @@ export function registerDeploy(program: Command) {
               base_recorded: Boolean(projectId),
             });
           } else {
-            spinner?.fail('Live, but this version failed its check');
+            spinner?.fail(liveRefusalHeadline(err.code));
             error(`${message} ${dim(err.statusCode ? `[${err.code}, HTTP ${err.statusCode}]` : `[${err.code}]`)}`);
             if (liveUrl) info(`Live at ${teal(liveUrl)}`);
             if (projectId) info(`This folder now starts from ${version !== null ? `v${version}` : 'this version'}, so the next \`${cliInvocation()} deploy\` here replaces it without --force.`);

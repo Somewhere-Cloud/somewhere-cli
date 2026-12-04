@@ -179,3 +179,27 @@ test('a refusal that left production as it was keeps the old base and the failed
     assert.equal(JSON.parse(json.stdout).live, undefined);
   });
 });
+
+// A live release whose sign-in setup is still finishing (503 EXEC_CONTROL_PUBLICATION_PENDING) did not fail:
+// the platform's message and code are printed as written, never the "failed its check" frame.
+const PENDING_MESSAGE = 'This deploy is live (release rel_new, version 8): its files are published. The app\'s sign-in setup is still finishing, and the deploy completes on its own, with no further deploy.';
+const PENDING_503 = {
+  ok: false, error: 'EXEC_CONTROL_PUBLICATION_PENDING', message: PENDING_MESSAGE, retry: false,
+  data: { release_id: 'rel_new', active_release_id: 'rel_new', version: 8, base_release_id: 'rel_old' },
+};
+
+test('a pending publication prints the platform\'s text and code, not a failed check, and still records the base', async () => {
+  assert.equal(formatLiveRefusalMessage(PENDING_MESSAGE, 'EXEC_CONTROL_PUBLICATION_PENDING'), PENDING_MESSAGE);
+  const f = fixture(); const srv = server({ answers: [{ http: 503, body: PENDING_503 }] });
+  await withServer(srv.handler, async (apiUrl) => {
+    const r = await deploy(f, apiUrl);
+    const out = r.stdout + r.stderr;
+    assert.match(out, /its files are published\. The app's sign-in setup is still finishing/);
+    assert.match(out, /EXEC_CONTROL_PUBLICATION_PENDING, HTTP 503/);
+    assert.doesNotMatch(out, /failed its check|Deploy a corrected version|Deploy failed/);
+    assert.equal(link(f).source_base.release_id, 'rel_new');
+    const json = JSON.parse((await deploy(f, apiUrl, ['--json'])).stdout);
+    assert.equal(json.error, 'EXEC_CONTROL_PUBLICATION_PENDING');
+    assert.equal(json.message, PENDING_MESSAGE);
+  });
+});

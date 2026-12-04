@@ -19,10 +19,10 @@ import {
 /** `inbox` without --since reads the last 10 minutes: an address from `address` is new, so nothing older exists. */
 const INBOX_DEFAULT_WINDOW_MS = 10 * 60_000;
 
-interface Target { client: ApiClient; root: string; projectId: string; subdomain: string; origin: string; host: string }
+interface Target { client: ApiClient; root: string; projectId: string; subdomain: string }
 
 /** The current folder must be linked to the target project: state never lands anywhere else. */
-async function resolveTarget(projectOpt: string | undefined, originOpt?: string): Promise<Target> {
+async function resolveTarget(projectOpt: string | undefined): Promise<Target> {
   const root = process.cwd();
   const linked = loadProjectConfig(root);
   if (!linked?.project_id) {
@@ -35,9 +35,12 @@ async function resolveTarget(projectOpt: string | undefined, originOpt?: string)
   if (project.id !== linked.project_id) {
     throw Object.assign(new Error(`This folder is linked to ${linked.project_id}, not ${project.id}. Run it from that project's folder.`), { code: 'PROJECT_FOLDER_MISMATCH' });
   }
-  const urls = await client.call<{ prod_fallback?: string }>('GET', `/projects/${encodeURIComponent(project.id)}/urls`);
-  const { origin, host } = productionOrigin(urls?.prod_fallback, originOpt);
-  return { client, root, projectId: project.id, subdomain: project.subdomain, origin, host };
+  return { client, root, projectId: project.id, subdomain: project.subdomain };
+}
+
+async function resolveOrigin(target: Target, requested?: string) {
+  const urls = await target.client.call<{ prod_fallback?: string }>('GET', `/projects/${encodeURIComponent(target.projectId)}/urls`);
+  return productionOrigin(urls?.prod_fallback, requested);
 }
 
 function fail(opts: { json?: boolean }, cause: unknown, extra?: Record<string, unknown>): void {
@@ -56,17 +59,24 @@ async function removeRecorded(target: Target, manifest: TestManifest, keepState:
   if (manifest.project_id !== target.projectId) throw Object.assign(new Error(`The manifest belongs to ${manifest.project_id}, not ${target.projectId}.`), { code: 'PROJECT_FOLDER_MISMATCH' });
   const ids = manifest.actors.map((actor) => actor.user_id);
   let deleteError: string | null = null;
+  let live: Set<string> | null = null;
   try {
-    await target.client.call('DELETE', '/auth/test-users', { project_id: target.projectId, ids });
+    const receipt = await target.client.call<{ deleted?: number; ids?: string[] }>('DELETE', '/auth/test-users', { project_id: target.projectId, ids });
+    const confirmed = receipt?.ids;
+    if (receipt?.deleted === ids.length && Array.isArray(confirmed) && confirmed.length === ids.length
+      && ids.every(id => confirmed.includes(id))) live = new Set();
   } catch (cause) {
     deleteError = cause instanceof CliApiError ? `${cause.code}: ${cause.message}` : cause instanceof Error ? cause.message : String(cause);
   }
-  // Read back rather than trusting the delete response.
-  let live: Set<string> | null = null;
-  try {
-    const listed = await target.client.call<{ identities?: Array<{ id?: string }> }>('GET', '/auth/test-users', undefined, { project_id: target.projectId });
-    live = new Set((listed?.identities ?? []).map((item) => String(item.id)));
-  } catch { live = null; }
+  // An incomplete or failed DELETE still needs readback before removing any local state.
+  if (!live) {
+    try {
+      const listed = await target.client.call<{ identities?: Array<{ id?: string }> }>('GET', '/auth/test-users', undefined, { project_id: target.projectId });
+      if (Array.isArray(listed?.identities) && listed.identities.every(item => typeof item?.id === 'string')) {
+        live = new Set(listed.identities.flatMap(item => item.id ?? []));
+      }
+    } catch { /* The state stays recorded when the outcome is unknown. */ }
+  }
   const removed = live ? ids.filter((id) => !live!.has(id)) : [];
   const remaining = live ? ids.filter((id) => live!.has(id)) : [];
   const unknown = live ? [] : ids;
@@ -123,13 +133,15 @@ export function registerTestUsers(program: Command): void {
       let specs;
       try { specs = parseActorSpecs(actorValues); } catch (cause) { fail(opts, cause); return; }
       let target: Target;
-      try { target = await resolveTarget(opts.project, opts.origin); } catch (cause) { fail(opts, cause); return; }
+      try { target = await resolveTarget(opts.project); } catch (cause) { fail(opts, cause); return; }
       const dir = stateDir(target.root);
       let existing: TestManifest | null = null;
       try { existing = readManifest(target.root); } catch (cause) { fail(opts, cause); return; }
+      let address: Awaited<ReturnType<typeof resolveOrigin>> | undefined;
       if (existing && existing.actors.length && opts.replace) {
         // One step back to working users after a crashed run left a rotated, unsaved session (feature builds, Dec 1).
         try {
+          address = await resolveOrigin(target, opts.origin);
           const removed = await removeRecorded(target, existing, false);
           if (removed.left.length) {
             fail(opts, Object.assign(new Error(`${removed.left.length} recorded test user(s) could not be removed${removed.deleteError ? ` (${removed.deleteError})` : ''}, so none were replaced. Run the same command again.`), { code: 'TEST_USERS_NOT_CLEANED' }));
@@ -144,23 +156,25 @@ export function registerTestUsers(program: Command): void {
         fail(opts, Object.assign(new Error(`${TEST_STATE_DIR}/${MANIFEST_FILE} still records ${existing.actors.length} test user(s) from run ${existing.run_id}. If their saved sessions still sign in, keep using them. If a session stopped working (a run that crashed or shared one state file signs the user out for good), replace them in one step: \`somewhere test-users prepare ${names} --replace\`.`), { code: 'TEST_USERS_NOT_CLEANED' }));
         return;
       }
-      let contractDigest: string | null = null;
+      let contractDigest: string | null;
       try {
-        const map = await target.client.call<{ browser_data: { contract_digest: string | null } }>(
+        const accessMap = target.client.call<{ browser_data: { contract_digest: string | null } }>(
           'GET', '/db/access-map', undefined, { project_id: target.projectId },
-        );
-        contractDigest = map.browser_data.contract_digest;
+        ).then(map => map.browser_data.contract_digest, cause => {
+          // An undeployed project has no browser data contract yet.
+          if (cause instanceof CliApiError && cause.code === 'NOT_FOUND') return null;
+          throw cause;
+        });
+        [address, contractDigest] = await Promise.all([address ?? resolveOrigin(target, opts.origin), accessMap]);
       } catch (cause) {
-        // An undeployed project has no browser data contract yet.
-        if (!(cause instanceof CliApiError && cause.code === 'NOT_FOUND')) {
-          fail(opts, cause);
-          return;
-        }
+        fail(opts, cause);
+        return;
       }
+      const { origin, host } = address;
       ensurePrivateDir(dir);
       const gitignore = ensureGitignored(target.root);
       const manifest: TestManifest = {
-        schema: 1, project_id: target.projectId, origin: target.origin, run_id: `tu_${randomBytes(6).toString('hex')}`,
+        schema: 1, project_id: target.projectId, origin: origin, run_id: `tu_${randomBytes(6).toString('hex')}`,
         created_at: new Date().toISOString(), actors: [], status: 'preparing', retained_note: RETAINED_NOTE,
       };
       writeManifest(target.root, manifest);
@@ -168,7 +182,7 @@ export function registerTestUsers(program: Command): void {
       const record = (spec: { name: string; role: TestRole }, issued: IssuedIdentity, receivedAt: number) => {
         const times = expiryOf(issued, receivedAt);
         const file = `${spec.name}.state.json`;
-        writePrivateFile(join(dir, file), JSON.stringify(buildStorageState(target.origin, target.host, issued, times), null, 2) + '\n');
+        writePrivateFile(join(dir, file), JSON.stringify(buildStorageState(origin, host, issued, times), null, 2) + '\n');
         const actor: ManifestActor = {
           name: spec.name, user_id: issued.user.id, email: issued.user.email, role: spec.role,
           created_at: typeof issued.user.created_at === 'number' ? iso(issued.user.created_at * 1000) : iso(receivedAt),
@@ -213,7 +227,7 @@ export function registerTestUsers(program: Command): void {
         warn(`Prepared ${manifest.actors.length} of ${specs.length} actors; the ones created are recorded in ${TEST_STATE_DIR}/${MANIFEST_FILE}. Run \`somewhere test-users cleanup\` to remove them.`
           + ' The platform removes any remaining test users when they expire.');
       } else {
-        success(`Prepared ${manifest.actors.length} signed-in test user${manifest.actors.length === 1 ? '' : 's'} for ${target.origin}.`);
+        success(`Prepared ${manifest.actors.length} signed-in test user${manifest.actors.length === 1 ? '' : 's'} for ${origin}.`);
       }
     });
 

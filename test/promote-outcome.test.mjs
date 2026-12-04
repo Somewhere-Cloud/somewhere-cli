@@ -137,7 +137,7 @@ test('promote reads the production pointer on both sides of the call', () => {
   const promote = read('src/commands/promote.ts');
   // The baseline must be taken BEFORE the request, or there is nothing to
   // compare against afterwards.
-  const beforeIdx = promote.indexOf('const pointerBefore = await readActivePointer(projectId)');
+  const beforeIdx = promote.indexOf('const pointerBefore = await readActivePointer(client, projectId)');
   const callIdx = promote.indexOf("client.call<PromoteResult>('POST', '/promote'");
   assert.ok(beforeIdx > 0 && callIdx > beforeIdx);
   // A tri-state read: a failed read must not look like "nothing is live".

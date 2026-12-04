@@ -2,7 +2,7 @@ import { DEPLOY_CHECK_TYPESCRIPT_VERSION } from '../dist/lib/deploy-check.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -402,4 +402,20 @@ test('deploy checks Vite env types and Somewhere api without checking foreign fu
   });
   const result = await runTypecheck(dir, { deploy: true });
   assert.deepEqual(result.errors.map(error => error.file), ['api/hello.ts'], result.raw);
+});
+
+test('the deploy project cache is reused and changed source is still checked', { skip: process.platform === 'win32' }, async () => {
+  const dir = fixture({ 'src/main.ts': 'export const answer: number = 42;\n' });
+  const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+  const bin = join(dir, 'node_modules', '.bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'tsc'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(compiler)} "$@"\n`, { mode: 0o755 });
+  const check = () => runTypecheck(dir, { deploy: true });
+  assert.equal((await check()).ok, true);
+  assert.equal(existsSync(join(dir, 'node_modules', '.cache', 'somewhere', 'deploy.tsbuildinfo')), true);
+  assert.equal((await check()).ok, true);
+  writeFileSync(join(dir, 'src/main.ts'), 'export const answer: number = "changed";\n');
+  const changed = await check();
+  assert.equal(changed.ok, false);
+  assert.ok(changed.errors.some(error => error.code === 'TS2322'));
 });

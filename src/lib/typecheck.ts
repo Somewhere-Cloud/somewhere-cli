@@ -10,7 +10,7 @@ import { cliInvocation } from './cli-invocation.js';
  *   2. a pinned TypeScript version through npx (cached by npm)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, relative } from 'node:path';
 import { SCAFFOLD_TSCONFIG_FILENAME } from './scaffold.js';
@@ -415,6 +415,12 @@ export function diagnosticHints(message: string): string[] {
   return DIAGNOSTIC_HINTS.filter(rule => rule.matches.test(message) && !(message.includes('client.read must include primary key') && rule.matches.source === 'SCHEMA_DECLARATION_INVALID')).map(rule => `hint: ${rule.hint}`);
 }
 
+/** Deploy excludes foreign function directories that a project typecheck must still cover. */
+export function deployTypecheckExclusions(projectDir: string): string[] {
+  return ['supabase/functions/', 'netlify/functions/', '.netlify/functions/', '.vercel/']
+    .filter(path => existsSync(join(projectDir, path)));
+}
+
 /**
  * Run a typecheck against `projectDir`. Assumes a tsconfig.json is present
  * (pull scaffolds one); without it, tsc errors loudly and we surface that.
@@ -467,9 +473,7 @@ async function runTypecheckWith(
   // --pretty false → stable, parseable one-line diagnostics regardless of TTY.
   const fullArgs = typecheckArgs(args);
   let overlay: string | undefined;
-  const foreignDirectories = deploy
-    ? ['supabase/functions/', 'netlify/functions/', '.netlify/functions/', '.vercel/'].filter(path => existsSync(join(projectDir, path)))
-    : [];
+  const foreignDirectories = deploy ? deployTypecheckExclusions(projectDir) : [];
   const viteClient = 'node_modules/vite/client.d.ts';
   const viteTypes = deploy && existsSync(join(projectDir, viteClient)) ? [viteClient] : [];
   if (declaredData || foreignDirectories.length || viteTypes.length) {
@@ -502,6 +506,17 @@ async function runTypecheckWith(
     } catch (error) {
       if (overlay) rmSync(overlay, { force: true });
       return { ok: false, errors: [], via, raw: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  // TypeScript owns invalidation for source, config and dependency types. Use
+  // its build info only for the shared deploy project check and installed tsc.
+  if (deploy && via === 'project') {
+    const cache = join(projectDir, 'node_modules', '.cache', 'somewhere');
+    try {
+      mkdirSync(cache, { recursive: true });
+      fullArgs.push('--incremental', '--tsBuildInfoFile', join(cache, 'deploy.tsbuildinfo'));
+    } catch {
+      // A read-only dependency directory still supports a full check.
     }
   }
   const cleanup = () => { if (overlay) rmSync(overlay, { force: true }); };

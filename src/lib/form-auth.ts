@@ -135,12 +135,15 @@ async function submitForm(page: Page, action: 'sign-up' | 'sign-in', input: { em
 
 // ---------------------------------------------------------------- sign-up through the app's form
 //
-// signUp/verify/signIn/signOut drive the app's own pages. The developer credential stays in this
+// signUp/signIn/signOut drive the app's own pages; verify uses the app's auth routes, not its screen,
+// and code only reads the test inbox. The developer credential stays in this
 // process and is used only on the control plane: to read the captured code for the exact address
 // (GET /email/test-inbox) and to delete the exact account ids this test created. The browser and
 // the app only ever see the person's own email, password and code, typed into the app's form.
 
 const marks = new WeakMap<Person, InboxMark>();
+/** What each signUp person's inbox held before the sign-up: none of it is theirs. Never consumed. */
+const signUpStarts = new WeakMap<Person, InboxMark>();
 /** When the last emailed sign-in code for a person was read (the platform sends at most one a minute). */
 const lastSignInCode = new WeakMap<Person, number>();
 const CODE_GAP_MS = 61_000;
@@ -258,6 +261,7 @@ async function signUpSteps(run: FormHost, page: Page, options: SignUpOptions): P
   const { control } = await run.control();
   const target = control.target;
   const mark = await inboxMark(run, email);
+  const start: InboxMark = { seen: new Set(mark.seen), since: mark.since };
   const attempt: Attempt = { email, record: recordAttempt(control, run.root, email), id: null, submitted: false, refused: false };
   run.attempts.push(attempt);
   const onRequest = (request: { method(): string; url(): string }) => {
@@ -315,9 +319,26 @@ async function signUpSteps(run: FormHost, page: Page, options: SignUpOptions): P
     await run.attach(page);
     const person: Person = { id, email, password, verified };
     marks.set(person, mark);
+    signUpStarts.set(person, start);
     if (result.mfa) lastSignInCode.set(person, Date.now());
     return person;
   } finally { page.off('request', onRequest); }
+}
+
+/** The newest verification code mailed to `person` since signUp, to type into the app's own screen.
+ *  It only reads the project's test inbox: it never signs in, verifies or uses up a code, so it returns
+ *  the same code until the app sends a newer one. Waits up to 25 s for the first. */
+export async function code(run: FormHost, person: Person): Promise<string> {
+  const start = signUpStarts.get(person);
+  if (!start) throw new Error('code(person): pass the person signUp(page) returned; code reads the mail sent since that sign-up.');
+  const deadline = Date.now() + 25_000;
+  for (;;) {
+    const [newest] = (await inbox(run, person.email, { since: start.since, ms: 10_000 }))
+      .filter(message => !start.seen.has(message.id) && message.verification_code)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    if (newest?.verification_code) { rememberSecrets(newest.verification_code); return newest.verification_code; }
+    if (Date.now() > deadline) throw new Error(`code: no verification code reached the project's test inbox for ${person.email} since sign-up. Check whether the app sent one.`);
+  }
 }
 
 export function verify(run: FormHost, page: Page, person: Person): Promise<void> {

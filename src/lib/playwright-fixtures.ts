@@ -9,7 +9,7 @@ import { ACCESS_COOKIE, REFRESH_COOKIE, buildStorageState, createTestIdentities,
 import { diagnostics, rememberSecrets, scrub, scrubTestErrors, describeError, timed, titled } from './test-diagnostics.js';
 import { mark as timelineMark, markProcessStart, span, trackPage } from './test-timeline.js';
 import { forgetRecord } from './form-accounts.js';
-import { ready, signUp, signIn, signOut, verify, type FormHost, type FormControl, type Attempt, type Person, type FormSteps, type CodeSteps, type SignUpOptions, type SignInOptions, type FormAdapter } from './form-auth.js';
+import { ready, signUp, signIn, signOut, verify, code as readCode, type FormHost, type FormControl, type Attempt, type Person, type FormSteps, type CodeSteps, type SignUpOptions, type SignInOptions, type FormAdapter } from './form-auth.js';
 import { openPreviewControl, openProductionControl, type TestControl } from './test-control.js';
 import { safeToScreenshot } from './screenshot-guard.js';
 export type { Person, FormSteps, CodeSteps, SignUpOptions, SignInOptions, FormAdapter };
@@ -35,7 +35,12 @@ interface Fixtures {
   /** Another signed-out page on the app, in its own browser context (a second person for signUp). */
   newPage: () => Promise<Page>;
   signUp: (page: Page, options?: SignUpOptions) => Promise<Person>;
+  /** Verifies the person's email through the app's auth routes (POST /api/auth/verify-email), not its
+   *  screen. To test the verify screen, type `await code(person)` into it instead. */
   verify: (page: Page, person: Person) => Promise<void>;
+  /** The newest verification code mailed to a signUp person since sign-up. Reads the test inbox only:
+   *  it signs nobody in and verifies nothing, so the app's own screen is what the test exercises. */
+  code: (person: Person) => Promise<string>;
   signIn: (page: Page, person: Person, options?: SignInOptions) => Promise<void>;
   signOut: (page: Page, options?: { steps?: (page: Page) => Promise<void>; form?: FormAdapter }) => Promise<void>;
 }
@@ -237,6 +242,7 @@ function runner() {
     },
     signUp: async ({ _forms }, use, info) => { await use((page, options) => span('signUp', { test: titled(info.project.name, info.title) }, () => signUp(_forms, page, options ?? {}))); },
     verify: async ({ _forms }, use, info) => { await use((page, person) => span('verify', { test: titled(info.project.name, info.title) }, () => verify(_forms, page, person))); },
+    code: async ({ _forms }, use, info) => { await use((person) => span('code', { test: titled(info.project.name, info.title) }, () => readCode(_forms, person))); },
     signIn: async ({ _forms }, use, info) => { await use((page, person, options) => span('signIn', { test: titled(info.project.name, info.title) }, () => signIn(_forms, page, person, options ?? {}))); },
     signOut: async ({ _forms }, use, info) => { await use((page, options) => span('signOut', { test: titled(info.project.name, info.title) }, () => signOut(_forms, page, options ?? {}))); },
   });

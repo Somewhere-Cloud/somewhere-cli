@@ -52,6 +52,7 @@ Prove the brief in \`tests/starter.mjs\` (\`npm test\`, from the app folder, aft
 - \`await app.refuse([outsider, app.signedOut], [['GET', path], ['DELETE', path]], { lacks: secretText })\` proves each of them is refused each request, all at once. For data endpoint refusals use \`outsider.session.expectRefused('notes', { operation: 'get', id }, { allowed: owner.session })\`.
 - \`app.page(user, path)\` opens a Playwright page already signed in as that user, for the few checks that need the screen.
 - \`app.done()\` deletes the test users and sets the exit code.
+- Test sign-up and email verification once, on the app's own screens: in a Playwright spec, \`signUp(page)\`, then type \`await code(person)\` into the verify screen. A wrong code leaves the real one valid.
 
 If the folder already has Playwright tests, keep running them; put new checks in \`tests/starter.mjs\`. Tests that write change rows in the live app: for an app with real customers, test on a preview (\`somewhere preview\`, then \`openTestApp({ preview: true })\`). After every deploy the platform runs its own smoke check, plus any check lists saved in \`checks/\`; \`somewhere test\` shows the result.
 

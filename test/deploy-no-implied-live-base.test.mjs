@@ -49,7 +49,7 @@ function platform({ live = null } = {}) {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET') reads.push(url.pathname);
       if (req.method === 'POST' && url.pathname === '/v1/projects') {
-        return send(res, 200, { ok: true, data: { id: PROJECT, name: 'implied', subdomain: 'implied-site', status: 'created' } });
+        return send(res, 200, { ok: true, data: { id: PROJECT, name: 'implied', subdomain: 'implied-site', status: 'draft' } });
       }
       if (req.method === 'GET' && url.pathname.startsWith('/v1/projects/')) {
         return send(res, 200, { ok: true, data: { id: PROJECT, name: 'implied', subdomain: 'implied-site', status: state.active ? 'deployed' : 'created' } });

@@ -59,6 +59,7 @@ import { prepareRunner } from '../lib/test-run.js';
 import { formatDeployTestsLine, prepareDeployTests, runDeployTests, type DeployTests } from '../lib/deploy-tests.js';
 import { mark as timelineMark, markProcessStart } from '../lib/test-timeline.js';
 import { formatNextActions, nextActions, shellQuote } from '../lib/next-actions.js';
+import { refuseCreatedProjectThatExists, refuseExistingProjectName } from '../lib/project-name-guard.js';
 import { countFromResponse, countFunctionRoutes, formatPublishSurface, formatUploadInventory, uploadInventory } from '../lib/surface-counts.js';
 import {
   formatVerifyOutput,
@@ -1116,6 +1117,8 @@ export function registerDeploy(program: Command) {
               : starterName
               ? `${starterNameSlug(starterName).slice(0, 35).replace(/-$/, '') || 'project'}-${randomSuffix()}`
               : name;
+            // --name names a project this deploy creates, never an existing one.
+            if (opts.name) await refuseExistingProjectName(client, name);
             const created = await client.call<{ id: string; name: string; subdomain: string; status?: string }>(
               'POST',
               '/projects',
@@ -1124,6 +1127,7 @@ export function registerDeploy(program: Command) {
             if (starterName && !opts.name && created.status && created.status !== 'draft') {
               throw new Error('A temporary project already uses this name. Change somewhere.project_name in package.json or deploy from the linked folder.');
             }
+            refuseCreatedProjectThatExists(created);
             createSpinner?.stop();
             targetProjectConfig = {
               project_id: created.id,
@@ -1155,7 +1159,9 @@ export function registerDeploy(program: Command) {
             projectId = created.id;
           } catch (err) {
             createSpinner?.fail(tempSession ? 'Could not create a temporary project' : 'Could not create a new project');
-            error(err instanceof Error ? err.message : String(err), err);
+            const nameExists = (err as { code?: string } | null)?.code === 'PROJECT_NAME_EXISTS';
+            if (opts.json && nameExists) printJsonError('PROJECT_NAME_EXISTS', (err as Error).message);
+            else error(err instanceof Error ? err.message : String(err), err);
             process.exit(1);
           }
         } else {

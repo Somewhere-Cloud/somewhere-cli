@@ -21,6 +21,7 @@ import {
 } from '../lib/output.js';
 import { fallbackProjectServingUrl, getProjectServingUrl } from '../lib/project-urls.js';
 import { resolveProjectRef } from '../lib/platform-command.js';
+import { refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
 import { isExactOrigin } from '../lib/allowed-origins.js';
 
 export function registerProject(program: Command) {
@@ -48,6 +49,7 @@ export function registerProject(program: Command) {
           subdomain: opts.subdomain ?? name.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
           cli_version: CLI_VERSION,
         });
+        refuseCreatedProjectThatExists(p);
         spinner?.stop();
         if (opts.json) {
           printJson(p);

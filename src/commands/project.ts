@@ -80,7 +80,8 @@ export function registerProject(program: Command) {
   // Also register top-level `somewhere projects` alias
   program
     .command('projects')
-    .description(`List all projects (create one with \`${cliInvocation()} init --bare --name <name>\`)`)
+    .description('List all projects')
+    .addHelpText('after', `\nCreate an empty project and link this folder:\n  ${cliInvocation()} init --template bare --name <name>`)
     .option('--json', 'Print the raw projects response as JSON')
     .action(listProjects);
 
@@ -475,7 +476,7 @@ async function listProjects(opts: { json?: boolean } = {}) {
     }
 
     if (!result.projects.length) {
-      info(`No projects yet. Create one and link this folder: ${cliInvocation()} init --bare --name <name>`);
+      info(`No projects yet. Create one and link this folder: ${cliInvocation()} init --template bare --name <name>`);
       return;
     }
 

@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { formatDeployTestsLine, deployTestStatus } from '../dist/lib/deploy-tests.js';
 import { confirmedRelease } from '../dist/lib/test-reporter.js';
@@ -35,4 +37,24 @@ test('deploy publishes saved checks/*.json and no local runner picks them up', (
   const collected = collectFiles(root);
   assert.ok(collected.published.includes('checks/add-a-note.json'), 'deploy publishes checks/*.json');
   assert.deepEqual(collected.excluded.filter(e => e.path.startsWith('checks/')), []);
+});
+
+test('a starter script gets the preview helper and its npm command', () => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'sw-preview-script-guidance-'));
+  const cwd = join(sandbox, 'app');
+  const config = join(sandbox, 'config');
+  mkdirSync(join(cwd, 'tests'), { recursive: true });
+  mkdirSync(config);
+  writeFileSync(join(cwd, '.somewhere.json'), JSON.stringify({ project_id: 'fixture-project' }));
+  writeFileSync(join(cwd, 'tests', 'starter.mjs'), 'throw new Error("must not run");');
+  const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, 'test', '--preview'], {
+    cwd, encoding: 'utf8',
+    env: { ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: 'http://127.0.0.1:9', CI: '1' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--preview is for Playwright specs/);
+  assert.match(result.stderr, /openTestApp\(\{ preview: true \}\)/);
+  assert.match(result.stderr, /`npm test`/);
+  assert.doesNotMatch(result.stderr, /must not run/);
 });

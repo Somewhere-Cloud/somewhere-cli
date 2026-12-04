@@ -256,6 +256,10 @@ export const GET = () => { sw.auth.server.grantRole(); return VALUE; };
       const stopped = await run(['deploy'], { cwd: dir, env });
       assert.equal(stopped.status, 1, stopped.all);
       assert.match(stopped.all, /Deploy stopped before upload/);
+      const stoppedDryRun = await run(['deploy', '--dry-run'], { cwd: dir, env });
+      assert.equal(stoppedDryRun.status, 1, stoppedDryRun.all);
+      assert.match(stoppedDryRun.all, /Deploy stopped before upload/);
+      assert.doesNotMatch(stoppedDryRun.all, /Dry run: sending/);
       assert.ok(requests.every(({ url }) => url !== '/v1/deploy'));
       for (const { stderr } of [checked, stopped]) {
         const roleLines = stderr.split('\n').filter(line => /Role-method hints skipped|grantRole was removed/.test(line));

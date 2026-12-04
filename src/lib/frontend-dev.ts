@@ -61,7 +61,7 @@ export function frontendProxy(target: string, localOrigin: string) {
       if (!res) throw new Error('API WebSocket proxying is not enabled.');
       if (!authorizeFrontendProxy(req, localOrigin)) {
         res.writeHead(403, { 'Content-Type': 'text/plain' });
-        res.end('This API proxy accepts only requests from its local frontend.');
+        res.end(`This API proxy accepts only requests from its local frontend. Open ${localOrigin} and retry from there.`);
         return req.url || '/'; // Vite stops when this response is already ended.
       }
       for (const name of Object.keys(req.headers)) {

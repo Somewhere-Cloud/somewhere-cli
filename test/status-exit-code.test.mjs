@@ -19,6 +19,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CliApiError } from '../dist/lib/client.js';
 import { planEntitlementFromError } from '../dist/commands/status.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,84 +62,56 @@ function credentialHome(prefix) {
 }
 
 /** A healthy, deployed project whose account's deploy_status read is refused
- *  with the given tool error. */
-function fixtureServer(projectId, toolError, { historyFails = false } = {}) {
+ *  with the given API error. */
+function fixtureServer(projectId, deployError, { historyFails = false } = {}) {
   return createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      const url = new URL(req.url, 'http://local');
-      if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}`) {
-        sendJson(res, { ok: true, data: {
-          name: 'Healthy Free App',
-          status: 'deployed',
-          subdomain: 'healthy-free',
-          slug: 'healthy-free',
-          updated_at: new Date().toISOString(),
-          local_dev_db_allowed: false,
-          local_dev_db_required_plans: ['pro', 'scale'],
-        } });
+    const url = new URL(req.url, 'http://local');
+    if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}`) {
+      sendJson(res, { ok: true, data: {
+        name: 'Healthy Free App',
+        status: 'deployed',
+        subdomain: 'healthy-free',
+        slug: 'healthy-free',
+        updated_at: new Date().toISOString(),
+        local_dev_db_allowed: false,
+        local_dev_db_required_plans: ['pro', 'scale'],
+      } });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}/urls`) {
+      sendJson(res, { ok: true, data: {
+        prod: 'https://healthy-free.somewhere.site',
+        prod_fallback: 'https://healthy-free.somewhere.site',
+      } });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}/deploys`) {
+      if (historyFails) {
+        sendJson(res, { ok: false, error: 'INTERNAL_ERROR', message: 'deploy history unavailable' }, 500);
         return;
       }
-      if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}/urls`) {
-        sendJson(res, { ok: true, data: {
-          prod: 'https://healthy-free.somewhere.site',
-          prod_fallback: 'https://healthy-free.somewhere.site',
-        } });
-        return;
-      }
-      if (req.method === 'GET' && url.pathname === `/v1/projects/${projectId}/deploys`) {
-        if (historyFails) {
-          sendJson(res, { ok: false, error: 'INTERNAL_ERROR', message: 'deploy history unavailable' }, 500);
-          return;
-        }
-        sendJson(res, { ok: true, data: {
-          active_release_id: 'rel_free_live',
-          deploys: [{ version: 4, release_id: 'rel_free_live', status: 'success' }],
-        } });
-        return;
-      }
-      if (req.method === 'GET' && url.pathname === '/v1/hosted/status') {
-        sendJson(res, { ok: false, error: 'NOT_FOUND', message: 'No workspace' }, 404);
-        return;
-      }
-      if (req.method === 'POST' && url.pathname === '/mcp') {
-        const rpc = JSON.parse(body);
-        if (rpc.method === 'initialize') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              protocolVersion: '2024-11-05',
-              capabilities: { tools: {} },
-              serverInfo: { name: 'status-exit-code-test', version: '1.0.0' },
-            },
-          });
-          return;
-        }
-        if (rpc.method === 'notifications/initialized') {
-          sendJson(res, { jsonrpc: '2.0', id: rpc.id, result: {} });
-          return;
-        }
-        if (rpc.method === 'tools/call') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              isError: true,
-              content: [{ type: 'text', text: JSON.stringify(toolError) }],
-            },
-          });
-          return;
-        }
-      }
-      sendJson(res, { ok: false, error: 'NOT_FOUND', message: `${req.method} ${url.pathname}` }, 404);
-    });
+      sendJson(res, { ok: true, data: {
+        active_release_id: 'rel_free_live',
+        deploys: [{ version: 4, release_id: 'rel_free_live', status: 'success' }],
+      } });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/hosted/status') {
+      sendJson(res, { ok: false, error: 'NOT_FOUND', message: 'No workspace' }, 404);
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/v1/deploy/status'
+        && url.searchParams.get('project_id') === projectId) {
+      sendJson(res, { ok: false, ...deployError },
+        deployError.error === 'CLOUD_DEV_NOT_ENABLED' ? 403 : 500);
+      return;
+    }
+    sendJson(res, { ok: false, error: 'NOT_FOUND', message: `${req.method} ${url.pathname}` }, 404);
   });
 }
 
-async function withFixture(projectId, toolError, fn, options) {
-  const server = fixtureServer(projectId, toolError, options);
+async function withFixture(projectId, deployError, fn, options) {
+  const server = fixtureServer(projectId, deployError, options);
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   try {
@@ -257,15 +230,15 @@ test('an unreachable project still exits 1', async () => {
 
 test('only plan-entitlement codes are read as information', () => {
   const note = planEntitlementFromError(
-    new Error('CLOUD_DEV_NOT_ENABLED: Cloud dev is included on the Pro and Scale plans.'),
+    new CliApiError('CLOUD_DEV_NOT_ENABLED', 'Cloud dev is included on the Pro and Scale plans.', 403),
   );
   assert.deepEqual(note, {
     code: 'CLOUD_DEV_NOT_ENABLED',
     message: 'Cloud dev is included on the Pro and Scale plans.',
   });
 
-  assert.equal(planEntitlementFromError(new Error('DEPLOY_FAILED: compile error')), null);
-  assert.equal(planEntitlementFromError(new Error('UNAUTHORIZED: token expired')), null);
+  assert.equal(planEntitlementFromError(new CliApiError('DEPLOY_FAILED', 'compile error', 500)), null);
+  assert.equal(planEntitlementFromError(new CliApiError('UNAUTHORIZED', 'token expired', 401)), null);
   assert.equal(planEntitlementFromError(new Error('fetch failed')), null);
-  assert.equal(planEntitlementFromError(new Error('NOT_FOUND: no such project')), null);
+  assert.equal(planEntitlementFromError(new CliApiError('NOT_FOUND', 'no such project', 404)), null);
 });

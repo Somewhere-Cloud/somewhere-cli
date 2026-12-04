@@ -254,16 +254,16 @@ test('a publish without its own release is reported, never inferred from live st
 /* ─── Reading the live version: every answer, in both directions ─────────── */
 
 test('a live release id is read as known', async () => {
-  const call = async () => ({ ok: true, data: { published: true, active_release_id: 'rel_live' } });
-  assert.deepEqual(await readBaseReleaseState('proj_1', call), {
+  const call = async () => ({ published: true, active_release_id: 'rel_live' });
+  assert.deepEqual(await readBaseReleaseState(call), {
     known: true,
     activeReleaseId: 'rel_live',
   });
 });
 
 test('an explicit "not published" is the one answer that may lead to a publish', async () => {
-  const call = async () => ({ ok: true, data: { published: false, active_release_id: null } });
-  assert.deepEqual(await readBaseReleaseState('proj_1', call), {
+  const call = async () => ({ published: false, active_release_id: null });
+  assert.deepEqual(await readBaseReleaseState(call), {
     known: true,
     activeReleaseId: null,
   });
@@ -275,14 +275,14 @@ test('a refused status read is unknown, never "never published"', async () => {
   const call = async () => {
     throw new Error('CLOUD_DEV_NOT_ENABLED: `somewhere preview` is available on the Pro and Scale plans.');
   };
-  const state = await readBaseReleaseState('proj_1', call);
+  const state = await readBaseReleaseState(call);
   assert.equal(state.known, false);
   assert.match(state.reason, /Pro and Scale plans/);
 });
 
 test('a wrong-account refusal keeps only its typed code and safe product copy', async () => {
   const leakedInventory = 'Project "other-app" not found. Your projects: private-one → proj_secret';
-  const state = await readBaseReleaseState('other-app', async () => {
+  const state = await readBaseReleaseState(async () => {
     throw new Error(`TOOL_ERROR: ${leakedInventory}`);
   });
   assert.equal(state.known, false);
@@ -304,32 +304,20 @@ test('a dropped connection is unknown', async () => {
   const call = async () => {
     throw new Error('fetch failed');
   };
-  assert.equal((await readBaseReleaseState('proj_1', call)).known, false);
+  assert.equal((await readBaseReleaseState(call)).known, false);
 });
 
 test('a published project that does not name its version is unknown, not empty', async () => {
   // The asymmetry that keeps a live app safe: published with no id readable is
   // still a live app, and must never be treated as a blank project to publish
   // over.
-  const call = async () => ({ ok: true, data: { published: true, active_release_id: null } });
-  assert.equal((await readBaseReleaseState('proj_1', call)).known, false);
+  const call = async () => ({ published: true, active_release_id: null });
+  assert.equal((await readBaseReleaseState(call)).known, false);
 });
 
 test('a status shape this CLI does not recognise is unknown', async () => {
-  const call = async () => ({ ok: true, data: { something_else: 1 } });
-  assert.equal((await readBaseReleaseState('proj_1', call)).known, false);
-});
-
-test('the live-version read asks the platform about this project', async () => {
-  const calls = [];
-  const call = async (name, callArgs, options) => {
-    calls.push({ name, args: callArgs, options });
-    return { ok: true, data: { published: false } };
-  };
-  await readBaseReleaseState('proj_1', call);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].name, 'deploy_status');
-  assert.deepEqual(calls[0].args, { project_id: 'proj_1' });
+  const call = async () => ({ something_else: 1 });
+  assert.equal((await readBaseReleaseState(call)).known, false);
 });
 
 /* ─── Reading the entitlement ────────────────────────────────────────────── */

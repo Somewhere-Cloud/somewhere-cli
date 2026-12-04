@@ -1,9 +1,8 @@
 import { Command } from 'commander';
-import { ApiClient } from '../lib/client.js';
+import { ApiClient, CliApiError } from '../lib/client.js';
 import { getToken, loadConfig, loadProjectConfig } from '../lib/config.js';
 import { dim, error, info, printJson, statusDot, teal, timeAgo } from '../lib/output.js';
-import { callPlatformTool } from '../lib/platform-tools.js';
-import { isRecord, unwrapPlatformData } from '../lib/platform-command.js';
+import { isRecord } from '../lib/platform-command.js';
 import { fallbackProjectServingUrl, getAuthoritativeAppUrl, getProjectServingUrl } from '../lib/project-urls.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { promoteCommands } from '../lib/promote-handoff.js';
@@ -71,15 +70,9 @@ export interface PlanEntitlementNote {
   message: string;
 }
 
-/** Read a platform tool error as a plan-entitlement fact, or null when it is a
- *  real problem (deploy failed, project missing, auth broken). Tool errors
- *  arrive as `CODE: message`, the shape platform-tools.ts renders. */
 export function planEntitlementFromError(err: unknown): PlanEntitlementNote | null {
-  const text = err instanceof Error ? err.message : String(err);
-  const match = /^([A-Z][A-Z0-9_]{2,}):\s*(.*)$/s.exec(text.trim());
-  if (!match) return null;
-  if (!PLAN_ENTITLEMENT_CODES.has(match[1])) return null;
-  return { code: match[1], message: match[2].trim() || text.trim() };
+  if (!(err instanceof CliApiError) || !PLAN_ENTITLEMENT_CODES.has(err.code)) return null;
+  return { code: err.code, message: err.message.trim() };
 }
 
 interface ProductionDeployRecord {
@@ -216,11 +209,9 @@ export function registerStatus(program: Command) {
       const ref = projectId;
       const readProject = () => client.call<ProjectStatus>('GET', `/projects/${encodeURIComponent(ref)}`);
       const readUrls = () => opts.json ? getAuthoritativeAppUrl(client, ref) : getProjectServingUrl(client, ref);
-      const readDeployment = () => claimConnection
-        ? client.call('GET', '/deploy/status', undefined, { project_id: ref })
-        : callPlatformTool('deploy_status', { project_id: ref }, { allTools: true }).then(unwrapPlatformData);
+      const readDeployment = () => client.call('GET', '/deploy/status', undefined, { project_id: ref });
       const readWorkspace = () => client.call<WorkspaceStatus>('GET', '/hosted/status');
-      // A refresh can rotate the credential used by both REST and MCP. Keep
+      // A refresh can rotate the credential shared by these reads. Keep
       // the existing order when the saved key could need renewal in this run.
       const expiresAt = Date.parse(session?.access_expires_at ?? '');
       const refreshMayBeNeeded = session?.refresh_token && !(expiresAt - Date.now() > 120_000);
@@ -257,12 +248,18 @@ export function registerStatus(program: Command) {
         deploymentStatus = deployment;
         if (!opts.json) {
           printProductionDeployment(deployment);
-          if (deployment.dev_ahead === true) {
-            info(`Preview: ${deployment.files_changed ?? 'some'} file(s) ahead of production`);
-          } else if (deployment.in_sync === true) {
-            info('Deploy state: preview and production are in sync');
-          }
           const previewCandidates = previewCandidatesFromDeployment(deployment);
+          if (previewCandidates.length > 0) {
+            if (deployment.dev_ahead === true) {
+              info(`Preview: ${deployment.files_changed ?? 'some'} file(s) ahead of production`);
+            } else if (deployment.in_sync === true) {
+              info('Deploy state: preview and production are in sync');
+            }
+          } else if (deployment.preview_comparison !== 'unavailable'
+              && Array.isArray(deployment.preview_candidates) && deployment.preview_candidates.length === 0
+              && !isRecord(deployment.draft) && !isRecord(deployment.preview_session)) {
+            info('No open preview.');
+          }
           for (const [index, candidate] of previewCandidates.entries()) {
             info(`Preview candidate${previewCandidates.length > 1 ? ` ${index + 1}` : ''}: ${teal(candidate.draft_id)}`);
             info(`Candidate release: ${dim(candidate.candidate_release_id)}`);
@@ -302,6 +299,10 @@ export function registerStatus(program: Command) {
           }
         } else {
           deploymentError = err instanceof Error ? err.message : String(err);
+          if (!claimConnection && err instanceof CliApiError) {
+            const next = typeof err.data?.next_step === 'string' ? err.data.next_step : err.hint;
+            deploymentError = `${err.code}: ${err.message}${next ? ` Next: ${next}` : ''}`;
+          }
           if (!opts.json) error(`Deploy status: ${deploymentError}`);
           process.exitCode = 1;
         }
@@ -317,7 +318,7 @@ export function registerStatus(program: Command) {
           // app — a non-'ready' status here (e.g. "waking") NEVER means the live
           // site is down (audit #8 / ). Label it as the dev workspace
           // and say so, so "waking" doesn't read as an outage.
-          const wsStatus = ws.status === 'ready' ? 'running' : `${ws.status} (starting)`;
+          const wsStatus = ws.status === 'ready' ? 'running' : ws.status;
           info(`Dev workspace: ${wsStatus} ${dim('— optional code workspace; your deployed app serves regardless')}`);
           if (ws.terminal_url) {
             info(`Terminal: ${dim(ws.terminal_url)}`);

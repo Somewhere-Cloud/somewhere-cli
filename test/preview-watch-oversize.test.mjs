@@ -43,6 +43,10 @@ const api = createServer((req, res) => {
   req.on('end', () => {
     const path = req.url.split('?')[0];
     const send = (data) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, data })); };
+    if (req.method === 'GET' && path === `/v1/projects/${PROJECT}`) return send({ cloud_dev_allowed: true });
+    if (req.method === 'GET' && path === '/v1/deploy/status') {
+      return send({ project_id: PROJECT, active_release_id: 'rel_live', preview_candidates: [] });
+    }
     if (req.method === 'POST' && path === '/v1/deploy') {
       const parsed = JSON.parse(body); deploys.push(parsed);
       return send({ preview_session_id: parsed.preview_session_id, preview_id: 'cand_1', preview_url: 'https://fixture-dev.example.test' });

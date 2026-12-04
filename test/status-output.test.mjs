@@ -90,9 +90,10 @@ test('status prints the canonical serving host returned as prod_fallback', async
   let urlsBeforeProject = false;
   let sendProject;
   let urlReads = 0;
+  let deployReads = 0;
+  let connectorReads = 0;
   const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
+    req.resume();
     req.on('end', () => {
       const url = new URL(req.url, 'http://local');
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj-host') {
@@ -129,53 +130,23 @@ test('status prints the canonical serving host returned as prod_fallback', async
         sendJson(res, { ok: false, error: 'NOT_FOUND', message: 'No workspace' }, 404);
         return;
       }
-      if (req.method === 'POST' && url.pathname === '/mcp') {
-        const rpc = JSON.parse(body);
-        if (rpc.method === 'initialize') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              protocolVersion: '2024-11-05',
-              capabilities: { tools: {} },
-              serverInfo: { name: 'status-output-test', version: '1.0.0' },
-            },
-          });
-          return;
-        }
-        if (rpc.method === 'notifications/initialized') {
-          sendJson(res, { jsonrpc: '2.0', id: rpc.id, result: {} });
-          return;
-        }
-        if (rpc.method === 'tools/call') {
-          assert.equal(rpc.params.name, 'deploy_status');
-          assert.deepEqual(rpc.params.arguments, { project_id: 'proj-host' });
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              content: [{
-                type: 'text',
-                text: JSON.stringify({
-                  ok: true,
-                  data: {
-                    prod_version: 7,
-                    in_sync: true,
-                    promoted_from_candidate_id: 'rel-tested-candidate',
-                    production_content_hash: 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
-                    preview_candidates: [{
-                      draft_id: 'draft-current',
-                      candidate_release_id: 'rel-current',
-                      preview_origin: 'https://canonical-serving-dev.somewhere.site',
-                      expires_at: '2026-09-01T00:00:00.000Z',
-                    }],
-                  },
-                }),
-              }],
-            },
-          });
-          return;
-        }
+      if (url.pathname === '/mcp') connectorReads++;
+      if (req.method === 'GET' && url.pathname === '/v1/deploy/status'
+          && url.searchParams.get('project_id') === 'proj-host') {
+        deployReads++;
+        sendJson(res, { ok: true, data: {
+          prod_version: 7,
+          in_sync: true,
+          promoted_from_candidate_id: 'rel-tested-candidate',
+          production_content_hash: 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+          preview_candidates: [{
+            draft_id: 'draft-current',
+            candidate_release_id: 'rel-current',
+            preview_origin: 'https://canonical-serving-dev.somewhere.site',
+            expires_at: '2026-09-01T00:00:00.000Z',
+          }],
+        } });
+        return;
       }
       sendJson(res, { ok: false, error: 'NOT_FOUND', message: `${req.method} ${url.pathname}` }, 404);
     });
@@ -209,6 +180,8 @@ test('status prints the canonical serving host returned as prod_fallback', async
     assert.equal(JSON.parse(json.stdout).app_url, 'https://canonical-serving.somewhere.site');
     assert.equal(urlsBeforeProject, true);
     assert.equal(urlReads, 1, 'JSON needs only the authoritative URL read');
+    assert.equal(deployReads, 2, 'each status invocation reads deploy status once');
+    assert.equal(connectorReads, 0, 'status opens no connector session');
 
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise));
@@ -224,8 +197,7 @@ test('status falls back to the project .site host when URL lookup fails', async 
   }) + '\n');
 
   const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
+    req.resume();
     req.on('end', () => {
       const url = new URL(req.url, 'http://local');
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj-host') {
@@ -243,43 +215,13 @@ test('status falls back to the project .site host when URL lookup fails', async 
         return;
       }
       if (req.method === 'GET' && url.pathname === '/v1/hosted/status') {
-        sendJson(res, { ok: false, error: 'NOT_FOUND', message: 'No workspace' }, 404);
+        sendJson(res, { ok: true, data: { status: 'none' } });
         return;
       }
-      if (req.method === 'POST' && url.pathname === '/mcp') {
-        const rpc = JSON.parse(body);
-        if (rpc.method === 'initialize') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              protocolVersion: '2024-11-05',
-              capabilities: { tools: {} },
-              serverInfo: { name: 'status-output-test', version: '1.0.0' },
-            },
-          });
-          return;
-        }
-        if (rpc.method === 'notifications/initialized') {
-          sendJson(res, { jsonrpc: '2.0', id: rpc.id, result: {} });
-          return;
-        }
-        if (rpc.method === 'tools/call') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              content: [{
-                type: 'text',
-                text: JSON.stringify({
-                  ok: true,
-                  data: { prod_version: 7, in_sync: true },
-                }),
-              }],
-            },
-          });
-          return;
-        }
+      if (req.method === 'GET' && url.pathname === '/v1/deploy/status'
+          && url.searchParams.get('project_id') === 'proj-host') {
+        sendJson(res, { ok: true, data: { prod_version: 7, in_sync: true, preview_candidates: [] } });
+        return;
       }
       sendJson(res, { ok: false, error: 'NOT_FOUND', message: `${req.method} ${url.pathname}` }, 404);
     });
@@ -299,6 +241,9 @@ test('status falls back to the project .site host when URL lookup fails', async 
     assert.match(result.stdout, /URL: https:\/\/fallback-slug\.somewhere\.site/);
     assert.doesNotMatch(result.stdout, /fallback-slug\.somewhere\.cloud/);
     assert.doesNotMatch(result.stdout, /Promoted from candidate|Content hash:/);
+    assert.match(result.stdout, /No open preview/);
+    assert.match(result.stdout, /Dev workspace: none/);
+    assert.doesNotMatch(result.stdout, /in sync|none \(starting\)/);
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }

@@ -278,6 +278,12 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   };
   const anonymous = new UserSession(origin, { target, storageState: emptyState });
   const signedOut = callerOf(anonymous, () => { routeWrites++; });
+  Object.defineProperty(signedOut, 'session', {
+    get() {
+      throw new Error('The signed-out caller has no session. Use app.signedOut.get(path) to check a file URL '
+        + 'as a visitor, or use a test user from app.users(...) for session.files(...).');
+    },
+  });
   const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
   return {
     origin,

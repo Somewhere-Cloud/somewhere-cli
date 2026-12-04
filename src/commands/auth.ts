@@ -4,13 +4,12 @@ import { Command } from 'commander';
 import {
   closeSync,
   constants as fsConstants,
-  createWriteStream,
   fchmodSync,
   openSync,
   unlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { readAllStdin } from '../lib/stdin.js';
 import prompts from 'prompts';
 import open from '../lib/open.js';
@@ -40,7 +39,7 @@ import { formatNextActions, nextActions } from '../lib/next-actions.js';
 import { bold, dim, error, info, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import { isRecord, resolveProjectRef } from '../lib/platform-command.js';
 
-const PASSWORD_EXPORT_REQUEST = "The app's owner can request password hashes at migration@somewhere.cloud.";
+const PASSWORD_EXPORT_REQUEST = "The app's owner can request bcrypt password hashes at migration@somewhere.cloud.";
 
 async function readAuthToken(): Promise<string> {
   const envToken = process.env.SOMEWHERE_TOKEN?.trim();
@@ -58,19 +57,51 @@ async function readAuthToken(): Promise<string> {
   return typeof response.token === 'string' ? response.token.trim() : '';
 }
 
-async function readPasswordExportCode(): Promise<string> {
-  if (!process.stdin.isTTY) {
-    process.stdin.setEncoding('utf8');
-    let input = '';
-    for await (const chunk of process.stdin) input += chunk;
-    return input.trim();
-  }
-  const response = await prompts({
-    type: 'password',
-    name: 'code',
-    message: 'Approval code from the verified owner email',
-  });
-  return typeof response.code === 'string' ? response.code.trim() : '';
+interface AppUserInventoryPage {
+  project_id: string;
+  total: number;
+  users: { id: string; email: string; created_at: number }[];
+  next_cursor: string | null;
+}
+
+async function writeAppUserInventory(client: ApiClient, projectRef: string, fd: number): Promise<number> {
+  const incomplete = 'The app user inventory changed or was incomplete. Run the export again.';
+  const userIds = new Set<string>();
+  let projectId: string | undefined;
+  let total: number | undefined;
+  let cursor: string | undefined;
+  do {
+    const page = await client.call<AppUserInventoryPage>(
+      'GET', '/auth/users/inventory', undefined, { project_id: projectRef, cursor },
+    );
+    if (typeof page.project_id !== 'string' || !Number.isSafeInteger(page.total)
+        || !Array.isArray(page.users)
+        || (page.next_cursor !== null && (typeof page.next_cursor !== 'string'
+          || !page.next_cursor || page.next_cursor === cursor || page.users.length === 0))) {
+      throw new Error(incomplete);
+    }
+    if (projectId === undefined) {
+      projectId = page.project_id;
+      total = page.total;
+      writeFileSync(fd, `{"project_id":${JSON.stringify(projectId)},"total":${total},"users":[`);
+    }
+    if (page.project_id !== projectId || page.total !== total || userIds.size + page.users.length > page.total) {
+      throw new Error(incomplete);
+    }
+    const separator = userIds.size ? ',\n' : '\n';
+    const rows = page.users.map(({ id, email, created_at }) => {
+      if (typeof id !== 'string' || userIds.has(id) || typeof email !== 'string' || !Number.isFinite(created_at)) {
+        throw new Error(incomplete);
+      }
+      userIds.add(id);
+      return JSON.stringify({ id, email, created_at });
+    });
+    if (rows.length > 0) writeFileSync(fd, separator + rows.join(',\n'));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  if (userIds.size !== total) throw new Error(incomplete);
+  writeFileSync(fd, '\n]}\n');
+  return userIds.size;
 }
 
 function createProtectedOutput(path: string): number {
@@ -452,7 +483,8 @@ export function registerAuth(program: Command) {
 
   auth
     .command('export [project]')
-    .description(PASSWORD_EXPORT_REQUEST)
+    .description('Export app user IDs, emails and account creation times to a JSON file')
+    .addHelpText('after', `\n${PASSWORD_EXPORT_REQUEST}`)
     .option('--project <ref>', 'Project ID, name, slug, or subdomain (defaults to the linked project)')
     .requiredOption('--output <path>', 'New local JSON file to create (existing paths are never overwritten)')
     .allowExcessArguments(false)
@@ -460,89 +492,26 @@ export function registerAuth(program: Command) {
       project: string | undefined,
       opts: { project?: string; output: string },
     ) => {
-      let outputFd: number | null = null;
-      let outputCreated = false;
-      let wroteOutput = false;
+      let fd: number | undefined;
       const destination = resolve(opts.output);
       try {
         if (project && opts.project && project.trim() !== opts.project.trim()) {
           throw new Error(`Two different projects named in one command: \`${project}\` and --project ${opts.project}. Pass one.`);
         }
         const projectRef = resolveProjectRef(opts.project ?? project);
-
-        // Reserve the exact destination before sending an approval email. The
-        // exclusive, no-follow open makes overwrite and symlink races fail.
-        outputFd = createProtectedOutput(destination);
-        outputCreated = true;
-
         const client = new ApiClient(getToken());
-        const request = await client.call<{ status: string; expires_in_seconds: number }>(
-          'POST',
-          '/auth/export/request',
-          { project_id: projectRef },
-        );
-        const approvalState = request.status === 'pending'
-          ? 'Approval email queued; delivery is still pending.'
-          : 'Approval sent to the verified project-owner email.';
-        info(`${approvalState} It expires in ${Math.ceil(request.expires_in_seconds / 60)} minutes.`);
-
-        const code = await readPasswordExportCode();
-        if (!/^\d{6}$/.test(code)) throw new Error('Approval code must be exactly 6 digits.');
-
-        const body = JSON.stringify({ project_id: projectRef, code });
-        let response: Awaited<ReturnType<ApiClient['callStream']>>;
-        try {
-          response = await client.callStream(
-            'POST',
-            '/auth/export/download',
-            () => body,
-            {
-              headers: {
-                'Content-Type': 'application/json',
-                'Content-Length': String(Buffer.byteLength(body)),
-              },
-              // A dropped response may have spent the one-time approval. Even
-              // this in-memory body must never be retried automatically.
-              replayableBody: false,
-            },
-          );
-        } catch (err) {
-          if (err instanceof CliApiError && ['NETWORK_ERROR', 'TIMEOUT', 'RETRY_REQUIRED'].includes(err.code)) {
-            throw new Error(
-              'The password export download outcome could not be confirmed. ' +
-              'The local file was removed; run the command again to request a new approval code.',
-            );
-          }
-          throw err;
-        }
-        if (!response.ok) {
-          let failure: { error?: string; message?: string } = {};
-          try { failure = await response.json() as { error?: string; message?: string }; } catch { /* generic below */ }
-          throw new CliApiError(
-            failure.error ?? 'AUTH_EXPORT_FAILED',
-            failure.message ?? `Password export failed (HTTP ${response.status}).`,
-            response.status,
-          );
-        }
-        if (!response.body) throw new Error('The server returned an empty password export.');
-
-        await pipeline(response.body, createWriteStream(destination, { fd: outputFd, autoClose: true }));
-        outputFd = null;
-        wroteOutput = true;
-        success(`Password credentials written to ${destination}`);
+        fd = createProtectedOutput(destination);
+        const count = await writeAppUserInventory(client, projectRef, fd);
+        closeSync(fd);
+        fd = undefined;
+        success(`Wrote ${count} app user${count === 1 ? '' : 's'} to ${destination}.`);
+        info(PASSWORD_EXPORT_REQUEST);
       } catch (err) {
-        if (outputFd !== null) {
-          try { closeSync(outputFd); } catch { /* best effort */ }
-          outputFd = null;
-        }
-        if (outputCreated && !wroteOutput) {
+        if (fd !== undefined) {
+          try { closeSync(fd); } catch { /* best effort */ }
           try { unlinkSync(destination); } catch { /* best effort */ }
         }
-        if (err instanceof CliApiError && err.statusCode === 501 && err.code === 'AUTH_FEATURE_UNAVAILABLE') {
-          error(PASSWORD_EXPORT_REQUEST, undefined, err);
-        } else {
-          error(err instanceof Error ? err.message : String(err), err);
-        }
+        error(err instanceof Error ? err.message : String(err), err);
         process.exitCode = 1;
       }
     });

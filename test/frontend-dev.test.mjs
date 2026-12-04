@@ -8,7 +8,7 @@ import { registerDev } from '../dist/commands/dev.js';
 const local = 'http://localhost:8787';
 const target = 'https://fixture.somewhere.site';
 function request(headers = {}) { return { headers: { host: 'localhost:8787', ...headers }, url: '/api/write?q=one', method: 'POST' }; }
-function response() { return { status: 0, ended: false, writeHead(status) { this.status = status; }, end() { this.ended = true; } }; }
+function response() { return { status: 0, ended: false, writeHead(status) { this.status = status; }, end(body) { this.ended = true; this.body = body; } }; }
 
 test('proxy authority rejects foreign, opaque, rebound and forged forwarded context', () => {
   for (const headers of [
@@ -21,6 +21,7 @@ test('proxy authority rejects foreign, opaque, rebound and forged forwarded cont
     assert.equal(authorizeFrontendProxy(req, local), false);
     assert.equal(typeof frontendProxy(target, local).bypass(req, res), 'string');
     assert.equal(res.status, 403); assert.equal(res.ended, true);
+    assert.match(res.body, /Open http:\/\/localhost:8787 and retry from there/);
   }
 });
 

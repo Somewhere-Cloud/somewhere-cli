@@ -14,6 +14,7 @@ import { getToken, loadConfig, loadProjectConfig, readSourceBase, saveSourceBase
 import { IGNORE, classifyInto, classifyKey, collectFiles, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
+import { startDeployPrestart } from '../lib/deploy-prestart.js';
 import { showProjectNotices } from '../lib/project-notices.js';
 import { getDeployedProjectServingUrl } from '../lib/project-urls.js';
 import { callPlatformTool } from '../lib/platform-tools.js';
@@ -288,21 +289,23 @@ export function previewSessionStateFromDeployment(
 }
 
 async function readPreviewSessionState(
+  client: ApiClient,
   projectId: string,
   previewSessionId: string,
   previewId: string,
 ): Promise<PreviewSessionState> {
-  return (await readPreviewSession(projectId, previewSessionId, previewId)).state;
+  return (await readPreviewSession(client, projectId, previewSessionId, previewId)).state;
 }
 
 /** The session's lifecycle state, and whether production has moved past its base. */
 async function readPreviewSession(
+  client: ApiClient,
   projectId: string,
   previewSessionId: string,
   previewId: string,
 ): Promise<{ state: PreviewSessionState; stale: boolean }> {
   try {
-    const status = await callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true });
+    const status = await client.call('GET', '/deploy/status', undefined, { project_id: projectId });
     const open = openPreviewsFromStatus(status);
     const mine = open.previews.find((item) => item.previewSessionId === previewSessionId);
     return {
@@ -333,7 +336,7 @@ export function registerPreview(program: Command) {
         + `mail is captured, never sent (\`${cliInvocation()} preview mail\`). Copied rows private to a production user are not visible `
         + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
         + 'built-in teams work with the preview\'s own users (invitations are captured). '
-        + 'Test your change in the preview before you promote it: `somewhere test --preview`. '
+        + 'For starter tests, use `openTestApp({ preview: true })` in the script and run `npm test`. For Playwright specs, run `somewhere test --preview`. '
         + 'Schedules, rooms and AI run on the live app '
         + `(${cliInvocation()} docs dev-environments lists what runs in production). `
         + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '
@@ -820,17 +823,14 @@ export type BaseReleaseState =
  * "could not tell". Every failure mode — a refusal, a server error, a dropped
  * connection, a 200 whose shape this CLI does not recognise — is `unknown`.
  *
- * `call` is injected so a fixture can drive each of those answers.
+ * The caller supplies its existing status read so this step does not fetch twice.
  */
 export async function readBaseReleaseState(
-  projectId: string,
-  call: typeof callPlatformTool = callPlatformTool,
+  readStatus: () => Promise<unknown>,
 ): Promise<BaseReleaseState> {
   let status: unknown;
   try {
-    status = unwrapPlatformData(
-      await call('deploy_status', { project_id: projectId }, { allTools: true }),
-    );
+    status = await readStatus();
   } catch (err) {
     const code = typedErrorCode(err);
     return {
@@ -1010,7 +1010,12 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   // The project read supplies the same entitlement as project_get, without
   // starting an MCP session. An unknown result still follows the existing
   // entitlement and release checks before any upload.
-  const project = await client.call<{ cloud_dev_allowed?: boolean }>('GET', `/projects/${encodeURIComponent(projectId)}`).catch(() => null);
+  const login = loadConfig();
+  // Near expiry, a read can rotate the shared refresh token.
+  const parallelReads = !login?.refresh_token || Date.parse(login.access_expires_at ?? '') - Date.now() > 120_000;
+  const projectRead = client.call<{ cloud_dev_allowed?: boolean }>('GET', `/projects/${encodeURIComponent(projectId)}`).catch(() => null);
+  const earlyNotices = parallelReads ? showProjectNotices(client, projectId) : undefined;
+  const project = await projectRead;
   const previewAllowed = typeof project?.cloud_dev_allowed === 'boolean' ? project.cloud_dev_allowed : null;
   if (previewAllowed === false) {
     await reportCloudDevUnavailable(client, opts.json);
@@ -1040,18 +1045,16 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   // One preview per folder: continue the one this folder opened while it is
   // open and still promotable, instead of copying production again.
   const recorded = loadPreviewRecord(cwd, projectId);
-  const login = loadConfig();
-  // A login close to expiry may rotate its refresh token. Keep REST and MCP
-  // reads serial in that case so they don't try to rotate it together.
-  const parallelReads = !login?.refresh_token || Date.parse(login.access_expires_at ?? '') - Date.now() > 120_000;
-  const notices = showProjectNotices(client, projectId);
+  const notices = earlyNotices ?? showProjectNotices(client, projectId);
+  let stopPrestart = previewAllowed === true && !login?.claim_access
+    ? startDeployPrestart(client, projectId) : undefined;
   if (!parallelReads) await notices;
   const previewAccess = previewAllowed === null && parallelReads && (opts.new || !recorded)
     ? readCloudDevAllowed(projectId)
     : undefined;
   // Use the same snapshot to find a continued preview and validate a new base.
-  const status = callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true });
-  const readBase = () => readBaseReleaseState(projectId, () => status);
+  const status = client.call('GET', '/deploy/status', undefined, { project_id: projectId });
+  const readBase = () => readBaseReleaseState(() => status);
   let openNow: { activeReleaseId: string | null; previews: OpenPreview[] } = { activeReleaseId: null, previews: [] };
   try {
     const snapshot = await status;
@@ -1199,10 +1202,11 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       expected_preview_id: expectedPreviewId,
       ...(baseReleaseId !== null ? { base_release_id: baseReleaseId } : {}),
     };
+    if (!login?.claim_access) stopPrestart ??= startDeployPrestart(client, projectId);
     const res = await phase('Syncing the first private preview', () =>
       callDraftCandidate<DeployResult>(client, '/deploy', body, (retryError) => {
         info(`Preview sync ended with ${previewPlatformState(retryError)}; retrying the same operation once.`);
-      }));
+      })).finally(stopPrestart);
     const returnedPreviewSessionId = res.preview_session_id ?? res.draft_id;
     const returnedPreviewId = res.preview_id ?? res.candidate_release_id;
     if (returnedPreviewSessionId !== draftId
@@ -1338,6 +1342,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       // Check before consuming the save. Promotion closes a preview; if that
       // happened between polls, the local edit remains queued and untouched.
       const state = await readPreviewSessionState(
+        client,
         projectId!,
         draftId,
         candidateReleaseId!,
@@ -1395,7 +1400,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     if (previewEnded || deploying || pollingSession) return;
     pollingSession = true;
     try {
-      const { state, stale } = await readPreviewSession(projectId!, draftId, candidateReleaseId!);
+      const { state, stale } = await readPreviewSession(client, projectId!, draftId, candidateReleaseId!);
       if (stale && !staleWarned) {
         staleWarned = true;
         console.log('');

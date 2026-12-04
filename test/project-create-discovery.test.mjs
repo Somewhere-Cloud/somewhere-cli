@@ -28,7 +28,19 @@ test('deploy --help says how to create a project, and that --project targets an 
 });
 
 test('projects --help names the create command', () => {
-  assert.match(help('projects'), /somewhere init --bare --name <name>/);
+  assert.match(help('projects'), /somewhere init --template bare --name <name>/);
+});
+
+test('unknown delete commands give the exact project command without executing it', () => {
+  const configDir = mkdtempSync(join(tmpdir(), 'sw-delete-guidance-'));
+  const env = { ...process.env, SOMEWHERE_CONFIG_DIR: configDir, SOMEWHERE_API_URL: 'http://127.0.0.1:9', CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' };
+  for (const [command, options] of [['delete', []], ['rm', ['--json']]]) {
+    const result = spawnSync(process.execPath, [distIndex, command, 'example-id', ...options], { encoding: 'utf8', env });
+    assert.equal(result.status, 1);
+    const message = options.length ? JSON.parse(result.stdout).message : result.stderr;
+    assert.match(message, /unknown command/);
+    assert.match(message, /Run `somewhere project delete <name-or-id>`/);
+  }
 });
 
 // A signed-out first-run agent ran `init --bare` and was only told to log in

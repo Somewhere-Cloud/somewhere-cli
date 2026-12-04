@@ -87,21 +87,38 @@ test('status prints the canonical serving host returned as prod_fallback', async
     user: { email: 'status@example.com', username: 'status' },
   }) + '\n');
 
+  let urlsBeforeProject = false;
+  let sendProject;
+  let urlReads = 0;
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
     req.on('end', () => {
       const url = new URL(req.url, 'http://local');
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj-host') {
-        sendJson(res, { ok: true, data: {
+        const reply = () => sendJson(res, { ok: true, data: {
           name: 'Serving Fixture',
           status: 'deployed',
           subdomain: 'stale-slug',
           updated_at: new Date().toISOString(),
         } });
+        if (urlReads > 0) {
+          urlsBeforeProject = true;
+          reply();
+        } else {
+          const timeout = setTimeout(() => { sendProject = undefined; reply(); }, 2_000);
+          sendProject = () => {
+            clearTimeout(timeout);
+            sendProject = undefined;
+            urlsBeforeProject = true;
+            reply();
+          };
+        }
         return;
       }
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj-host/urls') {
+        urlReads++;
+        sendProject?.();
         sendJson(res, { ok: true, data: {
           prod: null,
           prod_fallback: 'https://canonical-serving.somewhere.site',
@@ -167,12 +184,13 @@ test('status prints the canonical serving host returned as prod_fallback', async
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
   try {
-    const result = await run(['status', 'proj-host'], {
+    const env = {
       HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,
       SOMEWHERE_MCP_URL: `http://127.0.0.1:${port}/mcp`,
-    });
+    };
+    const result = await run(['status', 'proj-host'], env);
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.match(result.stdout, /URL: https:\/\/canonical-serving\.somewhere\.site/);
@@ -183,6 +201,15 @@ test('status prints the canonical serving host returned as prod_fallback', async
     assert.match(result.stdout, /Promote: somewhere promote draft-current rel-current --project proj-host --yes/);
     assert.match(result.stdout, /Promoted from candidate rel-tested-candidate/);
     assert.match(result.stdout, /Content hash: sha256:abcdef012345/);
+    assert.equal(urlsBeforeProject, true, 'URLs start before the project read finishes');
+    urlReads = 0;
+    urlsBeforeProject = false;
+    const json = await run(['status', 'proj-host', '--json'], env);
+    assert.equal(json.status, 0, json.stderr);
+    assert.equal(JSON.parse(json.stdout).app_url, 'https://canonical-serving.somewhere.site');
+    assert.equal(urlsBeforeProject, true);
+    assert.equal(urlReads, 1, 'JSON needs only the authoritative URL read');
+
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }

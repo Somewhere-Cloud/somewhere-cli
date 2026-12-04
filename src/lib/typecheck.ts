@@ -373,12 +373,14 @@ export function timedOutMessage(via: TscInvocation['via'], run?: Pick<BoundedRes
 export function parseTscOutput(output: string): TypeError[] {
   const errors: TypeError[] = [];
   const re = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.+)$/;
-  for (const line of output.split(/\r?\n/)) {
+  const lines = output.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
     const m = re.exec(line.trim());
     if (!m) {
       const last = errors[errors.length - 1];
       if (last && /^\s/.test(line)) {
-        last.message = explainPageLimit(last.message, line);
+        last.message = explainPageLimit(last.message, lines[index - 1] ?? '', line);
+        if (/Did you mean to write ['"].+['"]\?$/.test(line.trim())) last.message += `\n${line.trim()}`;
         for (const hint of diagnosticHints(line)) if (!last.message.includes(hint)) last.message += `\n${hint}`;
       }
       continue;
@@ -394,25 +396,21 @@ export function parseTscOutput(output: string): TypeError[] {
   return errors;
 }
 
-/** The typed data client allows `limit` 1 to 100. Outside that range tsc only
- *  says the call has no matching overload (TS2769) and shows `limit?: undefined`
- *  in the detail lines, which never names the rule, so the rule is appended. */
+/** Recognize the generated browser list overload and its numeric limit
+ * diagnostic together. Other overloads forbid limit too (e.g. auth lookups). */
 export const PAGE_LIMIT_EXPLANATION =
   'A data list call reads at most 100 rows: limit must be a number from 1 to 100. Read further pages with { after: page.next } while page.has_more is true.';
-export function explainPageLimit(message: string, detailLine: string): string {
-  if (!detailLine.includes('limit?: undefined') || message.includes(PAGE_LIMIT_EXPLANATION)) return message;
+export function explainPageLimit(message: string, overload: string, detail: string): string {
+  if (message.includes(PAGE_LIMIT_EXPLANATION)
+    || !/\blimit\?: undefined; after\?: string\b/.test(overload)
+    || !/\bownerOnly\?: true\b.*\bcan\??:/.test(overload)
+    || !/Type '(?:number|[\d.]+)' is not assignable to type 'undefined'\./.test(detail)) return message;
   return `${message} ${PAGE_LIMIT_EXPLANATION}`;
 }
 
-const DIAGNOSTIC_HINTS: readonly { matches: RegExp; hint: string }[] = [
-  { matches: /SomewhereDb(?:Caller)?WriteIntent|__SomewhereDbIntentFor|readonly.*WriteIntent/, hint: `Pass write intents as an array, e.g. sw.db.tx([{ op: "insert", table: "notes", values: { title } }]). For a separately declared array, use satisfies Parameters<typeof sw.db.tx>[0] to check the operation, table and columns where you declare it. An inline array or an explicit as const also preserves literal operation and table names. Use the type of sw.db.server.tx for server writes. ${cliInvocation()} docs sw.db --section swdbtxintents-all-or-nothing-composed-writes` },
-  { matches: /Expected 2 arguments, but got 3/, hint: `Database update shape: sw.db.update(table, { where: { id }, set: { title } }). ${cliInvocation()} docs sw.db --section builder-verbs-and-where-shapes` },
-  { matches: /\border\b.*does not exist|limit\?: undefined|A data list call reads at most 100/, hint: 'Browser list: limit 1–100; paginate with after. Sort in the client or use a server endpoint.' },
-  { matches: /`\$\{number\}\/second`/, hint: "rateLimit is text: rateLimit: '30/minute' (per second, minute, hour or day), not an object." },
-  { matches: /SCHEMA_DECLARATION_INVALID/, hint: 'db/schema.ts is declaration only: imports and export default schema({ tableName: table({...}, {...}) }); no helpers or arbitrary expressions.' },
-];
 export function diagnosticHints(message: string): string[] {
-  return DIAGNOSTIC_HINTS.filter(rule => rule.matches.test(message) && !(message.includes('client.read must include primary key') && rule.matches.source === 'SCHEMA_DECLARATION_INVALID')).map(rule => `hint: ${rule.hint}`);
+  if (!/\b(?:SomewhereDb(?:Caller)?WriteIntent|__SomewhereDbIntentFor)\b/.test(message)) return [];
+  return [`hint: Pass write intents as an array, e.g. sw.db.tx([{ op: "insert", table: "notes", values: { title } }]). For a separately declared array, use satisfies Parameters<typeof sw.db.tx>[0] to check the operation, table and columns where you declare it. An inline array or an explicit as const also preserves literal operation and table names. Use the type of sw.db.server.tx for server writes. ${cliInvocation()} docs sw.db --section swdbtxintents-all-or-nothing-composed-writes`];
 }
 
 /** Deploy excludes foreign function directories that a project typecheck must still cover. */

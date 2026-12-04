@@ -127,7 +127,14 @@ export function registerTypecheck(program: Command) {
           typescript: deployResult.typescript,
         } : refused ?? projectResult!;
         spinner?.stop();
-        const sourceLint = await lintProject(dir).catch((failure: unknown) => ({
+        const sourceLint = await lintProject(dir).then(report => ({
+          ...report,
+          // Both passes can report the same parser diagnostic. Keep it in the
+          // failed typecheck and leave independent lint findings visible.
+          findings: report.findings.filter(finding => finding.rule !== 'somewhere/schema-declaration'
+            || !result.errors.some(error => error.code === 'SCHEMA_DECLARATION_INVALID'
+              && error.file === finding.file && error.message.includes(finding.message))),
+        })).catch((failure: unknown) => ({
           ok: false as const,
           error: failure instanceof Error ? failure.message : String(failure),
         }));

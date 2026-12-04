@@ -34,7 +34,7 @@ async function platform(handler) {
       for (const identity of identities) live.add(identity.user.id);
       return answer(201, { identities });
     }
-    if (url.pathname === '/v1/auth/test-users' && req.method === 'DELETE') { for (const id of body.ids) live.delete(id); return answer(200, { ids: body.ids }); }
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'DELETE') { for (const id of body.ids) live.delete(id); return answer(200, { deleted: body.ids.length, ids: body.ids }); }
     if (url.pathname === '/v1/auth/test-users' && req.method === 'GET') return answer(200, { identities: [...live].map((id) => ({ id })) });
     answer(404, { error: 'NOT_FOUND', message: 'stub' });
   });
@@ -71,7 +71,30 @@ test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() 
     assert.match(out, /0 passed, 0 failed\. Test users deleted\.\nEXIT2 0 CALLS 2/);
     assert.match(out, /EXIT3 0 CALLS 2/, 'a confirmed step is not run again');
     assert.equal(stub.live.size, 0);
+    assert.deepEqual(stub.seen.filter(call => call.path === '/v1/auth/test-users').map(call => call.method), ['POST', 'DELETE']);
+
     assert.deepEqual(stub.seen.find((call) => call.method === 'POST').body.sweep, false, 'creates never sweep other runs’ users');
+  } finally { await stub.close(); }
+});
+
+test('a partial deletion receipt still checks which identities remain', async () => {
+  const stub = await platform((req, url, body, res, answer, live) => {
+    if (url.pathname !== '/v1/auth/test-users' || req.method !== 'DELETE') return false;
+    const [first] = body.ids;
+    live.delete(first);
+    answer(200, { deleted: 1, ids: [first] });
+    return true;
+  });
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('a', 'b');
+      await app.done();
+    `);
+    assert.equal(code, 2, out);
+    assert.match(out, /Could not confirm cleanup of test user/);
+    assert.equal(stub.live.size, 1);
+    assert.deepEqual(stub.seen.filter(call => call.path === '/v1/auth/test-users').map(call => call.method), ['POST', 'DELETE', 'GET']);
   } finally { await stub.close(); }
 });
 

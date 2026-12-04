@@ -203,7 +203,7 @@ test('parseTscOutput names the 100-row rule when a list limit is out of range', 
   const { parseTscOutput, PAGE_LIMIT_EXPLANATION } = await import('../dist/lib/typecheck.js');
   const out = [
     'src/notes.ts(3,40): error TS2769: No overload matches this call.',
-    "  Overload 1 of 2, '(options: { limit?: undefined; after?: string | undefined; }): Promise<{ data: Row[] }>', gave the following error.",
+    "  Overload 1 of 2, '(options: { limit?: undefined; after?: string | undefined; where?: unknown; ownerOnly?: true | undefined; can: true; }): Promise<{ data: Row[] }>', gave the following error.",
     "    Type 'number' is not assignable to type 'undefined'.",
     'src/other.ts(1,1): error TS2322: Type string is not assignable to type number.',
   ].join('\n');
@@ -211,6 +211,16 @@ test('parseTscOutput names the 100-row rule when a list limit is out of range', 
   assert.equal(errors.length, 2);
   assert.ok(errors[0].message.includes(PAGE_LIMIT_EXPLANATION), errors[0].message);
   assert.ok(!errors[1].message.includes(PAGE_LIMIT_EXPLANATION));
+  const auth = parseTscOutput([
+    'api/users.ts(2,45): error TS2769: No overload matches this call.',
+    "  Overload 1 of 2, '(options: { emails: readonly string[]; limit?: undefined; cursor?: undefined; }): Promise<...>', gave the following error.",
+    "    Type 'number' is not assignable to type 'undefined'.",
+    "    Object literal may only specify known properties, but 'email' does not exist in type 'Options'. Did you mean to write 'emails'?",
+  ].join('\n'));
+  assert.equal(auth.length, 1);
+  assert.doesNotMatch(auth[0].message, /data list|Browser list/);
+  assert.match(auth[0].message, /Did you mean to write 'emails'/);
+
 });
 
 test('runTypecheck keeps a missing relative import: the deploy is missing that file too', async () => {

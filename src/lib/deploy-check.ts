@@ -152,10 +152,11 @@ export function parseDeployOutput(
   const problems: string[] = [];
   // Detail lines (indented) belong to the diagnostic above them.
   let current: DeployCheckFinding | null = null;
-  for (const raw of output.split(/\r?\n/)) {
+  const lines = output.split(/\r?\n/);
+  for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
     if (current && /^\s/.test(raw) && !DIAGNOSTIC.test(line)) {
-      current.message = explainPageLimit(current.message, raw);
+      current.message = explainPageLimit(current.message, lines[index - 1] ?? '', raw);
       continue;
     }
     current = null;

@@ -66,7 +66,9 @@ function harness(t) {
       process.chdir(process.env.FIXTURE_CWD);
       const program = new Command();
       registerPostgres(program);
-      await program.parseAsync(['node', 'somewhere', 'postgres', ...JSON.parse(process.env.FIXTURE_ARGS)]);
+      // The real entry parses process.argv, and refusals name the command from it.
+      process.argv = ['node', 'somewhere', 'postgres', ...JSON.parse(process.env.FIXTURE_ARGS)];
+      await program.parseAsync(process.argv);
     `;
     const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
       cwd: repoRoot,
@@ -659,7 +661,11 @@ test('every subcommand infers the linked project and reports its absence the sam
 
     const unlinked = await h.run(args, { env: { SOMEWHERE_NEON_API_KEY: NEON_KEY } });
     assert.equal(unlinked.status, 1, args[0]);
-    assert.match(unlinked.stderr, /No project\. Pass --project <slug-or-id> or run from a linked directory\./, args[0]);
+    const command = ['somewhere', 'postgres', ...args, '--project <slug-or-id>'].join(' ');
+    assert.ok(
+      unlinked.stderr.includes(`No project. Pass it: \`${command}\`, or run from a linked directory.`),
+      `${args[0]}: ${unlinked.stderr}`,
+    );
   }
 });
 

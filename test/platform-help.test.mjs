@@ -353,9 +353,9 @@ test('advisor, MCP docs topics, and catalog use the authenticated platform help 
     assert.equal(JSON.parse(unknownSection.stdout).error, 'DOCS_SECTION_NOT_FOUND');
     assert.doesNotMatch(unknownSection.stdout, /Recovered current section|Unrelated full-body evidence/);
     assert.deepEqual(publicRequests, [
-      '/docs/sw.db.txt?view=section&section=legacy',
+      '/docs/sw.db.txt?view=section&section=legacy&format=json',
       '/docs-manifest.json',
-      '/docs/sw.db.txt?view=section&section=unknown',
+      '/docs/sw.db.txt?view=section&section=unknown&format=json',
       '/docs-manifest.json',
     ]);
     const docsBoth = await run(['docs', 'sw.db', '--full', '--section', 'where'], env);

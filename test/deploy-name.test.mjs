@@ -119,6 +119,7 @@ for (const extra of [[], ['--force', '--yes']]) {
       const r = await run(['deploy', '--name', 'swtest-existing', ...extra], app, configDir);
       assert.equal(r.status, 1, r.stdout + r.stderr);
       assert.match(r.stdout + r.stderr, /A project named "swtest-existing" already exists \(0c0c0c0c-0000-4000-8000-0000000000aa\)\. Nothing was created or sent\./);
+      assert.doesNotMatch(r.stdout + r.stderr, /Could not create/, 'only the real reason is printed');
       assert.ok(!requests.some((x) => x.line.startsWith('POST') && /\/projects$/.test(x.line.split('?')[0])), 'no create: ' + requests.map((x) => x.line).join(', '));
       assert.ok(!requests.some((x) => /\/deploy/.test(x.line)), 'no upload: ' + requests.map((x) => x.line).join(', '));
       assert.throws(() => readFileSync(join(app, '.somewhere.json')), 'the folder is not linked');

@@ -217,12 +217,14 @@ test('inbox lists every message after the checkpoint, newest first, so a later i
   assert.match(plain.out, /You are invited to Team[\s\S]*Verify your email[\s\S]*616161/);
 });
 
-test('address gives a fresh test-domain mailbox and checkpoint without creating anyone', async () => {
+test('address gives a fresh test-domain mailbox and the time to read from, without creating anyone', async () => {
   reset();
   const { app, configDir } = fixture();
   const out = JSON.parse((await run(['address', '--name', 'invitee', '--json'], app, configDir)).out);
   assert.match(out.address, /^invitee-[0-9a-f]{12}@tu-app\.test\.somewhere\.site$/);
-  assert.ok(Number.isInteger(out.checkpoint));
+  assert.ok(Number.isInteger(out.since));
+  assert.equal(out.since_iso, new Date(out.since).toISOString());
+  assert.equal('checkpoint' in out, false);
   assert.equal(api.calls.filter((c) => c.path.endsWith('/auth/test-users')).length, 0);
 });
 

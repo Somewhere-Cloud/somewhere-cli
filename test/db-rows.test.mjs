@@ -23,7 +23,11 @@ test('managed rows command: actual transport, linked project, refusal and clean 
  reply={ok:true,data:{rows:[{title:'raw-secret'}],columns:['title'],total:1,limit:50,offset:0}};r=await command(['--json']);assert.equal(r.status,1);assert.match(r.stderr,/did not confirm the managed database plane/);assert.doesNotMatch(r.stdout,/raw-secret/);
  reply={ok:false,error:'PROJECT_NOT_FOUND',message:'fixture project refusal'};r=await command(['--json']);assert.equal(r.status,1);assert.match(r.stderr,/fixture project refusal/);assert.equal(r.stdout,'');
  const hint='To add declared tables, define them in db/schema.ts and deploy.';
- reply={ok:true,data:{tables:['raw_notes'],hint}};r=await command([],true,['tables']);assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/raw_notes/);assert(r.stdout.includes(hint));
+ reply={ok:true,data:{tables:['inventory','raw_notes'],table_planes:[{name:'inventory',plane:'managed'},{name:'raw_notes',plane:'raw'}]}};
+ const requestCount=requests.length;
+ r=await command([],true,['tables']);assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/inventory/);assert.match(r.stdout,/raw_notes/);assert.doesNotMatch(r.stdout,/\bROWS\b|—/);
+ assert.equal(requests.length,requestCount+1);assert.equal(requests.at(-1).path,'/v1/db/tables?project_id=linked-project');
+ r=await command(['--json'],true,['tables']);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),reply.data);
  reply={ok:true,data:{tables:[],hint}};r=await command([],true,['tables']);assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/No tables yet/);assert(r.stdout.includes(hint));assert.doesNotMatch(r.stdout,/CREATE TABLE/);
  r=await command(['--json'],true,['tables']);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),reply.data);
  reply={ok:true,data:{tables:[]}};

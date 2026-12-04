@@ -41,5 +41,15 @@ if (check) {
 } else {
   writeFileSync(protectedDest, protectedText);
 }
+const serveGuardSource = 'shared/serve-guard.ts';
+const serveGuardRaw = execFileSync('git', ['-C', root, 'show', `${commit}:${serveGuardSource}`], { encoding: 'utf8' });
+const serveGuardText = publicProjection(serveGuardRaw);
+assertBehaviorParity(serveGuardRaw, serveGuardText, 'serve-guard.ts');
+const serveGuardDest = join(dest, 'serve-guard.ts');
+if (check) {
+  if (readFileSync(serveGuardDest, 'utf8') !== serveGuardText) throw new Error(`${serveGuardDest} differs from ${serveGuardSource} at ${commit}; re-vendor it.`);
+} else {
+  writeFileSync(serveGuardDest, serveGuardText);
+}
 console.log(`Deploy path policy ${check ? 'parity verified' : 'vendored'}: ${sha256}`);
 if (check) assertPublicPackage(join(import.meta.dirname, '..'));

@@ -413,7 +413,7 @@ export function diagnosticHints(message: string): string[] {
   return [`hint: Pass write intents as an array, e.g. sw.db.tx([{ op: "insert", table: "notes", values: { title } }]). For a separately declared array, use satisfies Parameters<typeof sw.db.tx>[0] to check the operation, table and columns where you declare it. An inline array or an explicit as const also preserves literal operation and table names. Use the type of sw.db.server.tx for server writes. ${cliInvocation()} docs sw.db --section swdbtxintents-all-or-nothing-composed-writes`];
 }
 
-/** Deploy excludes foreign function directories that a project typecheck must still cover. */
+/** Default checks skip foreign function directories. Explicit project checks cover the full tree. */
 export function deployTypecheckExclusions(projectDir: string): string[] {
   return ['supabase/functions/', 'netlify/functions/', '.netlify/functions/', '.vercel/']
     .filter(path => existsSync(join(projectDir, path)));

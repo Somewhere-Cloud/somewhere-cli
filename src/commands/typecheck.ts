@@ -10,7 +10,7 @@ import { announceDeployCheckFetch, deployCheckTsc, runDeployCheck, type DeployCh
 import { IGNORE } from '../lib/files.js';
 import { AGENT_HOSTS, isAgentHost, runAgentHook } from '../lib/agent-hooks.js';
 import { bold, dim, error, info, printJson, red, success, teal, warn } from '../lib/output.js';
-import { announceNpxTypeScriptFetch, deployTypecheckExclusions, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
+import { announceNpxTypeScriptFetch, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
 import { lintProject } from '../lib/source-lint.js';
 import { printLintFindings } from './lint.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
@@ -113,7 +113,7 @@ export function registerTypecheck(program: Command) {
         // check uses the deploy compiler and a different set of inputs.
         const [projectResult, checkedDeploy] = await Promise.all([
           !refused && checkProject
-            ? runTypecheck(dir, { deploy: !opts.project && deployTypecheckExclusions(dir).length === 0 })
+            ? runTypecheck(dir, { deploy: !opts.project })
             : undefined,
           !refused && !opts.project ? runDeployCheck(dir, announceDeployFetch) : undefined,
         ]);

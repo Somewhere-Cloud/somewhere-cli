@@ -1158,8 +1158,10 @@ export function registerDeploy(program: Command) {
             }
             projectId = created.id;
           } catch (err) {
-            createSpinner?.fail(tempSession ? 'Could not create a temporary project' : 'Could not create a new project');
             const nameExists = (err as { code?: string } | null)?.code === 'PROJECT_NAME_EXISTS';
+            // A refused name is the whole story: print only its reason, not a create failure first.
+            if (nameExists) createSpinner?.stop();
+            else createSpinner?.fail(tempSession ? 'Could not create a temporary project' : 'Could not create a new project');
             if (opts.json && nameExists) printJsonError('PROJECT_NAME_EXISTS', (err as Error).message);
             else error(err instanceof Error ? err.message : String(err), err);
             process.exit(1);

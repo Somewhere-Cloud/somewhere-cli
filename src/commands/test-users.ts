@@ -217,27 +217,27 @@ export function registerTestUsers(program: Command): void {
 
   group
     .command('address')
-    .description('A fresh test-mailbox address and checkpoint, for testing real signup, verification or invitation')
+    .description('A fresh test-mailbox address and the time to read its mail from, for testing real signup, verification or invitation')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--name <prefix>', 'Address prefix (lowercase letters, digits, -)', 'signup')
-    .option('--json', 'Print { address, checkpoint } as JSON')
+    .option('--json', 'Print { address, since, since_iso } as JSON')
     .action(async (opts: { project?: string; name: string; json?: boolean }) => {
       try {
         const target = await resolveTarget(opts.project);
         const address = freshTestAddress(target.subdomain, opts.name);
-        const checkpoint = Date.now();
-        if (opts.json) { printJson({ address, checkpoint, checkpoint_iso: iso(checkpoint) }); return; }
-        info(`Address:    ${address}`);
-        info(`Checkpoint: ${checkpoint}  (${iso(checkpoint)})`);
-        info('Sign up or invite with this address in the app, then read only mail newer than the checkpoint:');
-        info(`  somewhere test-users inbox ${address} --since ${checkpoint} --wait 10000`);
+        const since = Date.now();
+        if (opts.json) { printJson({ address, since, since_iso: iso(since) }); return; }
+        info(`Address: ${address}`);
+        info(`Since:   ${since}  (${iso(since)})`);
+        info('Sign up or invite with this address in the app, then read only mail sent after that time:');
+        info(`  somewhere test-users inbox ${address} --since ${since} --wait 10000`);
       } catch (cause) { fail(opts, cause); }
     });
 
   group
     .command('inbox <actorOrAddress>')
-    .description('Every message sent to a test address after a checkpoint, newest first, with its verification code (or link)')
-    .option('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. the checkpoint from `address`; default: the last 10 minutes')
+    .description('Every message sent to a test address after a time, newest first, with its verification code (or link)')
+    .option('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. `since` from `address`; default: the last 10 minutes')
     .option('--wait <ms>', 'Wait up to this long for new mail (max 10000)', '0')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--json', 'Print { address, since, message (the newest), messages (all, newest first) } as JSON')
@@ -258,7 +258,7 @@ export function registerTestUsers(program: Command): void {
         }
         const body = await target.client.call<{ messages?: unknown }>('GET', '/email/test-inbox', undefined,
           { project_id: target.projectId, address, limit: 20, since, wait_ms: waitMs || undefined }, { timeoutMs: waitMs + 30_000 });
-        // Every message after the checkpoint, newest first: a later invitation must not hide the sign-up code.
+        // Every message after `since`, newest first: a later invitation must not hide the sign-up code.
         const found = messagesAfter(body?.messages, address, since);
         const [newest] = found;
         if (!newest) {
@@ -267,7 +267,7 @@ export function registerTestUsers(program: Command): void {
         let linkFile: string | undefined;
         const linked = found.find((m) => m.magic_link);
         if (opts.linkOut) {
-          if (!linked?.magic_link) throw Object.assign(new Error('No message after the checkpoint has a magic link.'), { code: 'NO_MAGIC_LINK' });
+          if (!linked?.magic_link) throw Object.assign(new Error(`No message to ${address} after ${iso(since)} has a magic link.`), { code: 'NO_MAGIC_LINK' });
           const name = basename(opts.linkOut);
           if (name !== opts.linkOut || !/^[A-Za-z0-9._-]{1,64}$/.test(name)) throw new Error(`--link-out takes a file name; it is written under ${TEST_STATE_DIR}/.`);
           ensurePrivateDir(stateDir(target.root));

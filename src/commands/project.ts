@@ -21,6 +21,7 @@ import {
 } from '../lib/output.js';
 import { fallbackProjectServingUrl, getProjectServingUrl } from '../lib/project-urls.js';
 import { resolveProjectRef } from '../lib/platform-command.js';
+import { refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
 import { isExactOrigin } from '../lib/allowed-origins.js';
 
 export function registerProject(program: Command) {
@@ -48,6 +49,7 @@ export function registerProject(program: Command) {
           subdomain: opts.subdomain ?? name.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
           cli_version: CLI_VERSION,
         });
+        refuseCreatedProjectThatExists(p);
         spinner?.stop();
         if (opts.json) {
           printJson(p);
@@ -213,7 +215,7 @@ export function registerProject(program: Command) {
   proj
     .command('delete <id-or-address>')
     .description('Delete a project: it goes offline now and its data is erased after 30 days. --undo restores it within those 30 days.')
-    .option('--confirm-code <code>', 'Confirm deletion using the confirm_code returned by the first call')
+    .option('--confirm-code <code>', 'Confirm deletion using the confirmation_code returned by the first call')
     .option('--undo', 'Restore a project you deleted within the last 30 days. It comes back offline; deploy it again to put it online.')
     .option('--json', 'Print the deletion result as JSON')
     .addOption(new Option('--yes').hideHelp())
@@ -293,7 +295,7 @@ export function registerProject(program: Command) {
           if (opts.json) {
             printJson({
               status: 'needs_confirmation',
-              confirm_code: code,
+              confirmation_code: code,
               confirm_command: confirmCommand,
             });
           } else {

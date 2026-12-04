@@ -198,6 +198,25 @@ test('inbox without --since reads the last 10 minutes', async () => {
   assert.ok(Date.now() - json.since >= 10 * 60_000 - 5_000 && Date.now() - json.since <= 10 * 60_000 + 5_000, 'since defaults to 10 minutes ago');
 });
 
+test('inbox lists every message after the checkpoint, newest first, so a later invitation does not hide the sign-up code', async () => {
+  reset();
+  const { app, configDir } = fixture();
+  const address = 'invited-abc@tu-app.test.somewhere.site';
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  api.messages = [
+    { id: 'signup', to: address, subject: 'Verify your email', verification_code: '616161', magic_link: null, created_at: ago(3) },
+    { id: 'invite', to: address, subject: 'You are invited to Team', verification_code: null, magic_link: 'https://tu-app.somewhere.site/i?t=INV', created_at: ago(1) },
+  ];
+  const json = JSON.parse((await run(['inbox', address, '--json'], app, configDir)).out);
+  assert.deepEqual(json.messages.map((m) => m.id), ['invite', 'signup']);
+  assert.equal(json.message.id, 'invite', 'message stays the newest');
+  assert.equal(json.messages[1].verification_code, '616161');
+  assert.equal(json.messages[0].magic_link, undefined, 'links stay out without --include-link');
+  const plain = await run(['inbox', address], app, configDir);
+  assert.equal(plain.status, 0);
+  assert.match(plain.out, /You are invited to Team[\s\S]*Verify your email[\s\S]*616161/);
+});
+
 test('address gives a fresh test-domain mailbox and checkpoint without creating anyone', async () => {
   reset();
   const { app, configDir } = fixture();

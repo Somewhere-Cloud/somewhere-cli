@@ -146,7 +146,7 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
     assert.deepEqual(JSON.parse(first.stdout), {
       status: 'needs_confirmation',
-      confirm_code: '482917',
+      confirmation_code: '482917',
       confirm_command: 'somewhere project delete proj_delete_123 --confirm-code 482917',
     });
 

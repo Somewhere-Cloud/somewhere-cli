@@ -10,7 +10,7 @@ import open from '../lib/open.js';
 import ora from '../lib/spinner.js';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { buildErrorSummary, isBuildError, renderBuildError } from '../lib/build-errors.js';
-import { getToken, loadProjectConfig, readSourceBase, saveSourceBase } from '../lib/config.js';
+import { getToken, loadConfig, loadProjectConfig, readSourceBase, saveSourceBase } from '../lib/config.js';
 import { IGNORE, classifyInto, classifyKey, collectFiles, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
@@ -1030,8 +1030,6 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     else error(sizeRefusal);
     process.exit(1);
   }
-  await showProjectNotices(client, projectId);
-
   const { files, binaryFiles, functions } = collected;
   const firstOperationId = `previewop_${randomUUID()}`;
   const showPublishProgress = opts.publishFirst === true && opts.json !== true;
@@ -1042,14 +1040,26 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   // One preview per folder: continue the one this folder opened while it is
   // open and still promotable, instead of copying production again.
   const recorded = loadPreviewRecord(cwd, projectId);
+  const login = loadConfig();
+  // A login close to expiry may rotate its refresh token. Keep REST and MCP
+  // reads serial in that case so they don't try to rotate it together.
+  const parallelReads = !login?.refresh_token || Date.parse(login.access_expires_at ?? '') - Date.now() > 120_000;
+  const notices = showProjectNotices(client, projectId);
+  if (!parallelReads) await notices;
+  const previewAccess = previewAllowed === null && parallelReads && (opts.new || !recorded)
+    ? readCloudDevAllowed(projectId)
+    : undefined;
+  // Use the same snapshot to find a continued preview and validate a new base.
+  const status = callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true });
+  const readBase = () => readBaseReleaseState(projectId, () => status);
   let openNow: { activeReleaseId: string | null; previews: OpenPreview[] } = { activeReleaseId: null, previews: [] };
-  if (recorded || !opts.new) {
-    try {
-      openNow = openPreviewsFromStatus(await callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true }));
-    } catch {
-      // Unreadable: a new preview is opened below, and its own checks refuse loudly.
-    }
+  try {
+    const snapshot = await status;
+    if (recorded || !opts.new) openNow = openPreviewsFromStatus(snapshot);
+  } catch {
+    // The base check below reports the status error if a preview can't be continued.
   }
+  await notices;
   const decision = decideContinue({
     recorded, open: openNow.previews, activeReleaseId: openNow.activeReleaseId, forceNew: opts.new === true,
   });
@@ -1088,8 +1098,8 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   if (expectedPreviewId === null) try {
     const resolved = await resolveBaseRelease({
       sourceBase: readSourceBase(loadProjectConfig(cwd), projectId),
-      cloudDevAllowed: () => phase('Checking preview access', async () => previewAllowed ?? readCloudDevAllowed(projectId)),
-      readBaseReleaseState: () => phase('Checking the production release', () => readBaseReleaseState(projectId)),
+      cloudDevAllowed: () => phase('Checking preview access', async () => previewAllowed ?? previewAccess ?? readCloudDevAllowed(projectId)),
+      readBaseReleaseState: () => phase('Checking the production release', readBase),
       confirmPublish: () => readPublishConsent(opts.publishFirst === true),
       announce: opts.json ? () => {} : info,
       publish: async () => {
@@ -1171,7 +1181,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   let candidateReleaseId: string | null = null;
   let initialHandoff: PreviewCandidateHandoff;
   let initialWarnings: string[] = [];
-  let initialAutoOpenUrl: string;
+  let initialAutoOpenUrl: string | undefined;
   try {
     // Exact-draft complete-snapshot contract (DRAFT_COMPLETE_SNAPSHOT_REQUIRED):
     // scope:"all", the complete files/binary_files/functions maps (empty maps
@@ -1213,15 +1223,11 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       preview_id: candidateReleaseId,
       files: hashFiles(cwd, collected.published),
     });
-    // Keep the printed capability usable: auto-open consumes a one-time token,
-    // so mint a separate token for the browser before minting the handoff shown
-    // in the terminal.
-    initialAutoOpenUrl = (await mintPreviewHandoff(
-      client,
-      projectId,
-      draftId,
-      candidateReleaseId,
-    )).capabilityUrl;
+    // Watch mode opens a browser. Its one-use link must be separate from the
+    // link printed for the builder. --once only prints the link.
+    if (!opts.once) {
+      initialAutoOpenUrl = (await mintPreviewHandoff(client, projectId, draftId, candidateReleaseId)).capabilityUrl;
+    }
     initialHandoff = await mintPreviewHandoff(client, projectId, draftId, candidateReleaseId);
     spinner?.stop();
     // The same two numbers, in the same shape, that `somewhere deploy` and
@@ -1261,7 +1267,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   printPreviewHandoff(initialHandoff, initialWarnings);
   console.log(dim('   private to you — save a file and the preview updates. Not live to users.'));
   console.log(dim('   Ctrl-C to stop.\n'));
-  open(initialAutoOpenUrl).catch(() => {});
+  if (initialAutoOpenUrl) open(initialAutoOpenUrl).catch(() => {});
 
   // Debounced batch of changes. Saving three files in quick succession ships
   // one patch, not three.

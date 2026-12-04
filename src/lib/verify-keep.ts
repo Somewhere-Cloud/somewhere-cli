@@ -137,7 +137,7 @@ export function recordAfterRun(
 
 /** --close-actors: close each kept browser and delete the kept test identities. */
 export async function closeKept(client: Pick<ApiClient, 'call'>, entry: KeepEntry): Promise<{ browsers: Array<{ actor: string; status: string }>; identities: { status: string; deleted?: number } }> {
-  const browsers = await Promise.all(Object.entries(entry.sessions).map(async ([actor, session_id]) => {
+  const closeBrowsers = Promise.all(Object.entries(entry.sessions).map(async ([actor, session_id]) => {
     try {
       const result = await client.call<{ closed?: boolean }>('POST', '/browser/test', { project_id: entry.project_id, session_id, close: true });
       return { actor, status: result?.closed === true ? 'closed' : 'already_closed' };
@@ -146,13 +146,17 @@ export async function closeKept(client: Pick<ApiClient, 'call'>, entry: KeepEntr
     }
   }));
   const ids = Object.values(entry.identities ?? {}).map((item) => item.user_id);
-  if (!ids.length) return { browsers, identities: { status: 'none' } };
-  try {
-    const removed = await client.call<{ deleted?: number }>('DELETE', '/auth/test-users', { project_id: entry.project_id, ids });
-    return { browsers, identities: { status: 'deleted', ...(typeof removed?.deleted === 'number' ? { deleted: removed.deleted } : {}) } };
-  } catch (cause) {
-    return { browsers, identities: { status: `unconfirmed (${cause instanceof CliApiError ? cause.code : 'delete failed'}); the platform removes them when they expire` } };
-  }
+  const removeIdentities = async () => {
+    if (!ids.length) return { status: 'none' };
+    try {
+      const removed = await client.call<{ deleted?: number }>('DELETE', '/auth/test-users', { project_id: entry.project_id, ids });
+      return { status: 'deleted', ...(typeof removed?.deleted === 'number' ? { deleted: removed.deleted } : {}) };
+    } catch (cause) {
+      return { status: `unconfirmed (${cause instanceof CliApiError ? cause.code : 'delete failed'}); the platform removes them when they expire` };
+    }
+  };
+  const [browsers, identities] = await Promise.all([closeBrowsers, removeIdentities()]);
+  return { browsers, identities };
 }
 
 /** The one line --keep-actors prints on stderr when this run cannot reconnect:

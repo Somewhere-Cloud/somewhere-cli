@@ -68,6 +68,9 @@ async function fakePlatform() {
       const url = new URL(req.url, 'http://local');
       const body = raw ? JSON.parse(raw) : null;
       state.requests.push({ method: req.method, path: url.pathname, body });
+      if (req.method === 'GET' && url.pathname === `/v1/projects/${PROJECT}`) {
+        return json(res, { ok: true, data: { cloud_dev_allowed: true } });
+      }
       if (url.pathname.endsWith('/notices')) return json(res, { ok: true, data: { notices: [] } });
       if (url.pathname === '/mcp') {
         if (body.method === 'initialize') {
@@ -153,6 +156,9 @@ test('preview continues the folder\'s open preview, --new opens another, list/cl
     assert.equal(first.status, 0, first.all);
     assert.ok(first.stderr.includes(sampleNotice), first.all);
     assert.match(first.stdout, /Preview capability:/);
+    assert.equal(platform.state.requests.filter((request) => request.path.endsWith('/preview/mint')).length, 1);
+    assert.equal(platform.state.requests.filter((request) => request.body?.params?.name === 'deploy_status').length, 1);
+    assert.ok(!platform.state.requests.some((request) => request.body?.params?.name === 'project_get'));
     assert.match(first.all, /Opened preview draft_[0-9a-f-]+ for this folder/);
     const session = record(dir).preview_session_id;
     assert.equal(record(dir).files['index.html'], sha('<h1>v1</h1>\n'), 'the record holds the files as sent');

@@ -1,3 +1,4 @@
+import { startDeployPrestart } from '../lib/deploy-prestart.js';
 import { protectDeployFiles } from '../lib/vendor/deploy-protected-files.js';
 import { FIRST_CLI_PERMISSION } from '../lib/first-cli-permission.js';
 import { readStarterProjectName, starterNameSlug } from '../lib/init-scaffold.js';
@@ -523,26 +524,6 @@ export function formatExplicitProjectBaseRequiredExplanation(ref: string): strin
     `  To change the live app, start from its current files: \`${cliInvocation()} pull ${shellQuote(ref)} --out <fresh-folder>\`, re-apply your changes there, then run \`${cliInvocation()} deploy\`.`,
     `  To replace the live app with this folder's files on purpose: \`${cliInvocation()} deploy --project ${ref} --force --yes\`.`,
   ].join('\n');
-}
-
-/** Bound on the prestart request; it answers at once, so this only caps a stalled connection. */
-export const DEPLOY_PRESTART_TIMEOUT_MS = 5_000;
-
-/**
- * Prestart (, root decision 2026-11-04): ask the platform to start this project's compile container
- * now, so a cold one boots while the files are packed and uploaded instead of after the upload arrives. The
- * platform holds an instance it starts only until the deploy's compile (at most a minute) and only renews a warm
- * one. Sent once and never awaited or retried. Every outcome is ignored, including an older platform's 404 and a
- * refusal, which the deploy itself then reports. It never refreshes the login: the deploy's own calls do that.
- */
-export function startDeployPrestart(client: ApiClient, projectId: string): () => void {
-  const abandon = new AbortController();
-  client.call('POST', '/deploy/prestart', { project_id: projectId }, undefined, {
-    timeoutMs: DEPLOY_PRESTART_TIMEOUT_MS, refresh: false, signal: abandon.signal,
-  }).catch(() => undefined);
-  // Once the deploy request has its answer the prestart has no purpose left; abandoning it keeps a stalled one
-  // from holding the process open.
-  return () => abandon.abort();
 }
 
 /** A canonical project id (uuid); slugs and subdomains are resolved first. */

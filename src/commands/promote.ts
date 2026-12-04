@@ -64,11 +64,9 @@ export function recordPromotedBase(
  * nothing live, or the caller would treat an absence of evidence as evidence
  *.
  */
-async function readActivePointer(projectId: string): Promise<ActivePointer> {
+async function readActivePointer(client: ApiClient, projectId: string): Promise<ActivePointer> {
   try {
-    const status = unwrapPlatformData(
-      await callPlatformTool('deploy_status', { project_id: projectId }, { allTools: true }),
-    );
+    const status = await client.call('GET', '/deploy/status', undefined, { project_id: projectId });
     if (!isRecord(status)) return { known: false };
     return {
       known: true,
@@ -229,7 +227,7 @@ export function registerPromote(program: Command) {
       // is unreadable — the candidate id can never answer it, because promote
       // rebuilds the candidate through the ordinary release path and produces a
       // third id distinct from both.
-      const pointerBefore = await readActivePointer(projectId);
+      const pointerBefore = await readActivePointer(client, projectId);
 
       const spinner = opts.json ? null : ora('Promoting...').start();
       try {
@@ -311,7 +309,7 @@ export function registerPromote(program: Command) {
         // calling this a failure until it has looked at production.
         if (isUnreadablePromoteResponse(err)) {
           if (spinner) spinner.text = 'Promote response was unreadable — checking production...';
-          const pointerAfter = await readActivePointer(projectId);
+          const pointerAfter = await readActivePointer(client, projectId);
           const verdict = promoteVerdictFromPointer({ before: pointerBefore, after: pointerAfter });
           const described = describeUnreadablePromote(verdict);
           if (
@@ -389,7 +387,7 @@ export function registerPromote(program: Command) {
         spinner?.fail('Promote failed');
         const message = err instanceof Error ? err.message : String(err);
         const assertsUnchanged = /production was not (changed|touched)/i.test(message);
-        const pointerAfter = assertsUnchanged ? await readActivePointer(projectId) : { known: false } as ActivePointer;
+        const pointerAfter = assertsUnchanged ? await readActivePointer(client, projectId) : { known: false } as ActivePointer;
         const contradicted = refusalContradictsProduction({
           message,
           expectedUnchanged: pointerBefore.known ? pointerBefore.releaseId : null,

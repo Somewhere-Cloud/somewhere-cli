@@ -52,41 +52,10 @@ test('wrong-account preview emits only a typed refusal and never the caller proj
         sendJson(res, { ok: true, data: { project_id: 'other-account', notices: [] } });
         return;
       }
-      if (req.method === 'POST' && url.pathname === '/mcp') {
-        const rpc = JSON.parse(body);
-        if (rpc.method === 'initialize') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              protocolVersion: '2024-11-05',
-              capabilities: { tools: {} },
-              serverInfo: { name: 'preview-refusal-test', version: '1.0.0' },
-            },
-          });
-          return;
-        }
-        if (rpc.method === 'notifications/initialized') {
-          sendJson(res, { jsonrpc: '2.0', id: rpc.id, result: {} });
-          return;
-        }
-        if (rpc.method === 'tools/call') {
-          sendJson(res, {
-            jsonrpc: '2.0',
-            id: rpc.id,
-            result: {
-              isError: true,
-              content: [{
-                type: 'text',
-                text: JSON.stringify({
-                  error: 'TOOL_ERROR',
-                  message: `Project "other-account" not found. Your projects:\n${inventory}`,
-                }),
-              }],
-            },
-          });
-          return;
-        }
+      if (req.method === 'GET' && url.pathname === '/v1/deploy/status') {
+        sendJson(res, { ok: false, error: 'PROJECT_NOT_FOUND',
+          message: `Project "other-account" not found. Your projects:\n${inventory}` }, 404);
+        return;
       }
       sendJson(res, { ok: false, error: 'NOT_FOUND', message: url.pathname }, 404);
     });
@@ -154,6 +123,10 @@ async function runTypedPreviewRefusal({ projectData, statusData, expected, sourc
       }
       if (req.method === 'GET' && url.pathname === '/v1/projects/preview-project/notices') {
         sendJson(res, { ok: true, data: { project_id: 'preview-project', notices: [] } });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/deploy/status' && statusData) {
+        sendJson(res, { ok: true, data: statusData });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/mcp') {
@@ -237,7 +210,7 @@ test('preview --json preserves the typed publish-consent refusal', async () => {
   });
 });
 
-test('a known plan refusal skips notices and the deploy-status session', async () => {
+test('a known plan refusal skips deploy status, prestart and upload', async () => {
   const requests = await runTypedPreviewRefusal({
     restEntitlement: true,
     projectData: { cloud_dev_allowed: false },
@@ -247,8 +220,9 @@ test('a known plan refusal skips notices and the deploy-status session', async (
       message: "`somewhere preview` is not included in this account's plan. Plans that include hosted previews are listed at https://somewhere.cloud/pricing.",
     },
   });
-  assert.deepEqual(requests, [
-    { method: 'GET', path: '/v1/projects/preview-project' },
-    { method: 'GET', path: '/v1/pricing' },
+  assert.deepEqual(requests.map(({ method, path }) => `${method} ${path}`).sort(), [
+    'GET /v1/pricing',
+    'GET /v1/projects/preview-project',
+    'GET /v1/projects/preview-project/notices',
   ]);
 });

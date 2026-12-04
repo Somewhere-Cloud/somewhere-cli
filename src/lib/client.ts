@@ -518,7 +518,7 @@ export class ApiClient {
     path: string,
     body?: unknown,
     opts?: { timeoutMs?: number; captureIncompleteBody?: true; redirect?: 'error' },
-  ): Promise<{ status: number; ok: boolean; body: string; headers: Record<string, string> }> {
+  ): Promise<{ status: number; ok: boolean; body: string; bytes: Uint8Array; headers: Record<string, string> }> {
     const url = `${API_BASE_URL}${path}`;
     const headers: Record<string, string> = { ...this.authHeader() };
     let reqBody: string | undefined;
@@ -550,8 +550,9 @@ export class ApiClient {
     res.headers.forEach((value, key) => {
       responseHeaders[key.toLowerCase()] = value;
     });
-    let responseText: string;
-    try { responseText = await res.text(); }
+    // Bytes first, so an image, PDF or archive reaches `api --raw` untouched; `body` is the same bytes as text.
+    let bytes: Uint8Array;
+    try { bytes = new Uint8Array(await res.arrayBuffer()); }
     catch (cause) {
       if (opts?.captureIncompleteBody) throw incompleteResponseFailure(cause, res.status, name => res.headers.get(name));
       throw cause;
@@ -559,7 +560,8 @@ export class ApiClient {
     return {
       status: res.status,
       ok: res.status < 400,
-      body: responseText,
+      body: new TextDecoder().decode(bytes),
+      bytes,
       headers: responseHeaders,
     };
   }

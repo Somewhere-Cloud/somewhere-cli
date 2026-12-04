@@ -6,6 +6,8 @@ import { ApiClient, CliApiError } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { error, printJson, printJsonError, success, info, warn } from '../lib/output.js';
 import { resolveProjectRef } from '../lib/platform-command.js';
+import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import {
   CLEANUP_RECEIPT_FILE, MANIFEST_FILE, MAX_PER_CREATE, RETAINED_NOTE, TEST_STATE_DIR,
   buildStorageState, createTestIdentities, ensureGitignored, ensurePrivateDir, expiryOf, freshTestAddress,
@@ -24,7 +26,7 @@ async function resolveTarget(projectOpt: string | undefined, originOpt?: string)
   const root = process.cwd();
   const linked = loadProjectConfig(root);
   if (!linked?.project_id) {
-    throw Object.assign(new Error('Run this from the project folder (the one with .somewhere.json): test state is kept in that project\'s .somewhere/test/, never anywhere else.'), { code: 'NOT_A_PROJECT_FOLDER' });
+    throw Object.assign(new Error(`This folder is not linked to a project. test-users keeps its state in the project folder's .somewhere/test/, so it runs only there: --project does not replace the folder (it must name the project that folder is linked to). Run it from the project folder: \`cd <project folder> && ${rerunCommand()}\`.${unlinkedFolderHint()}`), { code: 'NOT_A_PROJECT_FOLDER' });
   }
   const client = new ApiClient(getToken());
   const ref = resolveProjectRef(projectOpt);
@@ -101,7 +103,7 @@ export function registerTestUsers(program: Command): void {
   group
     .command('prepare <actors...>')
     .description('Create preverified test users and write one Playwright storageState file per actor (e.g. alice bob:admin)')
-    .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
+    .option('-p, --project <project>', 'Project slug or ID; must be the project this folder is linked to (run from the project folder)')
     .option('--origin <url>', 'Only the project\'s production origin is supported; anything else is refused')
     .option('--replace', 'First remove the test users this folder recorded (as cleanup does), then prepare these; use it when a saved session stopped working')
     .option('--json', 'Print the manifest and browser data contract digest as JSON')
@@ -218,7 +220,7 @@ export function registerTestUsers(program: Command): void {
   group
     .command('address')
     .description('A fresh test-mailbox address and the time to read its mail from, for testing real signup, verification or invitation')
-    .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
+    .option('-p, --project <project>', 'Project slug or ID; must be the project this folder is linked to (run from the project folder)')
     .option('--name <prefix>', 'Address prefix (lowercase letters, digits, -)', 'signup')
     .option('--json', 'Print { address, since, since_iso } as JSON')
     .action(async (opts: { project?: string; name: string; json?: boolean }) => {
@@ -239,7 +241,7 @@ export function registerTestUsers(program: Command): void {
     .description('Every message sent to a test address after a time, newest first, with its verification code (or link)')
     .option('--since <time>', 'Only mail created after this time (epoch ms or ISO), e.g. `since` from `address`; default: the last 10 minutes')
     .option('--wait <ms>', 'Wait up to this long for new mail (max 10000)', '0')
-    .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
+    .option('-p, --project <project>', 'Project slug or ID; must be the project this folder is linked to (run from the project folder)')
     .option('--json', 'Print { address, since, message (the newest), messages (all, newest first) } as JSON')
     .option('--include-link', 'With --json: include the magic link')
     .option('--link-out <file>', `Write the magic link to a private file under ${TEST_STATE_DIR}/`)
@@ -294,7 +296,7 @@ export function registerTestUsers(program: Command): void {
   group
     .command('cleanup')
     .description('Delete the test users this folder prepared and remove their local state; app data is kept')
-    .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
+    .option('-p, --project <project>', 'Project slug or ID; must be the project this folder is linked to (run from the project folder)')
     .option('--keep-state', 'Keep the local state files')
     .option('--json', 'Print the cleanup receipt as JSON')
     .action(async (opts: { project?: string; keepState?: boolean; json?: boolean }) => {

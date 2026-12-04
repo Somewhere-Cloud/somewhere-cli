@@ -1,4 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
+import { rerunCommand } from '../lib/rerun-command.js';
 import { Command } from 'commander';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -169,7 +170,10 @@ export function registerApi(program: Command) {
       if (opts.raw) {
         try {
           const r = await client.callRaw(method.toUpperCase(), apiPath, body, { captureIncompleteBody: true });
-          process.stdout.write(r.body.endsWith('\n') ? r.body : r.body + '\n');
+          // The answer's bytes as they came (an image or a PDF must not pass through text); a terminal gets a
+          // closing newline so the prompt starts on its own line.
+          process.stdout.write(r.bytes);
+          if (process.stdout.isTTY && r.bytes.length > 0 && r.bytes[r.bytes.length - 1] !== 0x0a) process.stdout.write('\n');
           if (!r.ok) capture(responseFailure(r.status, name => r.headers[name]));
           if (!r.ok) process.exitCode = 1;
         } catch (err) {
@@ -186,6 +190,10 @@ export function registerApi(program: Command) {
         const result = await client.call(method.toUpperCase(), apiPath, body);
         printJson(result);
       } catch (err) {
+        if (err instanceof CliApiError && err.code === 'INVALID_RESPONSE' && err.statusCode >= 200 && err.statusCode < 300) {
+          printJson({ ok: false, error: 'INVALID_RESPONSE', message: notJsonMessage(err.statusCode), status: err.statusCode });
+          process.exit(1);
+        }
         if (err instanceof Error && 'code' in err) {
           capture(err);
           const apiErr = err as Error & { code: string; statusCode: number };
@@ -204,6 +212,14 @@ export function registerApi(program: Command) {
         process.exit(1);
       }
     });
+}
+
+/** A 2xx answer that is not JSON (an image, a file, text): say so and give the same command with --raw. */
+function notJsonMessage(status: number): string {
+  const args = process.argv.slice(2);
+  const at = args.indexOf('api');
+  const withRaw = at === -1 ? args : [...args.slice(0, at + 1), '--raw', ...args.slice(at + 1)];
+  return `The call answered HTTP ${status} with something other than JSON (such as an image or a file), so it was not printed. Rerun with --raw to receive it as-is: \`${rerunCommand(withRaw)}\``;
 }
 
 const API_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);

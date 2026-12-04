@@ -215,12 +215,12 @@ test('status falls back to the project .site host when URL lookup fails', async 
         return;
       }
       if (req.method === 'GET' && url.pathname === '/v1/hosted/status') {
-        sendJson(res, { ok: false, error: 'NOT_FOUND', message: 'No workspace' }, 404);
+        sendJson(res, { ok: true, data: { status: 'none' } });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/v1/deploy/status'
           && url.searchParams.get('project_id') === 'proj-host') {
-        sendJson(res, { ok: true, data: { prod_version: 7, in_sync: true } });
+        sendJson(res, { ok: true, data: { prod_version: 7, in_sync: true, preview_candidates: [] } });
         return;
       }
       sendJson(res, { ok: false, error: 'NOT_FOUND', message: `${req.method} ${url.pathname}` }, 404);
@@ -241,6 +241,9 @@ test('status falls back to the project .site host when URL lookup fails', async 
     assert.match(result.stdout, /URL: https:\/\/fallback-slug\.somewhere\.site/);
     assert.doesNotMatch(result.stdout, /fallback-slug\.somewhere\.cloud/);
     assert.doesNotMatch(result.stdout, /Promoted from candidate|Content hash:/);
+    assert.match(result.stdout, /No open preview/);
+    assert.match(result.stdout, /Dev workspace: none/);
+    assert.doesNotMatch(result.stdout, /in sync|none \(starting\)/);
   } finally {
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }

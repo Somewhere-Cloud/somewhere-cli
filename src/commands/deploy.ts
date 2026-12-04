@@ -1306,11 +1306,6 @@ export function registerDeploy(program: Command) {
         inventory.static_files.sort((a, b) => a.localeCompare(b));
       }
 
-      if (opts.dryRun && !opts.json) {
-        spinner?.stop();
-        info(dim(`Dry run: sending ${totalFiles} files to Somewhere to check what would change. Nothing is published.`));
-        if (process.stderr.isTTY) spinner?.start();
-      }
       if (spinner) {
         spinner.text = opts.dryRun
           ? `Checking ${totalFiles} files...`
@@ -1428,6 +1423,11 @@ export function registerDeploy(program: Command) {
           warn('Proceeding with type errors (--allow-type-errors).');
         }
         if (opts.dryRun) {
+          if (!opts.json) {
+            spinner?.stop();
+            info(dim(`Dry run: sending ${totalFiles} files to Somewhere to check what would change. Nothing is published.`));
+            if (process.stderr.isTTY) spinner?.start();
+          }
           const plan = await callDeployWithRetry<DryRunResult>(client, body, {
             spinner,
             json: Boolean(opts.json),

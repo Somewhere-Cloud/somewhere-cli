@@ -248,12 +248,18 @@ export function registerStatus(program: Command) {
         deploymentStatus = deployment;
         if (!opts.json) {
           printProductionDeployment(deployment);
-          if (deployment.dev_ahead === true) {
-            info(`Preview: ${deployment.files_changed ?? 'some'} file(s) ahead of production`);
-          } else if (deployment.in_sync === true) {
-            info('Deploy state: preview and production are in sync');
-          }
           const previewCandidates = previewCandidatesFromDeployment(deployment);
+          if (previewCandidates.length > 0) {
+            if (deployment.dev_ahead === true) {
+              info(`Preview: ${deployment.files_changed ?? 'some'} file(s) ahead of production`);
+            } else if (deployment.in_sync === true) {
+              info('Deploy state: preview and production are in sync');
+            }
+          } else if (deployment.preview_comparison !== 'unavailable'
+              && Array.isArray(deployment.preview_candidates) && deployment.preview_candidates.length === 0
+              && !isRecord(deployment.draft) && !isRecord(deployment.preview_session)) {
+            info('No open preview.');
+          }
           for (const [index, candidate] of previewCandidates.entries()) {
             info(`Preview candidate${previewCandidates.length > 1 ? ` ${index + 1}` : ''}: ${teal(candidate.draft_id)}`);
             info(`Candidate release: ${dim(candidate.candidate_release_id)}`);
@@ -312,7 +318,7 @@ export function registerStatus(program: Command) {
           // app — a non-'ready' status here (e.g. "waking") NEVER means the live
           // site is down (audit #8 / ). Label it as the dev workspace
           // and say so, so "waking" doesn't read as an outage.
-          const wsStatus = ws.status === 'ready' ? 'running' : `${ws.status} (starting)`;
+          const wsStatus = ws.status === 'ready' ? 'running' : ws.status;
           info(`Dev workspace: ${wsStatus} ${dim('— optional code workspace; your deployed app serves regardless')}`);
           if (ws.terminal_url) {
             info(`Terminal: ${dim(ws.terminal_url)}`);

@@ -17,9 +17,8 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const distIndex = join(repoRoot, 'dist', 'index.js');
 const sourceIndex = join(repoRoot, 'src', 'index.ts');
-const syntheticHash = '$2b$12$012345678901234567890u0123456789012345678901234567890';
 
-function run(args, { env, input = '', inputAfter }) {
+function run(args, env) {
   return new Promise((resolvePromise) => {
     const sourceRunner = process.env.SOMEWHERE_TEST_SOURCE_RUNNER;
     const child = spawn(sourceRunner ?? process.execPath, sourceRunner ? [sourceIndex, ...args] : [distIndex, ...args], {
@@ -36,11 +35,7 @@ function run(args, { env, input = '', inputAfter }) {
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
-    if (inputAfter) {
-      inputAfter.then(() => setTimeout(() => child.stdin.end(input), 50));
-    } else {
-      child.stdin.end(input);
-    }
+    child.stdin.end();
     child.on('close', (status) => resolvePromise({ status, stdout, stderr }));
   });
 }
@@ -64,215 +59,88 @@ async function withServer(handler, fn) {
   }
 }
 
-function collectRequest(req, callback) {
-  let body = '';
-  req.on('data', (chunk) => (body += chunk));
-  req.on('end', () => callback(body ? JSON.parse(body) : null));
+const firstUser = { id: 'app-user-one', email: 'one@example.test', created_at: 100 };
+const secondUser = { id: 'app-user-two', email: 'two@example.test', created_at: 100 };
+
+function outputFixture() {
+  const home = mkdtempSync(join(tmpdir(), 'sw-auth-inventory-'));
+  const output = join(home, 'auth-export.json');
+  writeConfig(home);
+  return {
+    output,
+    args: ['auth', 'export', 'project-a', '--output', output],
+    env: (apiUrl) => ({ HOME: home, SOMEWHERE_CONFIG_DIR: join(home, '.somewhere'), USERPROFILE: home, SOMEWHERE_API_URL: apiUrl }),
+  };
 }
 
-test('auth export directs owners to migration support when the platform refuses export', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-home-'));
-  const output = join(home, 'auth-export.json');
-  writeConfig(home);
-  const message = "The app's owner can request password hashes at migration@somewhere.cloud.";
-  const requests = [];
+function page(req, res, status, payload) {
+  assert.equal(req.method, 'GET');
+  const url = new URL(req.url, 'http://test');
+  assert.equal(url.pathname, '/v1/auth/users/inventory');
+  assert.equal(url.searchParams.get('project_id'), 'project-a');
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(payload));
+}
 
+test('auth export collects every inventory page in a new private file and explains password hashes', async () => {
+  const fixture = outputFixture();
+  const cursors = [];
   await withServer((req, res) => {
-    requests.push(req.url);
-    res.writeHead(501, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: false, error: 'AUTH_FEATURE_UNAVAILABLE', message: 'This auth feature is not available.' }));
+    const cursor = new URL(req.url, 'http://test').searchParams.get('cursor');
+    cursors.push(cursor);
+    page(req, res, 200, { ok: true, data: {
+      project_id: 'canonical-project-a',
+      total: 2,
+      users: cursor ? [secondUser] : [{ ...firstUser, password_hash: 'test-value-never-exported' }],
+      next_cursor: cursor ? null : '100.app-user-one',
+    } });
   }, async (apiUrl) => {
-    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl };
-    const args = ['auth', 'export', 'project-a', '--output', output];
-    const text = await run(args, { env });
-    assert.equal(text.status, 1);
-    assert.equal(text.stdout, '');
-    assert.equal(text.stderr.trim(), '✗ ' + message);
-    assert.equal(existsSync(output), false);
+    const result = await run(fixture.args, fixture.env(apiUrl));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Wrote 2 app users/);
+    assert.match(result.stdout, /request bcrypt password hashes at migration@somewhere.cloud/);
+    assert.doesNotMatch(result.stdout + result.stderr, /one@example|two@example|test-value-never-exported/);
   });
-  assert.deepEqual(requests, ['/v1/auth/export/request']);
+  assert.deepEqual(cursors, [null, '100.app-user-one']);
+  assert.equal(statSync(fixture.output).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(fixture.output, 'utf8')), {
+    project_id: 'canonical-project-a', total: 2, users: [firstUser, secondUser],
+  });
 });
 
-test('auth export writes credentials only to a new mode-0600 file', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-home-'));
-  const output = join(home, 'auth-export.json');
-  const requests = [];
-  writeConfig(home);
-
-  await withServer((req, res) => collectRequest(req, (body) => {
-    requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body });
-    res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/v1/auth/export/request') {
-      res.end(JSON.stringify({ ok: true, data: { status: 'approval_sent', expires_in_seconds: 600 } }));
-      return;
-    }
-    res.end(JSON.stringify({
-      ok: true,
-      data: {
-        format: 'somewhere.auth-password-export.v1',
-        users: [{
-          email: 'synthetic@example.test',
-          password_hash: syntheticHash,
-          hash_algorithm: 'bcrypt',
-          display_name: 'Synthetic',
-          email_verified: true,
-        }],
-      },
-    }));
-  }), async (apiUrl) => {
-    const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
-      input: '482917\n',
-    });
-    assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-    assert.doesNotMatch(result.stdout + result.stderr, /\$2b\$|synthetic@example/);
-  });
-
-  assert.equal(statSync(output).mode & 0o777, 0o600);
-  assert.equal(JSON.parse(readFileSync(output, 'utf8')).data.users[0].password_hash, syntheticHash);
-  assert.deepEqual(requests, [
-    {
-      method: 'POST',
-      url: '/v1/auth/export/request',
-      authorization: 'Bearer smt_auth_export_fixture',
-      body: { project_id: 'project-a' },
-    },
-    {
-      method: 'POST',
-      url: '/v1/auth/export/download',
-      authorization: 'Bearer smt_auth_export_fixture',
-      body: { project_id: 'project-a', code: '482917' },
-    },
-  ]);
-});
-
-test('auth export awaits code supplied through piped stdin after approval completes', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-delayed-stdin-home-'));
-  const output = join(home, 'auth-export.json');
-  writeConfig(home);
-  let resolveApproval;
-  const approvalCompleted = new Promise((resolvePromise) => {
-    resolveApproval = resolvePromise;
-  });
-
-  await withServer((req, res) => collectRequest(req, (body) => {
-    res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/v1/auth/export/request') {
-      assert.deepEqual(body, { project_id: 'project-a' });
-      res.end(
-        JSON.stringify({ ok: true, data: { status: 'approval_sent', expires_in_seconds: 600 } }),
-        resolveApproval,
-      );
-      return;
-    }
-    assert.deepEqual(body, { project_id: 'project-a', code: '482917' });
-    res.end(JSON.stringify({
-      ok: true,
-      data: {
-        format: 'somewhere.auth-password-export.v1',
-        users: [{
-          email: 'delayed@example.test',
-          password_hash: syntheticHash,
-          hash_algorithm: 'bcrypt',
-          display_name: 'Delayed',
-          email_verified: true,
-        }],
-      },
-    }));
-  }), async (apiUrl) => {
-    const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
-      input: '482917\n',
-      inputAfter: approvalCompleted,
-    });
-    assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-    assert.doesNotMatch(result.stdout + result.stderr, /\$2b\$|delayed@example/);
-  });
-
-  assert.equal(statSync(output).mode & 0o777, 0o600);
-  assert.equal(JSON.parse(readFileSync(output, 'utf8')).data.users[0].password_hash, syntheticHash);
-});
-
-test('auth export refuses overwrite before requesting approval', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-existing-home-'));
-  const output = join(home, 'auth-export.json');
-  writeConfig(home);
-  writeFileSync(output, 'keep me');
+test('auth export refuses an existing path before any inventory read', async () => {
+  const fixture = outputFixture();
+  writeFileSync(fixture.output, 'original');
   let requests = 0;
-
-  await withServer((_req, res) => {
-    requests += 1;
-    res.end();
+  await withServer((req, res) => {
+    requests++;
+    res.writeHead(500).end();
   }, async (apiUrl) => {
-    const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
-      input: '482917\n',
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stdout + result.stderr, /Refusing to overwrite existing path/);
+    const result = await run(fixture.args, fixture.env(apiUrl));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Refusing to overwrite existing path/);
   });
-
   assert.equal(requests, 0);
-  assert.equal(readFileSync(output, 'utf8'), 'keep me');
+  assert.equal(readFileSync(fixture.output, 'utf8'), 'original');
 });
 
-test('auth export removes its reserved file on denial and never prints response data', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-denied-home-'));
-  const output = join(home, 'auth-export.json');
-  writeConfig(home);
-
-  await withServer((req, res) => collectRequest(req, () => {
-    res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/v1/auth/export/request') {
-      res.end(JSON.stringify({ ok: true, data: { status: 'approval_sent', expires_in_seconds: 600 } }));
-      return;
-    }
-    res.statusCode = 403;
-    res.end(JSON.stringify({
-      ok: false,
-      error: 'INVALID_CODE',
-      message: 'Invalid, expired, or already-used approval code.',
-      data: { password_hash: syntheticHash },
-    }));
-  }), async (apiUrl) => {
-    const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
-      input: '000000\n',
+test('auth export removes an incomplete file and reports the refusal without printing user data', async () => {
+  for (const refused of [true, false]) {
+    const fixture = outputFixture();
+    await withServer((req, res) => {
+      const cursor = new URL(req.url, 'http://test').searchParams.get('cursor');
+      if (cursor && refused) return page(req, res, 503, { ok: false, error: 'AUTHORITY_UNAVAILABLE', message: 'Try again shortly.' });
+      page(req, res, 200, { ok: true, data: {
+        project_id: 'canonical-project-a', total: 2,
+        users: cursor ? [] : [firstUser],
+        next_cursor: cursor ? null : '100.app-user-one',
+      } });
+    }, async (apiUrl) => {
+      const result = await run(fixture.args, fixture.env(apiUrl));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, refused ? /Try again shortly/ : /inventory changed or was incomplete/);
+      assert.doesNotMatch(result.stdout + result.stderr, /one@example/);
+      assert.equal(existsSync(fixture.output), false);
     });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stdout + result.stderr, /Invalid, expired, or already-used/);
-    assert.doesNotMatch(result.stdout + result.stderr, /\$2b\$/);
-  });
-
-  assert.equal(existsSync(output), false);
-});
-
-test('auth export does not replay an ambiguously completed one-time download', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'sw-auth-export-ambiguous-home-'));
-  const output = join(home, 'auth-export.json');
-  writeConfig(home);
-  let downloadCalls = 0;
-
-  await withServer((req, res) => collectRequest(req, () => {
-    res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/v1/auth/export/request') {
-      res.statusCode = 202;
-      res.end(JSON.stringify({ ok: true, data: { status: 'pending', expires_in_seconds: 600 } }));
-      return;
-    }
-    downloadCalls += 1;
-    req.socket.destroy();
-  }), async (apiUrl) => {
-    const result = await run(['auth', 'export', 'project-a', '--output', output], {
-      env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
-      input: '482917\n',
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stdout + result.stderr, /delivery is still pending/);
-    assert.match(result.stdout + result.stderr, /outcome could not be confirmed/);
-    assert.match(result.stdout + result.stderr, /request a new approval code/);
-  });
-
-  assert.equal(downloadCalls, 1, 'one-time approval download is never replayed');
-  assert.equal(existsSync(output), false);
+  }
 });

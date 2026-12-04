@@ -55,6 +55,21 @@ function run(base, script, extraEnv = {}) {
   });
 }
 
+test('the signed-out helper names supported calls instead of throwing a TypeError', async () => {
+  const stub = await platform();
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.signedOut.session.files('documents', { operation: 'list' });
+    `);
+    assert.equal(code, 1);
+    assert.match(out, /Use app.signedOut.get\(path\) to check a file URL/);
+    assert.match(out, /test user from app.users/);
+    assert.doesNotMatch(out, /TypeError/);
+    assert.ok(stub.seen.every(({ method }) => method === 'GET'));
+  } finally { await stub.close(); }
+});
+
 test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() retries it before reporting success', async () => {
   const stub = await platform();
   try {

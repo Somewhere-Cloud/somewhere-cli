@@ -160,6 +160,10 @@ export interface BrowserResult {
   session_closed?: true;
   /** Fail-soft note, e.g. "session expired, started fresh". */
   session_note?: string;
+  /** The start page loaded but did not finish (still loading, or the network never went quiet): that, in one line. */
+  navigation_note?: string;
+  /** The start navigation failed; its error is already on step 0. */
+  navigation_failed?: true;
   /** Present when the run reached its execution cap (budget_ms) before
    *  starting its next action. */
   incomplete?: BrowserIncomplete;
@@ -459,6 +463,7 @@ export function formatBrowserReport(
     // A recreated session is signed out: say so loudly, never as a dim aside.
     if (r.session_note) lines.push(`session_note: ${yellow(r.session_note)}`);
   }
+  if (r.navigation_note && !r.navigation_failed) lines.push(`navigation_note: ${yellow(r.navigation_note)}`);
   if (incomplete) {
     lines.push(`incomplete: the run reached its ${Math.round(incomplete.budget_ms / 1000)}s execution cap after ${incomplete.completed} action${incomplete.completed === 1 ? '' : 's'}; action ${incomplete.next_step + 1} and later did not run and have no verdict.`);
   }

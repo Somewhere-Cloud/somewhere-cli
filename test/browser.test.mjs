@@ -338,6 +338,15 @@ test('formatBrowserReport: surfaces the session handle + expiry', () => {
   assert.ok(lines.some((l) => l.includes('session_note')));
 });
 
+test('formatBrowserReport: a page that rendered but had not finished loading says so in one line', () => {
+  const note = 'The page rendered 56 characters of text but had not finished loading after 15 s; still loading: GET /api/slow (14.9s).';
+  const lines = formatBrowserReport({ passed: true, final_url: 'https://example.com/', navigation_note: note });
+  assert.ok(lines.some((l) => l.includes('navigation_note: ') && l.includes(note)));
+  // A failed start navigation already says why on step 0; the note is not repeated.
+  const failed = formatBrowserReport({ passed: false, final_url: 'https://example.com/', navigation_failed: true, navigation_note: 'Navigation timeout' });
+  assert.ok(!failed.some((l) => l.includes('navigation_note')));
+});
+
 test('formatBrowserReport: prints extracted markdown fenced', () => {
   const lines = formatBrowserReport({
     passed: true,

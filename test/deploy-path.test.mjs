@@ -115,3 +115,21 @@ test('collectFiles preserves public/ assets in text and binary upload buckets', 
   assert.equal('assets/app.css' in collected.files, false);
   assert.equal('images/logo.png' in collected.binaryFiles, false);
 });
+
+test('database files and provider folders stay local even when included', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sw-deploy-database-files-'));
+  const privatePaths = [
+    'dump.SQL', 'archive.sqlite', 'archive.sqlite3', 'archive.db', 'archive.dump',
+    'schema.prisma', 'supabase/functions/index.ts', 'nested/prisma/guide.html',
+  ];
+  const ordinaryPaths = ['index.html', 'docs/prisma-guide.html', 'assets/database.svg'];
+  for (const file of [...privatePaths, ...ordinaryPaths]) {
+    const slash = file.lastIndexOf('/');
+    if (slash !== -1) mkdirSync(join(dir, file.slice(0, slash)), { recursive: true });
+    writeFileSync(join(dir, file), 'synthetic fixture');
+  }
+  writeFileSync(join(dir, '.somewhereignore'), '!supabase/\n!dump.SQL\n');
+  const collected = collectFiles(dir, { include: [...privatePaths, 'supabase', 'nested/prisma'] });
+  assert.deepEqual(collected.published.sort(), ordinaryPaths.sort());
+  assert.deepEqual(collected.excluded.map(({ path }) => path).sort(), privatePaths.sort());
+});

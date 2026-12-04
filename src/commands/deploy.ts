@@ -1,3 +1,4 @@
+import { databaseDeployPathClass } from '../lib/vendor/serve-guard.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
 import { protectDeployFiles } from '../lib/vendor/deploy-protected-files.js';
 import { FIRST_CLI_PERMISSION } from '../lib/first-cli-permission.js';
@@ -2450,14 +2451,20 @@ export function printExcludedFiles(
   _targetDir: string,
   { list = false }: { list?: boolean } = {},
 ): void {
-  // One plain sentence and the count; the list, and how to publish one on purpose, behind --list-unpublished.
+  const databasePaths = excluded.filter(({ path }) => databaseDeployPathClass(path)).map(({ path }) => path);
   if (!list) {
-    info(`Not published: ${excluded.length} local file${excluded.length === 1 ? '' : 's'} (notes, tests, tooling) stay on your machine. See them: ${cliInvocation()} deploy --list-unpublished`);
+    const singular = excluded.length === 1;
+    const names = databasePaths.length ? ` Kept private: ${databasePaths.join(', ')}.` : '';
+    info(`Not published: ${excluded.length} local ${singular ? 'file stays' : 'files stay'} on your machine.${names} See them: ${cliInvocation()} deploy --list-unpublished`);
     return;
   }
   info(`Not published (${excluded.length}): ${excluded.map((e) => e.path).join(', ')}`);
-  info(dim('Notes and scratch files nothing in your app uses, tests, and tooling folders stay local; everything else is uploaded. '
-    + `To publish one of these on purpose: ${cliInvocation()} deploy --include <file>, or add a "!<file>" line to .somewhereignore.`));
+  if (databasePaths.length) {
+    info(dim('Database files and project folders stay private.'));
+  }
+  if (databasePaths.length < excluded.length) {
+    info(dim(`To include notes, tests or tooling, use ${cliInvocation()} deploy --include <file> or add a "!<file>" line to .somewhereignore.`));
+  }
 }
 
 /** The --json form of the omission notices: one stderr line per file, stdout

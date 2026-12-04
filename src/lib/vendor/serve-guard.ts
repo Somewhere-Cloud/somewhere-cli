@@ -1,0 +1,201 @@
+
+
+
+
+
+
+export function isSecurityReviewArtifactPath(filePath: string): boolean {
+  const f = filePath.replace(/^\/+/, '');
+  return f === '_security-reviews' || f.startsWith('_security-reviews/');
+}
+
+
+export function databaseDeployPathClass(filePath: string): 'database-file' | 'database-project-folder' | null {
+  let path = filePath;
+  try { path = decodeURIComponent(path); } catch {                                                 }
+  if (/(?:^|\/)(?:supabase|prisma)\//i.test(path)) return 'database-project-folder';
+  if (/\.(?:sql|sqlite|sqlite3|db|dump|prisma)$/i.test(path)) return 'database-file';
+  return null;
+}
+
+
+
+
+
+export function isBlockedStaticPath(filePath: string): boolean {
+  const f = filePath.replace(/^\/+/, '');
+  return databaseDeployPathClass(f) !== null || isSecurityReviewArtifactPath(f) || /(^|\/)_source\//.test(f) ||
+    /(^|\/)_internal\//.test(f) || isPublicBuildInput(f);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export const TEST_TOOL_ARTIFACT_DIRS: readonly string[] = [
+  'tests', '__tests__', 'e2e', 'playwright-report', 'test-results', '.playwright-mcp', 'cypress', 'coverage',
+];
+const TEST_TOOL_ARTIFACT_DIR_SET = new Set(TEST_TOOL_ARTIFACT_DIRS);
+
+
+
+export function isTestToolArtifactPath(filePath: string): boolean {
+  const segments = filePath.replace(/\\/g, '/').split('/');
+  segments.pop();
+  return segments.some((segment) => TEST_TOOL_ARTIFACT_DIR_SET.has(segment.toLowerCase()));
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export const PLATFORM_GENERATED_SERVED_PREFIXES = ['_screenshots/', '_descriptions/', '_architecture/'] as const;
+
+
+
+
+export function isPlatformGeneratedServedPath(filePath: string): boolean {
+  const f = filePath.replace(/^\/+/, '');
+  return PLATFORM_GENERATED_SERVED_PREFIXES.some((p) => f.startsWith(p));
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export const NON_PROD_SLOT_PREFIXES = ['dev/', 'prod-prev/', 'versions/', 'fs/'] as const;
+
+
+
+const DEV_VERSION_SNAPSHOT_RE = /^dev-v\d+\//;
+
+
+
+export function isNonProdSlotPath(filePath: string): boolean {
+  const f = filePath.replace(/^\/+/, '');
+  return NON_PROD_SLOT_PREFIXES.some((p) => f.startsWith(p)) || DEV_VERSION_SNAPSHOT_RE.test(f);
+}
+
+
+
+
+
+
+export function isRawSourceLeak(filePath: string, contentType: string | undefined): boolean {
+  if (!/\.(ts|tsx|mts|cts)$/i.test(filePath.replace(/^\/+/, ''))) return false;
+  const ct = (contentType || '').toLowerCase();
+  return !ct.includes('javascript') && !ct.includes('ecmascript');
+}
+
+
+
+
+
+
+
+
+
+
+export function isPublicBuildInput(path: string): boolean {
+  const base = (path.split('/').pop() || '').toLowerCase();
+  return /^(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|(ts|js)config(\.[\w-]+)?\.json)$/.test(base);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function isFunctionRoutePath(pathname: string): boolean {
+  return pathname.startsWith('/api/') || pathname === '/api' ||
+    pathname.startsWith('/_lib/') || pathname === '/_lib';
+}
+
+
+
+
+
+
+
+export function functionNotFoundBody(pathname: string): string {
+  return JSON.stringify({
+    ok: false,
+    error: 'FUNCTION_NOT_FOUND',
+    message: 'No function registered at ' + pathname,
+  });
+}

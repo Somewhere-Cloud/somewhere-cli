@@ -2,10 +2,10 @@ import { DEPLOY_CHECK_TYPESCRIPT_VERSION } from '../dist/lib/deploy-check.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 const typecheckModule = process.env.SOMEWHERE_TEST_SOURCE
   ? '../src/lib/typecheck.ts'
   : '../dist/lib/typecheck.js';
@@ -412,6 +412,30 @@ test('deploy checks Vite env types and Somewhere api without checking foreign fu
   });
   const result = await runTypecheck(dir, { deploy: true });
   assert.deepEqual(result.errors.map(error => error.file), ['api/hello.ts'], result.raw);
+});
+
+test('default CLI typecheck skips provider functions and --project checks them', () => {
+  const dir = fixture({
+    'package.json': '{"private":true}',
+    'tsconfig.json': JSON.stringify({ compilerOptions: { module: 'esnext', types: [] }, include: ['**/*.ts'] }),
+    'src/main.ts': 'export const active = true;',
+    'supabase/functions/hello/index.ts': 'Deno.serve(() => new Response());',
+  });
+  const typescript = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+  mkdirSync(join(dir, 'node_modules'));
+  symlinkSync(typescript, join(dir, 'node_modules', 'typescript'), 'junction');
+  const cli = join(import.meta.dirname, '../dist/index.js');
+  const config = mkdtempSync(join(tmpdir(), 'sw-tc-config-'));
+  const run = (args) => spawnSync(process.execPath, [cli, 'typecheck', ...args], {
+    cwd: dir,
+    env: { ...process.env, SOMEWHERE_CONFIG_DIR: config },
+    encoding: 'utf8',
+  });
+  const normal = run([]);
+  assert.equal(normal.status, 0, normal.stdout + normal.stderr);
+  const full = run(['--project']);
+  assert.equal(full.status, 1, full.stdout + full.stderr);
+  assert.match(full.stdout + full.stderr, /supabase\/functions\/hello\/index\.ts.*TS2304/);
 });
 
 test('the deploy project cache is reused and changed source is still checked', { skip: process.platform === 'win32' }, async () => {

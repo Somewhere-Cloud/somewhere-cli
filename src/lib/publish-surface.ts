@@ -69,7 +69,7 @@ const APP_ROOT_EXTS = new Set([
   '.svg', '.ico', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp',
   '.woff', '.woff2', '.ttf', '.otf', '.eot',
   '.mp3', '.mp4', '.wav', '.ogg', '.webm', '.mov', '.m4a',
-  '.pdf', '.wasm', '.webmanifest', '.map', '.sql',
+  '.pdf', '.wasm', '.webmanifest', '.map',
 ]);
 
 /** Text file kinds worth scanning for a reference to a root filename. */

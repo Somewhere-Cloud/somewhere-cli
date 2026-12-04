@@ -109,7 +109,7 @@ for (const [label, warnings] of [['a server that names private files', [SERVER_W
       assert.deepEqual(uploaded(deploy), EXPECTED_UPLOAD, 'referenced source uploads and unreferenced test files stay local');
       assert.ok(!('NOTES.md' in deploy.body.files), 'an unreferenced root note is still held back');
 
-      assert.match(first.all, /Not published: 3 local files \(notes, tests, tooling\) stay on your machine\. See them: somewhere deploy --list-unpublished/);
+      assert.match(first.all, /Not published: 3 local files stay on your machine\. See them: somewhere deploy --list-unpublished/);
       assert.doesNotMatch(first.all, /A deploy publishes your app/);
       assert.match(first.all, /2 static files uploaded$/m);
       // : the headline's files are named, from the same selection the request carried.
@@ -126,7 +126,7 @@ for (const [label, warnings] of [['a server that names private files', [SERVER_W
       const repeated = await run(['deploy'], { cwd: dir, env });
       assert.equal(repeated.status, 0, repeated.all);
       assert.deepEqual(uploaded(requests.filter((r) => r.url === '/v1/deploy').at(-1)), EXPECTED_UPLOAD);
-      const summary = 'Not published: 3 local files (notes, tests, tooling) stay on your machine.';
+      const summary = 'Not published: 3 local files stay on your machine.';
       for (const output of [first.all, repeated.all]) {
         assert.equal(output.split(summary).length - 1, 1, 'each deploy prints one short omission summary');
         assert.doesNotMatch(output, /Every other file in this folder|Unreferenced operational folders/);
@@ -180,7 +180,7 @@ test('deploy-check sends the same upload, names held-back root files truthfully,
     assert.equal(human.status, 0, human.all);
     const check = requests.find((r) => r.url === '/v1/deploy/check');
     assert.deepEqual(uploaded(check), EXPECTED_UPLOAD);
-    assert.match(human.all, /Not published: 3 local files \(notes, tests, tooling\) stay on your machine\. See them: somewhere deploy --list-unpublished/);
+    assert.match(human.all, /Not published: 3 local files stay on your machine\. See them: somewhere deploy --list-unpublished/);
     assert.doesNotMatch(human.all, /A deploy publishes your app/);
     assert.equal(human.all.split(SERVER_WARNING).length - 1, 1);
 
@@ -200,7 +200,7 @@ test('non-TTY deploy prints collection once across all preflight warnings and ke
     const human = await run(['deploy'], { cwd: dir, env });
     assert.equal(human.status, 0, human.all);
     assert.equal(human.stderr.split('Collecting files...').length - 1, 1, human.all);
-    assert.match(human.all, /Not published: 3 local files \(notes, tests, tooling\) stay on your machine\. See them: somewhere deploy --list-unpublished/);
+    assert.match(human.all, /Not published: 3 local files stay on your machine\. See them: somewhere deploy --list-unpublished/);
     assert.match(human.all, /1 file\(s\) will NOT be uploaded/);
     assert.match(human.all, /linked\.html — symlink \(not followed\)/);
     assert.match(human.all, /This looks like a Node server app/);
@@ -277,4 +277,21 @@ export const GET = () => { sw.auth.server.grantRole(); return VALUE; };
       assert.deepEqual(JSON.parse(deployed.stdout).uploaded.functions, ['api/check.ts']);
     });
   }
+});
+
+test('deploy names database artifacts it holds back even with --include', async () => {
+  const { HOME, SOMEWHERE_CONFIG_DIR, dir } = project();
+  mkdirSync(join(dir, 'supabase'), { recursive: true });
+  writeFileSync(join(dir, 'supabase', 'seed.sql'), '-- synthetic seed');
+  writeFileSync(join(dir, 'backup.sqlite'), 'synthetic backup');
+  await withPlatform([], async (apiUrl, requests) => {
+    const output = await run(['deploy', '--include', 'supabase/seed.sql', '--include', 'backup.sqlite'], {
+      cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR, SOMEWHERE_API_URL: apiUrl },
+    });
+    assert.equal(output.status, 0, output.all);
+    assert.match(output.all, /Not published: 5 local files stay on your machine\. Kept private: backup\.sqlite, supabase\/seed\.sql\./);
+    const deploy = requests.find(request => request.url === '/v1/deploy');
+    assert.deepEqual(uploaded(deploy), EXPECTED_UPLOAD);
+    assert.deepEqual(Object.keys(deploy.body.binary_files ?? {}), []);
+  });
 });

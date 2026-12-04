@@ -4649,8 +4649,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 62,
-      digest: "45c3cbfabfe932fbc210ee60905d21b2b17a2190d5379052b32a392f885d051e"
+      version: 64,
+      digest: "737c1b74765023372bd131715b509668c26369d5121b99b47759e7904b681553"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -4810,7 +4810,7 @@ function parseClientPermissions(value, columns, scope) {
   }
   if (scope.policy?.kind === "all_of") {
     if (input.publicRead !== void 0 && input.publicRead !== false) return fail("allOf() tables cannot declare client.publicRead; their rows are reachable only by current members.");
-    if (input.links !== void 0) return fail("allOf() tables cannot declare client.links yet; a link would bypass current membership.");
+    if (input.links !== void 0) return fail("allOf() tables do not take client.links; a link would bypass current membership.");
     if (input.intake !== void 0) return fail("allOf() tables cannot accept client.intake; public intake targets a plain owner() table.");
   }
   const identity = scope.kind === "owner" && scope.visitors === true ? "visitor" : "authenticated";
@@ -5290,7 +5290,7 @@ function validateBindings(input, tableInfo, errors) {
     const info = rowTable(p, "payment binding");
     if (!info) continue;
     if (info.table.scope.kind === "policy" && reachesAllOf(info.table.scope.policy)) {
-      errors.push(`${at(p, "table")}payment binding "${p.name}" names table "${p.table}", which uses allOf(); payment bindings on allOf tables are not supported yet; such tables are reached from server functions.`);
+      errors.push(`${at(p, "table")}payment binding "${p.name}" names table "${p.table}", which uses allOf(); allOf tables take payments from server functions, not payment bindings.`);
       continue;
     }
     const column = (name) => info.table.columns.find((c) => c.name === name);
@@ -6128,7 +6128,7 @@ function resolveParentChains(tables, tableByName, privatePolicy, errors) {
     let inherited = null;
     let edges = 1;
     if (parentTable && parentTable.scope.kind === "policy" && parentTable.scope.policy.kind === "parent" && parentTable.scope.policy.author) {
-      return fail(`Table "${t.name}" uses parent({ via: '${pending.via}' }), but "${parentTable.name}" declares parent({ author }); a table cannot inherit from a table with authors yet.`);
+      return fail(`Table "${t.name}" uses parent({ via: '${pending.via}' }), but "${parentTable.name}" declares parent({ author }); a table cannot inherit from a table with authors.`);
     }
     if (parentTable && parentTable.scope.kind === "policy" && parentTable.scope.policy.kind === "parent") {
       const above = resolveParent(parentTable);
@@ -6425,7 +6425,7 @@ function readFileOwner(r, fail, name) {
   r.expectPunct("{", `in owner() for file collection "${name}"`);
   const key = r.readKey(`in owner() for file collection "${name}"`);
   if (key.name === "visitors") {
-    fail(key.line, `owner({ visitors: true }) is not available for file collections yet: an upload needs a signed-in account, so file collections take owner().`);
+    fail(key.line, `File collections take owner(): an upload needs a signed-in account, so owner({ visitors: true }) does not apply.`);
   }
   fail(key.line, `owner() on file collection "${name}" takes no options \u2014 the owner is always the signed-in uploader.`);
 }
@@ -7092,7 +7092,7 @@ function validateColumnMemberOf(memberOf, input, fail) {
     if (input.accessColumns.includes(column)) fail(line, `${label}: "${column}" is read by the table's access rule, so it takes no memberOf rule.`);
     if (column === input.roomSave) fail(line, `${label}: "${column}" is the room's save column.`);
     if (!input.groupColumns.includes(team)) {
-      fail(line, `${label} names "${team}", which is not this table's team column. memberOf names the table's own group() column (group(), anyOf(owner(), group()) or an allOf() group() gate); a team inherited through parent() is not supported yet.`);
+      fail(line, `${label} names "${team}", which is not this table's team column. memberOf names the table's own group() column (group(), anyOf(owner(), group()) or an allOf() group() gate); memberOf does not reach a team inherited through parent().`);
     }
   }
 }
@@ -7115,7 +7115,7 @@ function resolveColumnRuleRoles(tables, appRoles, groups, errors) {
     if (!t.columnRules) continue;
     for (const { column, role, line } of roleLines.get(t.columnRules) ?? []) {
       if (vocabulary.has(role)) continue;
-      errors.push(teamRoles.has(role) ? `line ${line}: columns.${column}.write on table "${t.name}" names "${role}", a team role. Column write rules take app roles only for now (declared in the schema's appRoles option); a team role cannot restrict a column yet.` : `line ${line}: columns.${column}.write on table "${t.name}" names "${role}", which is not declared in the schema's appRoles option. Column write rules accept only app roles declared there.`);
+      errors.push(teamRoles.has(role) ? `line ${line}: columns.${column}.write on table "${t.name}" names "${role}", a team role. Column write rules take app roles (declared in the schema's appRoles option), not team roles.` : `line ${line}: columns.${column}.write on table "${t.name}" names "${role}", which is not declared in the schema's appRoles option. Column write rules accept only app roles declared there.`);
     }
     roleLines.delete(t.columnRules);
   }
@@ -7687,7 +7687,7 @@ function readColumn(r, tableName, rawName, line) {
   }
   if (TABLE_MARKER_HELPERS.has(helper)) {
     throw new SchemaTsError(
-      `line ${helperTok.line}: "${tableName}"."${rawName}" uses ${helper}(), which marks a whole table, not a column. Removing columns from the live database is not supported yet, so "${rawName}" stays declared with its column type.`
+      `line ${helperTok.line}: "${tableName}"."${rawName}" uses ${helper}(), which marks a whole table, not a column.${helper === "removedTable" ? ` To remove the column, mark it: ${rawName}: removed().` : ` Keep the column's type; to remove the column, mark it ${rawName}: removed(), or to take the whole table out of schema management, mark the table ${tableName}: exported().`}`
     );
   }
   if (!COLUMN_HELPERS.has(helper)) {

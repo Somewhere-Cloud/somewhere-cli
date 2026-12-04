@@ -1,7 +1,7 @@
 import { STARTER_AUTH_TEST } from './init-test-template.js';
 import { CLI_VERSION } from './version.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
-import { buildScaffoldGitignore } from './scaffold.js';
+import { buildScaffoldGitignore, STARTER_VITE_VERSION } from './scaffold.js';
 import { PROJECT_LINK_README, starterNameSlug, type InitScaffoldFile } from './init-scaffold.js';
 import { INIT_AGENTS_MD, INIT_CLAUDE_MD } from './init-agent-guide.js';
 import { ASSET_TYPES_FILE } from './init-asset-types.js';
@@ -26,7 +26,8 @@ const packageJson = (appName: string) => `{
     "@somewhere-cloud/cli": "${CLI_VERSION}",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
-    "typescript": "${TYPECHECK_TYPESCRIPT_VERSION}"
+    "typescript": "${TYPECHECK_TYPESCRIPT_VERSION}",
+    "vite": "${STARTER_VITE_VERSION}"
   },
   "allowScripts": {
     "esbuild": true

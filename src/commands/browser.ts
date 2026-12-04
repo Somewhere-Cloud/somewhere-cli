@@ -6,7 +6,7 @@ import { ApiClient, CliApiError } from '../lib/client.js';
 import { reportBrowserRefusal } from '../lib/browser-refusal.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { isLoopbackUrl, runLocalBrowser, type LocalBrowserReport } from '../lib/browser-run.js';
-import { dim, error, green, red, success, teal, yellow } from '../lib/output.js';
+import { dim, error, green, printJsonLine, red, success, teal, yellow } from '../lib/output.js';
 import {
   normalizeBrowserActions,
   parseExpectFlag,
@@ -637,8 +637,9 @@ async function runLocalBrowserCommand(url: string, opts: BrowserOptions): Promis
 
   const shaped: BrowserResult = report;
   if (opts.json) {
-    console.log(JSON.stringify(shaped, null, 2));
-    process.exit(browserExitCode(shaped));
+    printJsonLine(shaped);
+    process.exitCode = browserExitCode(shaped);
+    return;
   }
   for (const line of formatBrowserReport(shaped, { snapshot: opts.snapshot })) {
     console.log(line);
@@ -757,7 +758,7 @@ export function registerBrowser(program: Command) {
           const closed = await new ApiClient(getToken()).call<{ session_id?: string; project_id?: string; closed?: boolean; note?: string }>(
             'POST', '/browser/test', closeBody,
           );
-          if (opts.json) console.log(JSON.stringify(closed, null, 2));
+          if (opts.json) printJsonLine(closed);
           else if (closed?.closed) success(`Closed browser session ${opts.close}${closeBody.project_id ? ` in project ${closeBody.project_id}` : ''}.`);
           else console.log(closed?.note ?? `No live browser session named ${opts.close}.`);
         } catch (err) {
@@ -848,8 +849,9 @@ export function registerBrowser(program: Command) {
       r = normalizeBrowserVerdict(r);
 
       if (opts.json) {
-        console.log(JSON.stringify(r, null, 2));
-        process.exit(browserExitCode(r));
+        printJsonLine(r);
+        process.exitCode = browserExitCode(r);
+        return;
       }
 
       for (const line of formatBrowserReport(r, { snapshot: opts.snapshot })) {

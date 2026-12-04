@@ -16,7 +16,7 @@ import {
   type ExpectedBrowserRequest,
 } from '../lib/browser-actions.js';
 import { isLoopbackUrl, runLocalBrowser } from '../lib/browser-run.js';
-import { dim, error, green, noteFailure, red, teal } from '../lib/output.js';
+import { printJsonLine, dim, error, green, noteFailure, red, teal } from '../lib/output.js';
 import { withVerifyProgress } from '../lib/verify-progress.js';
 import { saveVerifyReport, writeVerifyReportTo } from '../lib/verify-report.js';
 import { getProjectServingUrl } from '../lib/project-urls.js';
@@ -1960,11 +1960,11 @@ function printVerificationResult(report: VerifyReport | VerifyJourneyReport, opt
   if (opts.out !== undefined) {
     writeVerifyReportTo(opts.out, report);
     const summary = summarizeVerifyReport(report);
-    if (opts.json) console.log(JSON.stringify({ ...summary, ...result }));
+    if (opts.json) printJsonLine({ ...summary, ...result });
     else console.log(formatVerifySummaryLine(summary) + '\n' + JSON.stringify(result));
     noteVerifyRefusal(summary);
   } else if (opts.json) {
-    console.log(JSON.stringify({ ...report, ...result }));
+    printJsonLine({ ...report, ...result });
   } else {
     for (const line of formatVerifyOutput(report)) console.log(line);
     console.log(JSON.stringify(result));
@@ -2124,7 +2124,7 @@ with account access. Print the full flow schema with ${cliInvocation()} verify -
           if (opts.closeActors) {
             const entries = listKeep(root, linkedProjectId!);
             if (!entries.length) {
-              if (opts.json) console.log(JSON.stringify({ closed: true, flows: 0, note: 'Nothing kept for this project in this folder.' }, null, 2));
+              if (opts.json) printJsonLine({ closed: true, flows: 0, note: 'Nothing kept for this project in this folder.' });
               else console.log('Nothing kept for this project in this folder.');
               return;
             }
@@ -2140,7 +2140,7 @@ with account access. Print the full flow schema with ${cliInvocation()} verify -
               if (confirmed) dropKeep(root, key); else allConfirmed = false;
               results.push({ flow_key: key, closed: confirmed, ...receipt });
             }
-            if (opts.json) console.log(JSON.stringify({ closed: allConfirmed, flows: results.length, results }, null, 2));
+            if (opts.json) printJsonLine({ closed: allConfirmed, flows: results.length, results });
             else {
               for (const result of results) {
                 if (!('browsers' in result)) { console.log(result.note); continue; }

@@ -76,12 +76,12 @@ test('--json refuses with FILE_TOO_LARGE and sends nothing', async () => {
   assert.deepEqual(requests, []);
 });
 
-test('preview refuses the same way before any request', async () => {
+test('preview refuses oversized source after only the entitlement read', async () => {
   requests.length = 0;
   const result = await run(['preview', '--once'], project({ 'public/big.bin': Buffer.alloc(BIG, 1) }));
   assert.equal(result.status, 1, result.out);
   assert.match(result.out, /per-file limit/);
-  assert.deepEqual(requests.filter((r) => r.method !== 'GET' || !r.path.includes('/notices')), []);
+  assert.deepEqual(requests, [{ method: 'GET', path: '/v1/projects/proj_fixture', body: '' }]);
 });
 
 test('a large file kept out on purpose (.somewhereignore) and a large local note do not refuse; .well-known still ships', async () => {

@@ -144,6 +144,7 @@ test('minimal starter is a typed page, auth handler and test without sample data
     '@types/react-dom': '19.2.2',
     // Installed by init, so a deploy's type check never fetches TypeScript with npx.
     typescript: DEPLOY_CHECK_TYPESCRIPT_VERSION,
+    vite: '7.2.2',
   });
   assert.deepEqual(pkg.somewhere, { cli_version: CLI_PACKAGE_VERSION, project_name: 'somewhere-starter' });
   assert.equal(

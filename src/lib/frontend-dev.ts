@@ -1,3 +1,4 @@
+import { STARTER_VITE_VERSION } from './scaffold.js';
 import { readProjectPin } from './project-pin.js';
 import { cliInvocation } from './cli-invocation.js';
 import { INSTALL_PROJECT_DEPENDENCIES, missingProjectDependencies } from './typecheck.js';
@@ -120,7 +121,7 @@ export async function startFrontendDev(cwd: string, target: string, port = 8787,
   try { vitePath = createRequire(join(cwd, 'package.json')).resolve('vite'); }
   catch {
     if (readProjectPin(cwd)?.versionOnly) {
-      throw new Error('Install the local frontend tools: npm install -D --save-exact vite@7.2.2');
+      throw new Error(`Install the local frontend tools: npm install -D --save-exact vite@${STARTER_VITE_VERSION}`);
     }
     throw new Error(`Install this frontend’s Vite dependencies before running ${cliInvocation()} dev. Backend changes run through ${cliInvocation()} deploy or ${cliInvocation()} preview.`);
   }

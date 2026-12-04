@@ -345,3 +345,13 @@ test('prepare --replace that cannot remove a recorded user prepares nobody', asy
   assert.match(r.out, /could not be removed.*none were replaced/);
   assert.equal(api.createCount, 1, 'no new user was created');
 });
+
+test('prepare JSON lists the actor IDs recorded in the manifest', async () => {
+  reset();
+  const { app, configDir } = fixture();
+  const r = await run(['prepare', 'alice', 'bob', '--json'], app, configDir);
+  assert.equal(r.status, 0, r.out);
+  const { actors, manifest } = JSON.parse(r.out);
+  assert.deepEqual(actors, [{ name: 'alice', user_id: 'u_1_0' }, { name: 'bob', user_id: 'u_1_1' }]);
+  assert.deepEqual(actors, manifest.actors.map(({ name, user_id }) => ({ name, user_id })));
+});

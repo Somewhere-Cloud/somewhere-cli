@@ -1119,12 +1119,12 @@ export function registerDeploy(program: Command) {
               : name;
             // --name names a project this deploy creates, never an existing one.
             if (opts.name) await refuseExistingProjectName(client, name);
-            const created = await client.call<{ id: string; name: string; subdomain: string; created?: boolean }>(
+            const created = await client.call<{ id: string; name: string; subdomain: string; status?: string; created?: boolean }>(
               'POST',
               '/projects',
               { name, subdomain, cli_version: CLI_VERSION },
             );
-            if (starterName && !opts.name && created.created === false) {
+            if (starterName && !opts.name && (created.created === false || (created.status !== undefined && created.status !== 'draft'))) {
               throw new Error('A temporary project already uses this name. Change somewhere.project_name in package.json or deploy from the linked folder.');
             }
             refuseCreatedProjectThatExists(created);

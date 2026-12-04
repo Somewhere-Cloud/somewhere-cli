@@ -312,6 +312,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
       name: string;
       subdomain: string;
       slug: string;
+      status?: string;
       created?: boolean;
     }>('POST', '/projects', { name, subdomain, cli_version: CLI_VERSION });
     refuseCreatedProjectThatExists(project);

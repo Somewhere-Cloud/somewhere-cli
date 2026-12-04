@@ -25,12 +25,14 @@ export async function refuseExistingProjectName(client: ApiClient, name: string)
 
 /**
  * For a temporary account the platform answers a create with a name it already has by returning
- * that project with `created: false`. It is never adopted, draft or published. The CLI sends a
+ * that project with `created: false`. It is never adopted, draft or published; a published
+ * project is refused even from a platform that does not send `created`. The CLI sends a
  * create once per command (the only resend is after an expired key, which the platform refused
  * before creating anything), so `created: false` is never this command's own project.
  */
-export function refuseCreatedProjectThatExists(created: { id: string; name?: string; created?: boolean }): void {
-  if (created.created === false) {
+export function refuseCreatedProjectThatExists(created: { id: string; name?: string; status?: string; created?: boolean }): void {
+  // A published project is never one this command just made, whether or not the platform sends `created`.
+  if (created.created === false || (created.status !== undefined && created.status !== 'draft')) {
     throw Object.assign(new Error(
       `A project named "${created.name ?? ''}" already exists (${created.id}). Nothing was sent. `
       + `To work on it from this folder, link the folder first: \`${cliInvocation()} link --project ${created.id}\`. `

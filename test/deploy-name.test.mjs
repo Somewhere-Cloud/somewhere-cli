@@ -28,7 +28,7 @@ const server = createServer((req, res) => {
     if (req.method === 'POST' && path.endsWith('/projects') && existing) {
       // The platform answers a temporary account's create with a name it already has by returning that project.
       res.statusCode = 201;
-      res.end(JSON.stringify({ ok: true, data: { ...existing, created: false } }));
+      res.end(JSON.stringify({ ok: true, data: existing.omitCreated ? existing : { ...existing, created: false } }));
       return;
     }
     if (req.method === 'POST' && req.url.endsWith('/projects')) {
@@ -129,11 +129,11 @@ for (const extra of [[], ['--force', '--yes']]) {
   });
 }
 
-for (const status of ['live', 'draft']) {
-  test(`a create answered with an existing ${status} project (created: false) is refused even when the name lookup missed it`, async () => {
+for (const [status, omitCreated] of [['live', false], ['draft', false], ['live', true]]) {
+  test(`a create answered with an existing ${status} project (${omitCreated ? 'no created field' : 'created: false'}) is refused even when the name lookup missed it`, async () => {
     requests.length = 0;
     const { app, configDir } = fixture();
-    existing = { id: '0c0c0c0c-0000-4000-8000-0000000000bb', name: 'Swtest-Case', subdomain: 'swtest-case', status };
+    existing = { id: '0c0c0c0c-0000-4000-8000-0000000000bb', name: 'Swtest-Case', subdomain: 'swtest-case', status, ...(omitCreated ? { omitCreated } : {}) };
     try {
       // The lookup answers nothing (as if the name differed), then the create returns the existing app.
       const r = await run(['deploy', '--new', '--name', 'swtest-other-name', '--json'], app, configDir);

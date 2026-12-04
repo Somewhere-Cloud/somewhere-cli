@@ -10,14 +10,14 @@ import ts from 'typescript';
 import { collectFiles } from '../dist/lib/files.js';
 const cli = join(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
 const root = mkdtempSync(join(tmpdir(), 'anonymous-init-'));
-let requests = [], refuse = false;
+let requests = [], refuse = false, found = false;
 const project = { id: 'fixture-project', name: 'Fixture', subdomain: 'fixture', slug: 'fixture' };
 const server = createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`);
   assert.equal(req.headers.authorization, 'Bearer smt_fixture');
   res.writeHead(refuse ? 403 : 200, { 'content-type': 'application/json' });
   res.end(JSON.stringify(refuse ? { ok: false, error: 'FORBIDDEN', message: 'Fixture refusal' }
-    : { ok: true, data: req.method === 'GET' ? { projects: [project] } : project }));
+    : { ok: true, data: req.method === 'GET' ? { projects: [project] } : found ? { ...project, status: 'draft', created: false } : { ...project, created: true } }));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 test.after(() => { server.close(); rmSync(root, { recursive: true, force: true }); });
@@ -284,4 +284,29 @@ test('a live temporary session still creates its project through init', async ()
   assert.equal(JSON.parse(result.stdout).id, project.id);
   if (result.events.length) assert.equal(result.events[0]?.project_id, project.id);
   assert.deepEqual(requests, ['POST /projects', 'GET /projects/fixture-project/urls']);
+});
+// A temporary account's create can come back with an existing draft of that name (created: false).
+// init and project create never adopt it: nothing is linked or scaffolded.
+test('init and project create refuse a create answered with an existing project (created: false)', async () => {
+  found = true;
+  try {
+    const initResult = await run(['--name', 'fixture', '--json'], { token: 'smt_fixture' });
+    assert.notEqual(initResult.status, 0, initResult.stdout + initResult.stderr);
+    const refusal = JSON.parse(initResult.stdout);
+    assert.equal(refusal.error, 'PROJECT_NAME_EXISTS');
+    assert.match(refusal.message, /A project named "Fixture" already exists \(fixture-project\)\. Nothing was sent\./);
+    assert.deepEqual(readdirSync(initResult.cwd), []);
+    assert.deepEqual(requests, ['POST /projects']);
+    const created = await new Promise(resolve => {
+      const child = spawn(process.execPath, [cli, 'project', 'create', 'fixture'], { cwd: initResult.cwd, stdio: ['ignore', 'pipe', 'pipe'], env: {
+        ...process.env, SOMEWHERE_CONFIG_DIR: join(dirname(initResult.cwd), 'config'), SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}`, NO_COLOR: '1', CI: '1' } });
+      let out = '';
+      child.stdout.on('data', c => (out += c)); child.stderr.on('data', c => (out += c));
+      child.on('close', status => resolve({ status, out }));
+    });
+    assert.notEqual(created.status, 0, created.out);
+    assert.match(created.out, /already exists \(fixture-project\)/);
+    assert.doesNotMatch(created.out, /Failed/, 'only the real reason is printed');
+    assert.doesNotMatch(created.out, /Project created/);
+  } finally { found = false; }
 });

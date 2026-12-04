@@ -45,7 +45,7 @@ import {
   type InitSelection,
 } from '../lib/init-features.js';
 import { formatNextActions, nextActions, shellQuote, type NextActionContext } from '../lib/next-actions.js';
-import { refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
+import { exitIfProjectNameExists, refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
 import { bold, dim, error, info, printJson, printJsonLine, success, teal, warn } from '../lib/output.js';
 
 interface InitOptions {
@@ -313,6 +313,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
       subdomain: string;
       slug: string;
       status?: string;
+      created?: boolean;
     }>('POST', '/projects', { name, subdomain, cli_version: CLI_VERSION });
     refuseCreatedProjectThatExists(project);
     if (opts.json) printJsonLine({ event: 'project_created', project_id: project.id, ...project });
@@ -380,6 +381,7 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
     printNext({ stage: 'init', scaffolded: shouldScaffold });
     info(`Running a public repo? See ${cliInvocation()} docs adopt.`);
   } catch (err) {
+    exitIfProjectNameExists(err, opts.json, spinner);
     spinner?.fail('Failed to create project');
     error(err instanceof Error ? err.message : String(err), err);
     process.exit(1);

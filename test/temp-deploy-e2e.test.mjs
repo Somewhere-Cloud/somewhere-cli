@@ -415,12 +415,12 @@ test('the first temporary deploy after signed-out init uses the chosen name on b
   }
 });
 
-test('an existing temporary project with the same name is never adopted or overwritten by an unlinked folder', async () => {
+for (const [status, created] of [['active', false], ['draft', false], ['active', undefined]]) test(`an existing ${status} temporary project (created: ${created}) with the same name is never adopted or overwritten by an unlinked folder`, async () => {
   const HOME = mkdtempSync(join(tmpdir(), 'sw-temp-reused-name-home-'));
   const cwd = mkdtempSync(join(tmpdir(), 'sw-temp-reused-name-project-'));
   writeFileSync(join(cwd, 'index.html'), '<html><body>another project</body></html>');
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ somewhere: { project_name: 'Planner & Notes' } }));
-  projectReply = request => ({ id: 'already-live', name: request.name, subdomain: 'planner-notes-0123456789ab', status: 'active' });
+  projectReply = request => ({ id: 'already-live', name: request.name, subdomain: 'planner-notes-0123456789ab', status, created });
   const before = deployCalls;
   try {
     const result = await run(['deploy', '--force'], { cwd, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl } });

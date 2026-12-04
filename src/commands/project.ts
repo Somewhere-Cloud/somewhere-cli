@@ -21,7 +21,7 @@ import {
 } from '../lib/output.js';
 import { fallbackProjectServingUrl, getProjectServingUrl } from '../lib/project-urls.js';
 import { resolveProjectRef } from '../lib/platform-command.js';
-import { refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
+import { exitIfProjectNameExists, refuseCreatedProjectThatExists } from '../lib/project-name-guard.js';
 import { isExactOrigin } from '../lib/allowed-origins.js';
 
 export function registerProject(program: Command) {
@@ -44,6 +44,7 @@ export function registerProject(program: Command) {
           subdomain: string;
           status: string;
           url?: string;
+          created?: boolean;
         }>('POST', '/projects', {
           name,
           subdomain: opts.subdomain ?? name.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
@@ -62,6 +63,7 @@ export function registerProject(program: Command) {
         // `project create` does not link this folder; say how to deploy to it.
         info(`Deploy to it: ${teal(`${cliInvocation()} init --link --project ${p.id}`)} then ${teal(`${cliInvocation()} deploy`)}, or ${teal(`${cliInvocation()} deploy --project ${p.id}`)}`);
       } catch (err) {
+        exitIfProjectNameExists(err, opts.json, spinner);
         spinner?.fail('Failed');
         error(err instanceof Error ? err.message : String(err), err);
         process.exit(1);

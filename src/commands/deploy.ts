@@ -442,7 +442,7 @@ export function formatSignedInUnlinkedExplanation(): string {
     'No project is linked to this folder. You are signed in, so deploy will not create or pick a project in your account on its own.',
     '',
     'Next steps:',
-    `  New project: run \`${cliInvocation()} init --bare --name <name>\` (creates it in your account and links this folder; adds .somewhere.json, AGENTS.md/CLAUDE.md and agent skills, no app source), then \`${cliInvocation()} deploy\`.`,
+    `  New project: run \`${cliInvocation()} deploy --name <name>\` to create it, link this folder and publish. To link first without publishing, run \`${cliInvocation()} init --bare --name <name>\`.`,
     `  Existing app: run \`${cliInvocation()} pull <app>\` in a fresh folder before editing (list yours with \`${cliInvocation()} projects\`).`,
   ].join('\n');
 }
@@ -648,6 +648,7 @@ export function registerDeploy(program: Command) {
       + `--replace-functions. \`${cliInvocation()} promote\` is the opposite: it keeps them unless --prune.\n`
       + '\nNo project yet? Signed out, deploy creates a temporary app and prints its claim link; no other step.\n'
       + 'Signed in, deploy never creates one on its own:\n'
+      + `  ${cliInvocation()} deploy --name <name>         create, link and publish in one command\n`
       + `  ${cliInvocation()} init --bare --name <name>   create a project in your account and link this folder\n`
       + `  ${cliInvocation()} deploy                       then deploy it\n`
       + `Existing app: \`${cliInvocation()} pull <app>\` downloads the live source and links your folder.\n`)
@@ -680,7 +681,7 @@ export function registerDeploy(program: Command) {
       'Alias for --prebuilt.',
     )
     .option('--new', 'Publish to a new project and replace this folder’s .somewhere.json link')
-    .option('--name <name>', 'Name the project this deploy creates (a temporary one, or with --new). A folder already deployed under another name is refused, never renamed')
+    .option('--name <name>', 'Create and name a project from an unlinked folder. Use --new to create another project from a linked folder')
     .option(
       '--temporary',
       'Deploy to a temporary workspace and show when it expires (automatic when logged out)',
@@ -1104,9 +1105,8 @@ export function registerDeploy(program: Command) {
           // never picked up here.
           targetProjectConfig = tempProjectFor(sideCar, projectRoot)!;
           projectId = targetProjectConfig.project_id;
-        } else if (tempSession || opts.new) {
-          // Nothing linked that this credential can write — auto-create the
-          // project so a temporary deploy stays a single command.
+        } else if (tempSession || opts.new || (opts.name !== undefined && !opts.dryRun)) {
+          // An explicit name also opts into creation on a signed-in first deploy.
           const createSpinner = opts.json ? null : ora(tempSession ? 'Creating a temporary project...' : 'Creating a new project...').start();
           try {
             const starterName = tempSession && !besideRealLogin && !opts.new ? readStarterProjectName(targetDir) : undefined;
@@ -1171,9 +1171,8 @@ export function registerDeploy(program: Command) {
         deployStateEntry = linkedProjectEntry;
       }
 
-      // The target is known: let a cold compile container boot while the files are packed and uploaded
-      //. Not for a dry run (nothing compiles) or a temporary workspace's new project.
-      const stopPrestart = projectId && !tempSession && !opts.dryRun && !storedConfig?.claim_access
+      // Let the project's compiler start while the app is being uploaded.
+      const stopPrestart = projectId && !opts.dryRun && !storedConfig?.claim_access
         ? startDeployPrestart(client, projectId) : () => undefined;
 
       // An explicit --project is bound to the VERIFIED current project before

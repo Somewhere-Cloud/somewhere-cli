@@ -3,7 +3,30 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const { lastPages, keepStartNote, keepKey, folderSalt, readKeep, writeKeep, dropKeep, listKeep, reusableIdentities, lockKeep, recordAfterRun, KEEP_IDENTITY_REUSE_MS } = await import('../dist/lib/verify-keep.js');
+const { lastPages, keepStartNote, keepKey, folderSalt, readKeep, writeKeep, dropKeep, listKeep, reusableIdentities, lockKeep, recordAfterRun, closeKept, KEEP_IDENTITY_REUSE_MS } = await import('../dist/lib/verify-keep.js');
+
+test('close-actors deletes exact test identities while the kept browser is closing', async () => {
+  const browser = Promise.withResolvers();
+  const calls = [];
+  const receipt = closeKept({ async call(method, path, body) {
+    calls.push({ method, path, body });
+    if (path === '/browser/test') return browser.promise;
+    return { deleted: 1 };
+  } }, {
+    project_id: 'p',
+    sessions: { alice: 'browser-alice' },
+    identities: { alice: { user_id: 'test-alice', email: 'alice@example.test' } },
+  });
+  assert.deepEqual(calls, [
+    { method: 'POST', path: '/browser/test', body: { project_id: 'p', session_id: 'browser-alice', close: true } },
+    { method: 'DELETE', path: '/auth/test-users', body: { project_id: 'p', ids: ['test-alice'] } },
+  ]);
+  browser.resolve({ closed: true });
+  assert.deepEqual(await receipt, {
+    browsers: [{ actor: 'alice', status: 'closed' }],
+    identities: { status: 'deleted', deleted: 1 },
+  });
+});
 
 test('keepKey binds folder salt, project, flow file and the full cast (values hashed), and ignores key order', () => {
   const cast = { alice: { test_user: true }, bob: { auth: { user_id: 'u1' } } };

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const distIndex = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 
 const requests = [];
+const projectId = '0b0b0b0b-0000-4000-8000-000000000001';
 let existing = null;
 const server = createServer((req, res) => {
   let body = '';
@@ -34,7 +35,14 @@ const server = createServer((req, res) => {
     if (req.method === 'POST' && req.url.endsWith('/projects')) {
       const name = JSON.parse(body).name;
       res.statusCode = 200;
-      res.end(JSON.stringify({ ok: true, data: { id: '0b0b0b0b-0000-4000-8000-000000000001', name, subdomain: name } }));
+      res.end(JSON.stringify({ ok: true, data: { id: projectId, name, subdomain: name, created: true } }));
+      return;
+    }
+    if (req.method === 'POST' && path === '/deploy') {
+      res.end(JSON.stringify({ ok: true, data: {
+        project_id: projectId, release_id: 'release-1', active_release_id: 'release-1',
+        version: 1, status: 'success', release_publish: true, files_deployed: 1, has_functions: false, warnings: [],
+      } }));
       return;
     }
     res.statusCode = 503;
@@ -102,6 +110,30 @@ test('--new --name creates the project under that name, not the folder name', as
   assert.ok(create, requests.map((x) => x.line).join(', '));
   assert.equal(JSON.parse(create.body).name, 'swtest-named-1203');
   assert.doesNotMatch(create.body, /some-folder/);
+});
+
+test('a signed-in first deploy with --name creates and links the exact project before publishing', async () => {
+  requests.length = 0;
+  const { app, configDir } = fixture();
+  const result = await run(['deploy', '--name', 'swtest-signed-in', '--json'], app, configDir);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const createIndex = requests.findIndex((request) => request.line === 'POST /projects');
+  const publishIndex = requests.findIndex((request) => request.line === 'POST /deploy');
+  assert.ok(createIndex >= 0 && publishIndex > createIndex, requests.map((request) => request.line).join(', '));
+  assert.equal(JSON.parse(requests[createIndex].body).name, 'swtest-signed-in');
+  assert.equal(JSON.parse(requests[publishIndex].body).project_id, projectId);
+  const linked = JSON.parse(readFileSync(join(app, '.somewhere.json'), 'utf8'));
+  assert.equal(linked.project_id, projectId);
+  assert.equal(linked.source_base.release_id, 'release-1');
+});
+
+test('a signed-in dry run with --name never creates a project or links the folder', async () => {
+  requests.length = 0;
+  const { app, configDir } = fixture();
+  const result = await run(['deploy', '--name', 'swtest-signed-in', '--dry-run', '--json'], app, configDir);
+  assert.equal(result.status, 1);
+  assert.deepEqual(requests, []);
+  assert.throws(() => readFileSync(join(app, '.somewhere.json')), { code: 'ENOENT' });
 });
 
 // The publisher's case (Dec 3): an existing, already-deployed temporary app of that name. --name must

@@ -117,6 +117,12 @@ var require_declared_data_contract = __commonJS({
     function fail(detail) {
       throw new Error(`Invalid declared data contract: ${detail}`);
     }
+    var GROUPS_CLIENT_OPERATIONS = Object.freeze(["create", "get", "invite", "leave", "list", "members", "remove", "setRole"]);
+    function groupsClient(value) {
+      if (value === void 0) return void 0;
+      if (!Array.isArray(value) || !value.length || value.some((op) => !GROUPS_CLIENT_OPERATIONS.includes(op))) fail("groups client");
+      return GROUPS_CLIENT_OPERATIONS.filter((op) => op === "get" || op === "list" || value.includes(op));
+    }
     function record2(value, name) {
       if (!value || typeof value !== "object" || Array.isArray(value)) fail(name);
     }
@@ -227,8 +233,23 @@ var require_declared_data_contract = __commonJS({
       if (value !== void 0 && value !== "insert-v1") fail("insert receipt capability");
       return value;
     }
-    function canonicalize2(schema, intents, scopes, insertReceiptCapability) {
+    function contractJson(tables, groups, insertReceiptCapability) {
+      return JSON.stringify({
+        version: 1,
+        tables,
+        ...groups && groups.length ? { groups } : {},
+        ...insertReceiptCapability === void 0 ? {} : { insert_receipt: insertReceiptCapability }
+      });
+    }
+    function tableClientGrants(client) {
+      return client.read === true || Array.isArray(client.read) || Array.isArray(client.create) || Array.isArray(client.update) || client.delete === true || client.intake !== void 0;
+    }
+    function manifestGrantsBrowser(manifest) {
+      return Array.isArray(manifest.groups) && manifest.groups.length > 0 || manifest.tables.some((table) => tableClientGrants(table.client));
+    }
+    function canonicalize2(schema, intents, scopes, insertReceiptCapability, groupsGrant) {
       validateInsertReceiptCapability(insertReceiptCapability);
+      const groups = groupsClient(groupsGrant);
       record2(schema, "schema");
       record2(intents, "intents");
       record2(scopes, "scopes");
@@ -435,7 +456,7 @@ var require_declared_data_contract = __commonJS({
           if (!relation || !child || child.policy?.k !== "p" || child.policy.v !== relation.fk || child.policy.t !== table.name) fail(`${table.name}.links.children`);
         }
       }
-      return JSON.stringify({ version: 1, tables, ...insertReceiptCapability === void 0 ? {} : { insert_receipt: insertReceiptCapability } });
+      return contractJson(tables, groups, insertReceiptCapability);
     }
     function columnType(column) {
       const type = { integer: "number", bigint: "string", number: "number", text: "string", timestamp: "string", boolean: "boolean", json: "Json", blob: "number[]" }[column.t];
@@ -618,10 +639,40 @@ async function intake(table, reference, values, extra) {
     var ACCEPTED_CLIENT_GENERATIONS2 = Object.freeze([6, 5, 4, 3, 2, 1]);
     var PUBLIC_BOOTSTRAP_CLIENT_RUNTIME = 'const swCanon=(v,d)=>{if(v===null||typeof v==="string"||typeof v==="boolean"||(typeof v==="number"&&Number.isFinite(v)))return JSON.stringify(v);if(d===0||typeof v!=="object"||Array.isArray(v))return null;const parts=[];for(const k of Object.keys(v).sort()){if(v[k]===undefined)continue;const e=swCanon(v[k],d-1);if(e===null)return null;parts.push(JSON.stringify(k)+":"+e)}return"{"+parts.join(",")+"}"};let swBoot;const swBootTake=body=>{try{if(swBoot===undefined){swBoot=null;const el=typeof document!=="undefined"&&document.getElementById?document.getElementById("__sw_public_data"):null;if(el&&el.type==="application/json"&&(el.parentNode===document.head||el.parentNode===document.body)){const p=JSON.parse(el.textContent||"null");if(p&&p.v===1&&p.contract===contract&&Number.isSafeInteger(p.validated_at)&&p.validated_at<=Date.now()&&Number.isInteger(p.max_age)&&p.max_age>0&&p.max_age<=120&&p.entries&&typeof p.entries==="object"&&!Array.isArray(p.entries)&&typeof p.path==="string"&&typeof location!=="undefined")swBoot={until:p.validated_at+p.max_age*1000,path:p.path,entries:new Map(Object.entries(p.entries))}}if(el&&el.parentNode)el.parentNode.removeChild(el)}if(!swBoot)return undefined;if(Date.now()>=swBoot.until||location.pathname!==swBoot.path){swBoot=null;return undefined}const key=swCanon(body,2);if(key===null||!swBoot.entries.has(key))return undefined;const value=swBoot.entries.get(key);swBoot.entries.delete(key);return value}catch(error){swBoot=null;return undefined}};';
     var PUBLIC_BOOTSTRAP_INVOKE = 'if(operation==="list"||operation==="get"||operation==="aggregate"||operation==="relation_list"){const booted=swBootTake({...input,contract,table,operation});if(booted!==undefined)return booted}else swBoot=null;';
+    var GROUPS_CLIENT_METHODS = [
+      ["list", "list", "list(options?: { cursor?: string; limit?: number }): Promise<{ data: GroupsPage<Group> & { invitations: GroupInvitationOutcome[] } }>", '(o={})=>invokeGroups("list",{cursor:o.cursor,limit:o.limit})'],
+      ["get", "get", "get(groupId: string): Promise<{ data: GroupDetail }>", 'group_id=>invokeGroups("get",{group_id})'],
+      ["members", "members", "members(groupId: string, options?: { cursor?: string; limit?: number }): Promise<{ data: GroupsPage<GroupMember> }>", '(group_id,o={})=>invokeGroups("members",{group_id,cursor:o.cursor,limit:o.limit})'],
+      ["create", "create", "create(input: { name: string }): Promise<{ data: GroupDetail }>", 'input=>invokeGroups("create",{name:input&&input.name})'],
+      ["invite", "invite", "/** One email; the person joins when they sign in with that address verified. redirect_uri defaults to '/'. */ invite(groupId: string, input: { email: string; role: string; redirect_uri?: string; expires_in?: number }): Promise<{ data: GroupInvitation }>", '(group_id,input={})=>invokeGroups("invite",{group_id,email:input.email,role:input.role,redirect_uri:input.redirect_uri,expires_in:input.expires_in})'],
+      ["invite", "invitations", "invitations(groupId: string, options?: { cursor?: string; limit?: number }): Promise<{ data: GroupsPage<GroupPendingInvitation> }>", '(group_id,o={})=>invokeGroups("invitations",{group_id,cursor:o.cursor,limit:o.limit})'],
+      ["invite", "revokeInvitation", "revokeInvitation(inviteId: string): Promise<{ data: { revoked: true } }>", 'invite_id=>invokeGroups("revoke_invitation",{invite_id})'],
+      ["remove", "remove", "remove(groupId: string, userId: string): Promise<{ data: { removed: true } }>", '(group_id,user_id)=>invokeGroups("remove",{group_id,user_id})'],
+      ["leave", "leave", "leave(groupId: string): Promise<{ data: { left: true } }>", 'group_id=>invokeGroups("leave",{group_id})'],
+      ["setRole", "setRole", "setRole(groupId: string, userId: string, role: string): Promise<{ data: { user_id: string; role: string } }>", '(group_id,user_id,role)=>invokeGroups("set_role",{group_id,user_id,role})']
+    ];
+    function groupsClientDeclaration(groups) {
+      const methods = GROUPS_CLIENT_METHODS.filter(([grant]) => groups.includes(grant)).map(([, , signature]) => signature);
+      return `  export interface GroupsPage<T> { items: T[]; next_cursor: string | null }
+  export interface Group { id: string; name: string; created_by: string; created_at: number; updated_at: number; role: string }
+  export interface GroupMember { user_id: string; role: string; created_at: number }
+  export interface GroupDetail extends Group { members: GroupMember[]; members_next_cursor: string | null }
+  export interface GroupInvitationOutcome { invite_id: string; group_id: string; role: string; state: 'completed' | 'pending' | 'refused'; code?: string }
+  export interface GroupInvitation { invite: { id: string; email: string; status: 'pending'; redirect_uri: string; expires_at: number; created_at: number }; group: { group_id: string; role: string }; delivery: 'sent' | 'pending' | 'not_sent' }
+  export interface GroupPendingInvitation { invite_id: string; email: string; role: string; invited_by: string; status: 'pending'; created_at: number; expires_at: number }
+  export const groups: { ${methods.join(";\n    ")} };
+`;
+    }
+    function groupsClientRuntime(groups) {
+      const methods = GROUPS_CLIENT_METHODS.filter(([grant]) => groups.includes(grant)).map(([, name, , body]) => `${name}:${body}`);
+      return `const invokeGroups=async(operation,input)=>{if(operation!=="list"&&operation!=="get"&&operation!=="members"&&operation!=="invitations")swReadSessionVoid();const response=await fetch("/__sw/data",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({...input,contract,groups:operation})});const payload=await response.json().catch(()=>{throw new DataError(response.status,{error:"INVALID_DATA_RESPONSE",message:"Data operation returned an invalid response"})});if(!response.ok)throw new DataError(response.status,payload);return payload};
+const groups=Object.freeze({${methods.join(",")}});
+`;
+    }
     function describeDataClient2(authority, contract_digest, insertReceiptCapability, localTypes = false, generation = CLIENT_GENERATION2) {
       if (!ACCEPTED_CLIENT_GENERATIONS2.includes(generation)) throw new Error(`Unknown data client generation ${generation}.`);
-      const canonical = authority ? canonicalize2(authority.schema, authority.intents, authority.scopes, insertReceiptCapability) : canonicalize2({}, {}, {}, insertReceiptCapability);
-      const { tables } = JSON.parse(canonical);
+      const canonical = authority ? canonicalize2(authority.schema, authority.intents, authority.scopes, insertReceiptCapability, authority.groupsClient) : canonicalize2({}, {}, {}, insertReceiptCapability);
+      const { tables, groups } = JSON.parse(canonical);
       const declarations = [];
       const runtimeTables = [];
       const receiptTables = [];
@@ -788,21 +839,21 @@ async function intake(table, reference, values, extra) {
   export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 ${generation >= 4 ? ROW_HINTS_DECLARATION : generation >= 2 ? ROW_CAN_DECLARATION : ""}${receiptCapable ? localTypes ? INSERT_CLIENT_DECLARATIONS.replace("readonly idempotency:", "readonly idempotency?:").replace("readonly request:", "readonly request?:") : INSERT_CLIENT_DECLARATIONS : ""}${anonymousTables.length ? ANONYMOUS_CLIENT_DECLARATIONS : ""}${intakeTables.length ? INTAKE_CLIENT_DECLARATIONS : ""}  export class DataError extends Error { readonly status: number; readonly code: string | null;${receiptCapable ? " readonly request?: InsertRequest<unknown>; readonly outcome?: string; readonly write_committed?: boolean; readonly retry?: false; readonly retryable?: false; readonly idempotency?: InsertReceipt;" : ""} constructor(status: number, payload: unknown); }
   export const data: { ${declarations.join(";\n    ")} };
-}
+${groups ? groupsClientDeclaration(groups) : ""}}
 `;
       const runtime = `const contract=${JSON.stringify(contract_digest)};
 class DataError extends Error{constructor(status,payload){super(payload&&typeof payload.message==="string"?payload.message:payload&&typeof payload.error==="string"?payload.error:"Data operation failed");this.name="DataError";this.status=status;this.code=payload&&typeof payload.error==="string"?payload.error:null}}
 const validateListLimit=input=>{if(input.limit!==undefined&&(!Number.isInteger(input.limit)||input.limit<1||input.limit>100))throw new DataError(400,{error:"DATA_INPUT_INVALID",message:"limit must be an integer from 1 to 100"})};
 let swReadSession=null,swInFlight=0,swStarts=0;const swReadSessionVoid=()=>{swReadSession=null;swStarts++};${generation >= 3 ? PUBLIC_BOOTSTRAP_CLIENT_RUNTIME : ""}const invoke=async(table,operation,input)=>{if(operation==="list"||operation==="relation_list")validateListLimit(input);${generation >= 3 ? PUBLIC_BOOTSTRAP_INVOKE : ""}const alone=swInFlight===0,start=++swStarts,isRead=operation==="list"||operation==="get"||operation==="aggregate"||operation==="relation_list";swInFlight++;let response;try{response=await fetch("/__sw/data",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json",...(swReadSession?{"X-Sw-Read-Session":swReadSession}:{})},body:JSON.stringify({...input,contract,table,operation})})}catch(error){if(!isRead)swReadSession=null;throw error}finally{swInFlight--}const next=response.headers&&typeof response.headers.get==="function"?response.headers.get("X-Sw-Read-Session"):null;if(!alone||swStarts!==start||swInFlight!==0)swReadSession=null;else if(next&&/^swrs1[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/.test(next))swReadSession=next;else if(!isRead||!response.ok)swReadSession=null;const payload=await response.json().catch(()=>{throw new DataError(response.status,{error:"INVALID_DATA_RESPONSE",message:"Data operation returned an invalid response"})});if(!response.ok)throw new DataError(response.status,payload);return payload};
 ${receiptCapable ? INSERT_CLIENT_RUNTIME + "const receiptTables=" + JSON.stringify(receiptTables) + ";\n" : ""}${anonymousTables.length ? ANONYMOUS_CLIENT_RUNTIME + CREATOR_CLIENT_RUNTIME : ""}${intakeTables.length ? INTAKE_CLIENT_RUNTIME : ""}${linkedSpec.length ? LINK_CLIENT_RUNTIME : ""}const data=Object.freeze(Object.fromEntries(${JSON.stringify(runtimeTables)}.map(([table,operations,relations])=>{const entries=operations.map(operation=>[operation,operation==="list"||operation==="aggregate"?(options={})=>invoke(table,operation,options):operation==="create"?${receiptCapable ? "(values,...extra)=>createWithReceipt(table,values,extra,receiptTables.includes(table))" : '(values,...extra)=>{if(extra.length!==0)throw new DataError(400,{error:"DATA_INPUT_INVALID",message:"create takes only the values to insert. Nothing was sent."});return invoke(table,operation,{values})}'}:${anonymousTables.length ? 'operation==="createAnonymous"?(values,...extra)=>createAnonymous(table,values,extra):' : ""}${intakeTables.length ? 'operation==="intake"?(reference,values,...extra)=>intake(table,reference,values,extra):' : ""}operation==="update"?(id,values)=>invoke(table,operation,{id,values}):operation==="createLink"?(id,options)=>createLink(table,id,options):operation==="links"?id=>invoke(table,"link_list",{id}):operation==="revokeLink"?(id,link_id)=>invoke(table,"link_revoke",{id,link_id}):${generation >= 6 ? 'operation==="get"?(id,options={})=>invoke(table,operation,{id,...(options?.can===true?{can:true}:{}),...(options?.ownerOnly===undefined?{}:{ownerOnly:options.ownerOnly})}):' : generation >= 2 ? 'operation==="get"?(id,options={})=>invoke(table,operation,options&&options.can===true?{id,can:true}:{id}):' : ""}id=>invoke(table,operation,{id})]);if(relations.length)entries.push(["relations",Object.freeze(Object.fromEntries(relations.map(relation=>[relation,Object.freeze({list:(parent_id,options={})=>invoke(table,"relation_list",{...options,relation,parent_id})})])))]);return[table,Object.freeze(Object.fromEntries(entries))];}).concat(${linkedSpec.length ? `[["links",links],["linked",linkedView(${JSON.stringify(linkedSpec)})]]` : "[]"})${creatorSpec.length ? `.concat([["creators",creators],["creator",creatorView(${JSON.stringify(creatorSpec)})]])` : ""}));
-export{data,DataError};
+${groups ? groupsClientRuntime(groups) : ""}export{data,DataError${groups ? ",groups" : ""}};
 `;
-      return { contract_digest, declaration, runtime, manifest: { version: 1, contract_digest, tables, declaration, ...insertReceiptCapability === void 0 ? {} : { insert_receipt: insertReceiptCapability } } };
+      return { contract_digest, declaration, runtime, manifest: { version: 1, contract_digest, tables, ...groups ? { groups } : {}, declaration, ...insertReceiptCapability === void 0 ? {} : { insert_receipt: insertReceiptCapability } } };
     }
     function describeDataClientLocalDeclaration2(authority) {
       return describeDataClient2(authority, "", "insert-v1", true).declaration;
     }
-    module2.exports = { canonicalize: canonicalize2, describeDataClient: describeDataClient2, describeDataClientLocalDeclaration: describeDataClientLocalDeclaration2, validateInsertReceiptCapability, CLIENT_GENERATION: CLIENT_GENERATION2, ACCEPTED_CLIENT_GENERATIONS: ACCEPTED_CLIENT_GENERATIONS2 };
+    module2.exports = { GROUPS_CLIENT_OPERATIONS, canonicalize: canonicalize2, contractJson, tableClientGrants, manifestGrantsBrowser, describeDataClient: describeDataClient2, describeDataClientLocalDeclaration: describeDataClientLocalDeclaration2, validateInsertReceiptCapability, CLIENT_GENERATION: CLIENT_GENERATION2, ACCEPTED_CLIENT_GENERATIONS: ACCEPTED_CLIENT_GENERATIONS2 };
   }
 });
 
@@ -816,7 +867,7 @@ var require_typed_data = __commonJS({
     var CLIENT_FILE2 = "__somewhere_data.d.ts";
     var MANIFEST_PATH = "_internal/declared-data.json";
     function generateDataClient2(authority, insertReceiptCapability) {
-      const canonical = authority ? canonicalize2(authority.schema, authority.intents, authority.scopes, insertReceiptCapability) : canonicalize2({}, {}, {}, insertReceiptCapability);
+      const canonical = authority ? canonicalize2(authority.schema, authority.intents, authority.scopes, insertReceiptCapability, authority.groupsClient) : canonicalize2({}, {}, {}, insertReceiptCapability);
       return describeDataClient2(authority, crypto2.createHash("sha256").update(canonical).digest("hex"), insertReceiptCapability);
     }
     function virtualDataPlugin(analysis) {
@@ -825,7 +876,7 @@ var require_typed_data = __commonJS({
         setup(build) {
           build.onResolve({ filter: /^somewhere:data$/ }, () => ({ path: MODULE_NAME, namespace: "somewhere-declared-data" }));
           build.onLoad({ filter: /.*/, namespace: "somewhere-declared-data" }, () => {
-            if (!analysis || !analysis.manifest.tables.length) return { errors: [{ text: "somewhere:data requires db/schema.ts with explicit client permissions." }] };
+            if (!analysis || !analysis.manifest.tables.length && !analysis.manifest.groups) return { errors: [{ text: "somewhere:data requires db/schema.ts with explicit client permissions." }] };
             return { contents: analysis.runtime, loader: "js" };
           });
         }
@@ -2967,10 +3018,16 @@ interface SomewhereAiTtsOptions {
   model?: string;
   voice?: string;
   lang?: string;
+  // Default voice only: per-word start/end seconds. Without storage, the Response body is JSON with audio_base64 and words.
+  word_timings?: boolean;
   // Set: the audio is saved to this file path and a JSON envelope returns; unset: raw audio Response.
   storage?: string;
 }
-interface SomewhereAiTtsStored extends __SomewhereAiStoredFile { duration_seconds_estimate: number }
+interface SomewhereAiTtsStored extends __SomewhereAiStoredFile {
+  duration_seconds_estimate: number;
+  // Present when word_timings was set.
+  words?: Array<{ word: string; start: number; end: number }>;
+}
 interface SomewhereAiGenerateImageOptions {
   prompt: string;
   model?: string;
@@ -4398,7 +4455,7 @@ var require_schema_types = __commonJS({
   }
 }
 `;
-    var signatures = `function schema(tables: Record<string, SomewhereSchemaDeclaration.Table | SomewhereSchemaDeclaration.TableMarker>, options?: { search?: SomewhereSchemaDeclaration.OwnerScope; files?: Record<string, SomewhereSchemaDeclaration.FileCollection>; groups?: { roles?: string[]; adminGrantableRoles?: string[] }; appRoles?: Record<string, { grantableBy?: string[]; emailDomain?: string; assignedBy?: 'server' }>; payments?: Record<string, SomewhereSchemaDeclaration.PaymentBinding>; jobs?: Record<string, SomewhereSchemaDeclaration.JobBinding>; serviceRoles?: Record<string, SomewhereSchemaDeclaration.ServiceRole> }): unknown;
+    var signatures = `function schema(tables: Record<string, SomewhereSchemaDeclaration.Table | SomewhereSchemaDeclaration.TableMarker>, options?: { search?: SomewhereSchemaDeclaration.OwnerScope; files?: Record<string, SomewhereSchemaDeclaration.FileCollection>; groups?: { roles?: string[]; adminGrantableRoles?: string[]; client?: { list?: boolean; get?: boolean; members?: boolean; create?: boolean; invite?: boolean; remove?: boolean; leave?: boolean; setRole?: boolean } }; appRoles?: Record<string, { grantableBy?: string[]; emailDomain?: string; assignedBy?: 'server' }>; payments?: Record<string, SomewhereSchemaDeclaration.PaymentBinding>; jobs?: Record<string, SomewhereSchemaDeclaration.JobBinding>; serviceRoles?: Record<string, SomewhereSchemaDeclaration.ServiceRole> }): unknown;
 function table<Columns extends Record<string, SomewhereSchemaDeclaration.Column | SomewhereSchemaDeclaration.ColumnMarker>>(columns: Columns, options?: SomewhereSchemaDeclaration.TableOptions<Extract<keyof Columns, string>>): SomewhereSchemaDeclaration.Table;
 function id(options?: { uuid?: boolean }): SomewhereSchemaDeclaration.Column;
 function text(options?: SomewhereSchemaDeclaration.ColumnOptions<string>): SomewhereSchemaDeclaration.Column;
@@ -4645,8 +4702,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 59,
-      digest: "baaa740cff768a0a718f350e67f533c5cd79f4ffcbb9e2167bae7a032807a8fc"
+      version: 61,
+      digest: "a08303a2ddb1b9657108f126cce72477026d7f6897d79a70c1c763ada37ebce3"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -7120,6 +7177,7 @@ function resolveColumnRuleRoles(tables, appRoles, groups, errors) {
 
 var EMAIL_DOMAIN = EMAIL_DOMAIN_PATTERN;
 var GROUP_KEYS = ["roles", "adminGrantableRoles"];
+var GROUPS_CLIENT_KEYS = ["list", "get", "members", "create", "invite", "remove", "leave", "setRole"];
 var APP_ROLE_KEYS = ["grantableBy", "emailDomain", "assignedBy"];
 function readStringList2(r, fail, ctx) {
   const open = r.peek();
@@ -7137,25 +7195,49 @@ function readStringList2(r, fail, ctx) {
   }
   return out;
 }
+function readGroupsClient(r, fail) {
+  r.expectPunct("{", "opening groups.client");
+  const seen =                 new Set();
+  const out = [];
+  while (!r.tryPunct("}")) {
+    const key = r.readKey("for a groups.client operation");
+    if (!GROUPS_CLIENT_KEYS.includes(key.name)) {
+      fail(key.line, `groups.client has an unknown operation "${key.name}". Allowed: ${GROUPS_CLIENT_KEYS.join(", ")}. Adding a member by user id, deleting a group and app-wide roles run in functions with sw.groups.`);
+    }
+    if (seen.has(key.name)) fail(key.line, `groups.client declares ${key.name} twice.`);
+    seen.add(key.name);
+    r.expectPunct(":", `after groups.client.${key.name}`);
+    const value = r.next();
+    if (value.kind !== "ident" || value.value !== "true" && value.value !== "false") fail(value.line, `groups.client.${key.name} must be true or false.`);
+    if (value.value === "true") out.push(key.name);
+    if (!r.tryPunct(",")) {
+      r.expectPunct("}", "closing groups.client");
+      break;
+    }
+  }
+  return out;
+}
 function readGroupRoles(r, fail) {
   r.expectPunct("{", "opening schema option groups");
   const seen =                 new Set();
   const out = { roles: [], adminGrantableRoles: [] };
+  let client;
   while (!r.tryPunct("}")) {
     const key = r.readKey("for a groups option");
-    if (!GROUP_KEYS.includes(key.name)) {
-      fail(key.line, `groups has an unknown option "${key.name}". Allowed: ${GROUP_KEYS.join(", ")}. owner, admin and member are built in.`);
+    if (key.name !== "client" && !GROUP_KEYS.includes(key.name)) {
+      fail(key.line, `groups has an unknown option "${key.name}". Allowed: ${GROUP_KEYS.join(", ")}, client. owner, admin and member are built in.`);
     }
     if (seen.has(key.name)) fail(key.line, `groups declares ${key.name} twice.`);
     seen.add(key.name);
     r.expectPunct(":", `after groups.${key.name}`);
-    out[key.name] = readStringList2(r, fail, `groups.${key.name}`);
+    if (key.name === "client") client = readGroupsClient(r, fail);
+    else out[key.name] = readStringList2(r, fail, `groups.${key.name}`);
     if (!r.tryPunct(",")) {
       r.expectPunct("}", "closing schema option groups");
       break;
     }
   }
-  return out;
+  return { roles: out, ...client && client.length ? { client } : {} };
 }
 function readAppRoles(r, fail) {
   r.expectPunct("{", "opening schema option appRoles");
@@ -7251,7 +7333,9 @@ function readSchemaOptions(reader, fail, fileErrors) {
       o.fileCollections = readFileCollections(reader, fail, fileErrors);
     } else if (option.name === "groups" && !o.groupRoles) {
       after();
-      o.groupRoles = readGroupRoles(reader, fail);
+      const groups = readGroupRoles(reader, fail);
+      o.groupRoles = groups.roles;
+      if (groups.client) o.groupsClient = groups.client;
     } else if (option.name === "appRoles" && !o.appRoles) {
       after();
       o.appRoles = readAppRoles(reader, fail);
@@ -8600,7 +8684,7 @@ function extractSchemaTs(source, options = {}) {
     const fail = (line, message) => {
       throw new SchemaTsError(`line ${line}: ${message}`);
     };
-    const { managedSearch, fileCollections, groupRoles, appRoles: declaredAppRoles, payments, jobs, serviceRoles } = readSchemaOptions(reader, fail, fileErrors);
+    const { managedSearch, fileCollections, groupRoles, groupsClient, appRoles: declaredAppRoles, payments, jobs, serviceRoles } = readSchemaOptions(reader, fail, fileErrors);
     const appOwnerErrors = [];
     for (const role of declaredAppRoles ?? []) {
       if (role.name === APP_OWNER_ROLE_NAME) appOwnerErrors.push(`appRoles declares "${APP_OWNER_ROLE_NAME}", which is built in: use appOwner() in a table's scope for the app's owner.`);
@@ -8684,6 +8768,7 @@ function extractSchemaTs(source, options = {}) {
         ...managedSearch ? { search: managedSearch } : {},
         ...fileCollections ? { files: fileCollections } : {},
         ...groupRoles ? { groups: groupRoles } : {},
+        ...groupsClient ? { groupsClient } : {},
         ...appRoles ? { appRoles } : {},
         ...payments ? { payments } : {},
         ...jobs ? { jobs } : {},
@@ -8746,12 +8831,15 @@ function canonicalTableShape(t) {
 
 
 var import_declared_data_contract = __toESM(require_declared_data_contract());
+function hasBrowserGrant(authority) {
+  return !!authority && (!!authority.groupsClient?.length || Object.values(authority.schema).some((table) => table.client !== void 0));
+}
 function declareEntry(dictionary, name, value) {
   Object.defineProperty(dictionary, name, { value, writable: true, enumerable: true, configurable: true });
 }
 function clientAuthorityFromSource(files) {
   const authority = schemaAuthorityFromSource(files);
-  return Object.values(authority?.schema ?? {}).some((table) => table.client !== void 0) ? authority : void 0;
+  return hasBrowserGrant(authority) ? authority : void 0;
 }
 function schemaAuthorityFromSource(files, options = {}) {
   const source = files["db/schema.ts"];
@@ -8770,7 +8858,7 @@ function schemaAuthorityFromSource(files, options = {}) {
     if (declaredScopeIntent(table.scope) === "scoped" && ownerColumn) declareEntry(scopes, table.name, ownerColumn);
   }
   bakeIntakePermissions(schema, Object.fromEntries(parsed.declaration.tables.map((table) => [table.name, JSON.stringify(canonicalTableShape(table))])), intents, scopes);
-  return { schema, intents, scopes };
+  return { schema, intents, scopes, ...parsed.declaration.groupsClient?.length ? { groupsClient: parsed.declaration.groupsClient } : {} };
 }
 function declaredFilesFromSource(files) {
   const source = files["db/schema.ts"];

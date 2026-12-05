@@ -739,8 +739,8 @@ export function registerCron(program: Command): void {
           isoSeconds(job.completed_at),
           jobOutcome(job),
         ]));
-        const cronName = typeof cron.name === 'string' && cron.name ? cron.name : cron.cron_id;
-        const rollback = (await attention)?.find((item) => item.kind === 'cron_failing' && item.command?.endsWith(` cron runs ${cronName}`))?.rollback;
+        const rollback = (await attention)?.find((item) => item.kind === 'cron_failing'
+          && (item.name === cron.name || item.name === cron.cron_id))?.rollback;
         if (rollback) console.log(rollbackLine(rollback));
       } catch (err) {
         const { code, message, extra } = platformErrorParts(err);

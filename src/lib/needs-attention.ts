@@ -10,6 +10,8 @@ export interface AttentionItem {
   line: string;
   command: string | null;
   rollback?: string;
+  /** A cron_failing line's schedule name (its id when it has none). */
+  name?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -23,6 +25,7 @@ export function attentionItems(deployment: unknown): AttentionItem[] {
       kind: item.kind, line: item.line,
       command: typeof item.command === 'string' ? item.command : null,
       ...(typeof item.rollback === 'string' ? { rollback: item.rollback } : {}),
+      ...(typeof item.name === 'string' ? { name: item.name } : {}),
     }));
 }
 

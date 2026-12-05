@@ -40,11 +40,18 @@ function sendJson(res, payload) {
   res.end(JSON.stringify(payload));
 }
 
+// What status's list says while a test runs; `cron runs` reads it beside the runs for its rollback line.
+let attentionItems = [];
+
 function fixtureServer(callTool) {
   return createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
     req.on('end', () => {
+      if (req.url.startsWith('/v1/deploy/status?')) {
+        sendJson(res, { ok: true, data: { needs_attention: { since: null, items: attentionItems } } });
+        return;
+      }
       const rpc = JSON.parse(body);
       if (rpc.method === 'initialize') {
         sendJson(res, {
@@ -76,9 +83,14 @@ async function withFixture(callTool, fn) {
   const server = fixtureServer(callTool);
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
   const { port } = server.address();
+  // The API answers come from the fixture too: no test request reaches the platform.
+  const previousApi = process.env.SOMEWHERE_API_URL;
+  process.env.SOMEWHERE_API_URL = `http://127.0.0.1:${port}/v1`;
   try {
     await fn(`http://127.0.0.1:${port}/mcp`);
   } finally {
+    if (previousApi === undefined) delete process.env.SOMEWHERE_API_URL; else process.env.SOMEWHERE_API_URL = previousApi;
+    attentionItems = [];
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }
 }
@@ -143,6 +155,23 @@ test('cron runs by name uses the linked project and shows scheduled and manual h
     { name: 'cron_list', arguments: { project_id: 'linked-proj' } },
     { name: 'job_get', arguments: { cron_id: 'cron_digest', project_id: PROJECT } },
   ]);
+});
+
+test('cron runs ends with the rollback command when status says the live release is the likely cause of its streak', async () => {
+  const home = credentialHome('sw-cron-runs-rollback-home-');
+  await withFixture(fixture(cronRow(), [manualJob], []), async (url) => {
+    const env = { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url };
+    attentionItems = [
+      { kind: 'cron_failing', name: 'other', line: 'x', command: 'y', rollback: 'somewhere rollback wrong --yes' },
+      { kind: 'cron_failing', name: 'digest', line: 'Scheduled job "digest" failed its last 1 run in a row.', command: `somewhere cron runs digest --project ${PROJECT}`, rollback: `somewhere rollback ${PROJECT} --yes` },
+    ];
+    let out = await run(['cron', 'runs', 'digest'], env, linkedDir());
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, new RegExp(`Roll back \\(the live release is the likely cause\\): somewhere rollback ${PROJECT} --yes\\n$`));
+    attentionItems = [{ kind: 'cron_failing', name: 'digest', line: 'x', command: 'y' }];
+    out = await run(['cron', 'runs', 'digest'], env, linkedDir());
+    assert.doesNotMatch(out.stdout, /Roll back/);
+  });
 });
 
 test('cron runs by ID looks up the trigger account-wide, scopes history to its project, and forwards --limit', async () => {

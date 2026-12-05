@@ -6,7 +6,7 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { fetchWithProxy } from './http.js';
 import { retryAfterMs } from './poll-delay.js';
-import { ApiClient, CliApiError, typedServerError } from './client.js';
+import { ApiClient, CliApiError, cliRefusalGuidance, typedServerError } from './client.js';
 import { getToken, loadConfig } from './config.js';
 import { safeInvalid, type InvalidDetail } from './vendor/repro-guidance.js';
 
@@ -304,7 +304,8 @@ export function platformToolErrorFromText(name: string, text: string): PlatformT
     const invalid = safeInvalid(record(parsed.data).invalid);
     const edit = safeEditDetail(parsed.data);
     const data: PlatformToolErrorData | undefined = invalid || edit ? { ...(invalid ? { invalid } : {}), ...(edit ?? {}) } : undefined;
-    return new PlatformToolError(name, message, code, field('message') ?? text, field('next_step') ?? field('hint'), {
+    const hint = field('next_step') ?? field('hint');
+    return new PlatformToolError(name, message, code, cliRefusalGuidance(field('message') ?? text), hint && cliRefusalGuidance(hint), {
       requestId: field('request_id') ?? str(collected.request_id),
       traceId: field('trace_id') ?? str(collected.trace_id),
       ...(typeof parsed.retry === 'boolean' ? { retry: parsed.retry } : {}),
@@ -331,7 +332,7 @@ function toolErrorMessage(text: string): string {
       : typeof parsed.hint === 'string'
         ? parsed.hint
         : null;
-    return `${code}${message}${next ? ` Next: ${next}` : ''}`;
+    return `${code}${cliRefusalGuidance(message)}${next ? ` Next: ${cliRefusalGuidance(next)}` : ''}`;
   } catch {
     return text;
   }

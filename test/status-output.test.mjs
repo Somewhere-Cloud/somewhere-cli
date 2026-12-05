@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertJsonFields } from './json-fields.mjs';
 
 import { deploymentProvenanceFromStatus } from '../dist/commands/status.js';
 
@@ -183,6 +184,7 @@ test('status prints the canonical serving host returned as prod_fallback', async
     const json = await run(['status', 'proj-host', '--json'], env);
     assert.equal(json.status, 0, json.stderr);
     assert.equal(JSON.parse(json.stdout).app_url, 'https://canonical-serving.somewhere.site');
+    assertJsonFields('somewhere status --json', JSON.parse(json.stdout));
     assert.equal(JSON.parse(json.stdout).deployment.needs_attention.items[0].kind, 'function_errors');
     assert.equal(urlsBeforeProject, true);
     assert.equal(urlReads, 1, 'JSON needs only the authoritative URL read');

@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { assertJsonFields } from './json-fields.mjs';
 
 const { splitManifests } = await import('../dist/lib/app-test.js');
 const { hasSpecFiles, listScripts, runScripts, describeScriptResults, recordScriptResults, lastFailedScripts } = await import('../dist/lib/test-scripts.js');
@@ -32,6 +35,24 @@ test('somewhere test with no specs runs every tests/*.mjs and *.cjs script and r
   ]);
   recordScriptResults(root, results, false);
   assert.deepEqual(lastFailedScripts(root), ['tests/e2e.cjs'], '--failed reruns only the failed script');
+});
+
+test('somewhere test --json over scripts prints one JSON line with the listed fields', () => {
+  const root = project({
+    '.somewhere.json': JSON.stringify({ project_id: 'proj_tj', name: 'tj', subdomain: 'tj' }),
+    'tests/a.mjs': "console.log('PASS ok');\n",
+  });
+  const config = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-test-scripts-config-'));
+  writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_scripts', user: { email: 'scripts@example.com' } }));
+  // The platform is unreachable: only the background reference-check note needs it, and it is said on stderr.
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../dist/index.js', import.meta.url)), 'test', 'tests/a.mjs', '--json'], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: 'http://127.0.0.1:1/v1', CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1' },
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const answer = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assertJsonFields('somewhere test --json (scripts)', answer);
+  assert.deepEqual([answer.passed, answer.failed], [1, 0]);
 });
 
 test('a project with specs keeps the spec runner; an empty tests/ says what to add', () => {

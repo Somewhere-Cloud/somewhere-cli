@@ -122,6 +122,9 @@ export function registerTypecheck(program: Command) {
         // Equality-only data filters fail every time they run, so typecheck fails on them too.
         const refusedFilters = 'error' in sourceLint ? 0 : sourceLint.findings.filter((finding) => finding.rule === 'somewhere/data-filter').length;
         if (refusedFilters) result.ok = false;
+        // What deploy refuses from the source alone, in its words, before it changes anything.
+        const refusal = 'error' in sourceLint ? null : sourceLint.deploy_refusal;
+        if (refusal) result.ok = false;
         if (opts.json) {
           const lintOutput = 'error' in sourceLint ? sourceLint : { ...sourceLint, contract: publicContractVerdict(sourceLint.contract) };
           printJson({ ...result, contract: publicContractVerdict(result.contract), sourceLint: lintOutput });
@@ -131,6 +134,10 @@ export function registerTypecheck(program: Command) {
           if ('error' in sourceLint) warn(`Source lint failed: ${sourceLint.error}`);
           else printLintFindings(sourceLint, result.errors.some(error => error.code === 'SCHEMA_DECLARATION_INVALID'));
           if (refusedFilters) error(`${refusedFilters} data filter${refusedFilters === 1 ? '' : 's'} the platform refuses live (somewhere/data-filter above).`);
+          if (refusal) {
+            error(`\`${cliInvocation()} deploy\` refuses this source before it changes anything (${refusal.code}):`);
+            console.log(`  ${teal(refusal.file)}:${refusal.line} ${refusal.message}`);
+          }
         }
         return result;
       };

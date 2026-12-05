@@ -12,7 +12,7 @@ import {
   type ProjectConfigEntry,
 } from '../lib/config.js';
 import { dim, error, formatUserSuppliedNote, info, platformErrorEnvelope, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
-import { getProjectServingUrl } from '../lib/project-urls.js';
+import { getProjectServingUrl, httpsOrigin } from '../lib/project-urls.js';
 import { callPlatformTool } from '../lib/platform-tools.js';
 import { isRecord, unwrapPlatformData } from '../lib/platform-command.js';
 import {
@@ -131,6 +131,23 @@ interface PromoteResult {
   preserved_functions?: string[];
   /** Production functions removed because --prune was passed. */
   removed_functions?: string[];
+  /** What production now holds, split as the project's file listing splits it. */
+  counts?: { static?: unknown; binary?: unknown; functions?: unknown };
+  /** The app's platform URL. */
+  url?: unknown;
+}
+
+/** The promote answer's own counts of what production holds, when it sends them: the same split
+ *  as the project's file listing, so no second read is needed to print the line. */
+export function promoteSurfaceFromCounts(
+  result: Pick<PromoteResult, 'counts'>,
+): { staticFiles: number; functions: number } | null {
+  if (!isRecord(result.counts)) return null;
+  const staticFiles = countFromResponse(result.counts.static);
+  const binary = countFromResponse(result.counts.binary) ?? 0;
+  const functions = countFromResponse(result.counts.functions);
+  if (staticFiles === null || functions === null) return null;
+  return { staticFiles: staticFiles + binary, functions };
 }
 
 export function promoteSurfaceFromResponse(
@@ -267,7 +284,9 @@ export function registerPromote(program: Command) {
         // deploy and preview printed for the same tree; fall back to the
         // response, where a missing function count becomes the word rather
         // than an invented number.
-        const surface = (await readProductionSurface(projectId)) ?? promoteSurfaceFromResponse(r);
+        const surface = promoteSurfaceFromCounts(r)
+          ?? (await readProductionSurface(projectId))
+          ?? promoteSurfaceFromResponse(r);
         success(`Promoted v${r.version} (${formatPublishSurface(surface)})`);
         if (r.previous) info(r.previous.message);
         // Name the preview session this version was promoted from, when known.
@@ -285,10 +304,10 @@ export function registerPromote(program: Command) {
         // alternative is a developer discovering it by opening an empty
         // production page and repeating their whole acceptance pass.
         for (const note of promoteDataNotesFromResponse(r)) info(note);
-        // The promote response carries no URL — resolve the platform's canonical
-        // fallback URL (best-effort; never fail a successful promote on it).
+        // The promote answer carries the platform URL; an older platform's answer does not, so
+        // resolve it then (best-effort; never fail a successful promote on it).
         try {
-          const servingUrl = await getProjectServingUrl(client, projectId);
+          const servingUrl = httpsOrigin(r.url) ?? await getProjectServingUrl(client, projectId);
           if (servingUrl) info(`Production at ${teal(servingUrl)}`);
         } catch {
           // ignore — the promote already succeeded

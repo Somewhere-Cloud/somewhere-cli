@@ -9,7 +9,7 @@ import {
   formatUploadInventory,
 } from '../dist/lib/surface-counts.js';
 import { formatDeploySuccess } from '../dist/commands/deploy.js';
-import { promoteSurfaceFromResponse } from '../dist/commands/promote.js';
+import { promoteSurfaceFromCounts, promoteSurfaceFromResponse } from '../dist/commands/promote.js';
 
 // Parity finding #12 — one project, one number. `somewhere deploy`,
 // `somewhere preview` and `somewhere promote` used to describe the same tree
@@ -143,6 +143,16 @@ test('promote response fixtures use an exact function count and safely fall back
       fixture.name,
     );
   }
+});
+
+test('promote prints from the answer\'s own counts, the listing\'s split, when it sends them', () => {
+  assert.equal(
+    formatPublishSurface(promoteSurfaceFromCounts({ counts: { static: 3, binary: 2, functions: 1 } })),
+    '5 static files + 1 function',
+  );
+  // An older platform's answer has no counts: the caller falls back to the listing.
+  assert.equal(promoteSurfaceFromCounts({}), null);
+  assert.equal(promoteSurfaceFromCounts({ counts: { static: 3 } }), null);
 });
 
 test('deploy still reports honestly when it has no local tree to count', () => {

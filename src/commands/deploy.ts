@@ -22,7 +22,7 @@ import prompts from 'prompts';
 import ora, { type Ora } from '../lib/spinner.js';
 import { ApiClient, CliApiError, formatErrorReference, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { awaitPostLiveRender, POST_LIVE_RENDER_STILL_RUNNING, type PostLiveRenderRecord } from '../lib/post-live-render.js';
-import { formatLiveRefusalMessage, liveRefusal, liveRefusalHeadline } from '../lib/live-refusal.js';
+import { formatLiveRefusalMessage, formatPublicationStillFinishing, liveRefusal, liveRefusalHeadline, publicationStillFinishing } from '../lib/live-refusal.js';
 import { isBuildError, renderBuildError } from '../lib/build-errors.js';
 import {
   cliConfigDir,
@@ -1838,6 +1838,34 @@ export function registerDeploy(program: Command) {
           }
           rememberDeployedBase(live.releaseId);
           const envelope = platformErrorEnvelope(err);
+          // Live, with setup still finishing on its own after the confirm window: a success, exit 0.
+          const finishing = publicationStillFinishing(err);
+          if (finishing) {
+            const subdomain = deployStateEntry?.config.subdomain;
+            const finishingUrl = answered?.url ? httpsOrigin(answered.url)
+              : subdomain ? `https://${subdomain}.${PROJECT_SITE_DOMAIN}` : null;
+            const message = formatPublicationStillFinishing(version, finishing.reason);
+            if (opts.json) {
+              printJson({
+                ok: true,
+                live: true,
+                deployment_outcome: 'live',
+                publication: 'pending',
+                ...(finishing.reason ? { pending_reason: finishing.reason } : {}),
+                message,
+                project_id: projectId,
+                release_id: live.releaseId,
+                ...(version !== null ? { version } : {}),
+                ...(finishingUrl ? { url: finishingUrl } : {}),
+                base_recorded: Boolean(projectId),
+              });
+            } else {
+              spinner?.succeed(version !== null ? `Live: v${version}` : 'Live');
+              info(message);
+              if (finishingUrl) info(`Live at ${teal(finishingUrl)}`);
+            }
+            process.exit(0);
+          }
           const message = formatLiveRefusalMessage(envelope?.message ?? err.message, err.code);
           const liveUrl = answered?.url ? httpsOrigin(answered.url) : null;
           if (opts.json) {

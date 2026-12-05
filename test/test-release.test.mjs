@@ -39,22 +39,20 @@ test('deploy publishes saved checks/*.json and no local runner picks them up', (
   assert.deepEqual(collected.excluded.filter(e => e.path.startsWith('checks/')), []);
 });
 
-test('a starter script gets the preview helper and its npm command', () => {
-  const sandbox = mkdtempSync(join(tmpdir(), 'sw-preview-script-guidance-'));
+test('test --preview runs the starter script against the preview (SOMEWHERE_TEST_PREVIEW=1)', () => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'sw-preview-script-'));
   const cwd = join(sandbox, 'app');
   const config = join(sandbox, 'config');
   mkdirSync(join(cwd, 'tests'), { recursive: true });
   mkdirSync(config);
   writeFileSync(join(cwd, '.somewhere.json'), JSON.stringify({ project_id: 'fixture-project' }));
-  writeFileSync(join(cwd, 'tests', 'starter.mjs'), 'throw new Error("must not run");');
+  writeFileSync(join(cwd, 'tests', 'starter.mjs'), 'console.log(`preview=${process.env.SOMEWHERE_TEST_PREVIEW}`);');
   const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
-  const result = spawnSync(process.execPath, [cli, 'test', '--preview'], {
+  const run = (...args) => spawnSync(process.execPath, [cli, 'test', ...args], {
     cwd, encoding: 'utf8',
-    env: { ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: 'http://127.0.0.1:9', CI: '1' },
+    env: { ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: 'http://127.0.0.1:9', CI: '1', SOMEWHERE_TEST_PREVIEW: '' },
   });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /--preview is for Playwright specs/);
-  assert.match(result.stderr, /openTestApp\(\{ preview: true \}\)/);
-  assert.match(result.stderr, /`npm test`/);
-  assert.doesNotMatch(result.stderr, /must not run/);
+  const preview = run('--preview');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.match(preview.stdout, /preview=1/);
 });

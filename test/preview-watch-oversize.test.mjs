@@ -81,7 +81,7 @@ test('preview watch loop: oversize save refused with no patch and the last previ
   writeFileSync(join(app, 'index.html'), '<html><body>v1</body></html>\n');
   writeFileSync(join(app, 'public', 'hero.png'), Buffer.alloc(1024, 1));
 
-  const child = spawn(process.execPath, [cli, 'preview'], { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: {
+  const child = spawn(process.execPath, [cli, 'preview', '--watch'], { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `http://127.0.0.1:${api.address().port}/v1`,
     SOMEWHERE_MCP_URL: `http://127.0.0.1:${mcp.address().port}/mcp`, SOMEWHERE_PREVIEW_POLL_MS: '600000',
     BROWSER: '/usr/bin/false', SOMEWHERE_NO_NOTIFICATIONS: '1', CI: '1', NO_COLOR: '1',

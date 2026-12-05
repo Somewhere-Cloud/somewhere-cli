@@ -350,13 +350,14 @@ export function registerPreview(program: Command) {
     )
     .option('--json', 'Print a typed JSON refusal when preview cannot start')
     .option('--once', 'Sync once, print the preview link and promote command, and exit instead of watching (what it does when the output is not a terminal)')
+    .option('--watch', 'Keep watching and syncing every save even when the output is not a terminal')
     .option('--new', 'Open a fresh preview (a new copy of production data) instead of continuing this folder\'s open one')
     // `somewhere preview <typo>` used to ignore the word and open a new preview
     // with a fresh copy of production data; an unknown word is refused instead.
     .allowExcessArguments(false)
-    .action(async (opts: { project?: string; publishFirst?: boolean; json?: boolean; once?: boolean; new?: boolean }) => {
+    .action(async (opts: { project?: string; publishFirst?: boolean; json?: boolean; once?: boolean; watch?: boolean; new?: boolean }) => {
       // An agent's shell is not a terminal and cannot sit in a watch loop: there it syncs once and exits.
-      await runHotDeploy({ ...opts, once: opts.once === true || process.stdout.isTTY !== true });
+      await runHotDeploy({ ...opts, once: opts.once === true || (opts.watch !== true && process.stdout.isTTY !== true) });
     });
 
   preview

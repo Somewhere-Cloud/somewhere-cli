@@ -4649,8 +4649,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 65,
-      digest: "6a668c66f142a645fb3685a0d9b21ae71bef81baf1e49e8996534a3a1b1d50ea"
+      version: 66,
+      digest: "cb19d824d55dee349a32819cc64435b988ba72f9e53b2146096b60d0c1a08077"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

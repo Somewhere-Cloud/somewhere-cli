@@ -59,7 +59,8 @@ test('hosted preview remains separate from frontend dev; no local-runtime aliase
   assert.match(dev, /export function registerPreview\(program: Command\)/);
   assert.match(index, /registerPreview\(program\)/);
   const previewBody = dev.slice(dev.indexOf('export function registerPreview'), dev.indexOf('export function registerDev'));
-  assert.match(previewBody, /runHotDeploy\(opts\)/);
+  // Outside a terminal, preview runs once (open or continue, print, exit); a terminal keeps watching.
+  assert.match(previewBody, /runHotDeploy\(\{ \.\.\.opts, once: opts\.once === true \|\| \(opts\.watch !== true && process\.stdout\.isTTY !== true\) \}\)/);
   assert.doesNotMatch(dev, /\.option\('(?:--cloud|--local)/);
   assert.doesNotMatch(index, /registerExec/);
 });

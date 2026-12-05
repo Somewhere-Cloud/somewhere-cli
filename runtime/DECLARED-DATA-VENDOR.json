@@ -1,5 +1,5 @@
 {
-  "source_commit": "afe6f0ee5c90ace24b6586a942a47ab88a5ca088",
+  "source_commit": "e45f1685aa2d7dfa5ab9c485baf67fc4ab765741",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -11,7 +11,7 @@
     "shared/transient-read.ts": "c8887ae98ea241e7c8f53103f47c9ec4abe6c64ba4ce524289496a69beb7ae98",
     "shared/types/placeholder-identity.ts": "089a46e2474a21193d3611eddd9c94b6bbe62441b3039ed80fc8499bada447ca",
     "worker/containers/compile/checker-contract.cjs": "5ee58cd4e7d00e01fcbd0fc53f6999ed03cb0081ca92e89810946ddb2f13e86f",
-    "worker/containers/compile/consumer-contract.cjs": "b9d98866158c8f52bb753e3e44cb502fa3852ab1cf97aa97596ea99e69e0ccb8",
+    "worker/containers/compile/consumer-contract.cjs": "a46e60266335d4aa57d9cae9d2fd0a6022b1e58e8893ea0cc8e8f061b507f1ad",
     "worker/containers/compile/declared-data-contract.cjs": "c9c516f893da087c77578961c300b525047d2eff4682f8bbbb79ddcb1b9252e4",
     "worker/containers/compile/generated-declarations-render.cjs": "7ffdb34645cc9eccac6eba39dc86b646a41c4de8a1a038d2b5b46f42df9f1157",
     "worker/containers/compile/generated-declarations.cjs": "6e9902e054c5c784fd9b3c3fafc1869e79954100a45014e1132247cd82833ec4",
@@ -78,5 +78,5 @@
     "worker/src/utils/telegram.ts": "9aaaa2597c366da1eeee9e2252e9b73e611ea97ed9558f7e07e694d9b393f053",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "29ef440fc5429a081270c9a4afede225195863b63b27a9c5fee25a3b7a23f401"
+  "sha256": "88e774445870f08280bc7667bd83bc3e3bd9bb5b817e82e01dbeb5700c4c6099"
 }

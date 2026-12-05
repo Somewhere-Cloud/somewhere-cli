@@ -16,6 +16,7 @@ import { loadPreviewRecord } from './preview-record.js';
 import { browserStoppedMessage, ready, signIn, signOut, signUp, verify, type Attempt, type FormAdapter, type FormControl, type FormHost, type Person, type SignInOptions, type SignUpOptions } from './form-auth.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
 import { span } from './test-timeline.js';
+import { endFinishedScript } from './test-exit.js';
 
 // Helpers for an ordinary Node or Playwright script that tests a linked Somewhere app: no runner,
 // no fixtures, no config. The script owns its browser; this owns only the accounts it signs up
@@ -400,6 +401,7 @@ export class AppTest {
     }
     // A skipped check is not a pass either: the script exits non-zero.
     if (failed || !this.checks.length || this.checks.some((check) => check.skipped)) process.exitCode = 1;
+    endFinishedScript('app.finish()');
     return { passed, failed, file: this.resultsPath };
   }
 }

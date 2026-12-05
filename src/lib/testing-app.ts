@@ -20,6 +20,7 @@ import type { DataRequest, GroupsOperation } from './test-session.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
 import { CODE_WAIT_MS, newestCode } from './test-inbox-code.js';
 import { CliApiError } from './client.js';
+import { endFinishedScript } from './test-exit.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
 export interface TestActor extends Caller {
@@ -358,9 +359,12 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async done() {
       let left: string | undefined;
       try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
+      // What the kit opened is closed here, also when cleanup left something: its preview browser session too.
+      await control?.close().catch(() => {});
       const rows = routeWrites ? ' Rows your app\'s routes created during the run, if any, stay in its tables unless removed in app.onCleanup().' : '';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
+      endFinishedScript('app.done()');
     },
     async users(...args: unknown[]): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();

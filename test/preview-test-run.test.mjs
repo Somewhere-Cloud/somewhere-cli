@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomUUID, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,10 +49,18 @@ function deleteTogether(ids, { option, kindOf }) {
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((resolve) => { let raw = ''; req.on('data', (c) => (raw += c)); req.on('end', () => resolve(raw)); });
 let appOrigin = '';
+const errorContexts = [];
+let onContextWritten;
+const contextPreload = new URL('./fixtures/capture-playwright-error-context.mjs', import.meta.url).href;
 
 const platform = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://platform');
   const raw = await readBody(req);
+  if (req.method === 'POST' && url.pathname === '/fixture-error-context') {
+    if (req.headers['x-fixture-context-phase'] === 'written') onContextWritten?.();
+    else errorContexts.push(raw);
+    return json(res, 200, { ok: true });
+  }
   const auth = req.headers.authorization ?? '';
   state.requests.push(`${req.method} ${url.pathname}`);
   // Production routes answer only in the production-runner test, and only to the developer key.
@@ -338,8 +346,14 @@ try {
 
 const PROD_RECORD = { project_id: PROJECT, email: 'sw-prod@example.com', id: 'prod-user-1', run: 'old-production-run', pid: 999999998, created_at: '2026-11-14T00:00:00.000Z' };
 let root, configDir, prodRecordPath;
+const fixtureDirs = [];
+function fixtureDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  fixtureDirs.push(dir);
+  return dir;
+}
 function makeProject(lightweight = false) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-preview-test-run-'));
+  const dir = fixtureDir('sw-preview-test-run-');
   writeFileSync(join(dir, '.somewhere.json'), JSON.stringify({ project_id: PROJECT, name: 'e5', subdomain: 'e5' }));
   mkdirSync(join(dir, '.somewhere'), { recursive: true });
   writeFileSync(join(dir, '.somewhere', 'preview.json'), JSON.stringify({ project_id: PROJECT, preview_session_id: DRAFT, preview_id: CANDIDATE, files: {}, saved_at: new Date().toISOString() }));
@@ -361,7 +375,7 @@ function makeProject(lightweight = false) {
   return dir;
 }
 function makeConfig({ credential = true } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-preview-test-config-'));
+  const dir = fixtureDir('sw-preview-test-config-');
   // A developer sign-in is present: a preview run must not use it (any use is a production call above).
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'smt_production_developer_key', api_key: 'smt_production_developer_key' }), { mode: 0o600 });
   if (credential) {
@@ -370,9 +384,14 @@ function makeConfig({ credential = true } = {}) {
   }
   return dir;
 }
-function run(args, cwd, config, { detached = false, onChild } = {}) {
+function run(args, cwd, config, { detached = false, onChild, captureErrorContexts = false, interruptAtContext = false } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, detached, env: { ...process.env, SOMEWHERE_API_URL: `http://127.0.0.1:${platform.address().port}/v1`, SOMEWHERE_CONFIG_DIR: config,
+    const capture = captureErrorContexts ? {
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + contextPreload].filter(Boolean).join(' '),
+      SW_FIXTURE_ERROR_CONTEXT_URL: `http://127.0.0.1:${platform.address().port}/fixture-error-context`,
+      SW_FIXTURE_INTERRUPT_AT_CONTEXT: interruptAtContext ? '1' : '',
+    } : {};
+    const child = spawn(process.execPath, args, { cwd, detached, env: { ...process.env, ...capture, SOMEWHERE_API_URL: `http://127.0.0.1:${platform.address().port}/v1`, SOMEWHERE_CONFIG_DIR: config,
       CI: '1', NO_COLOR: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_NO_UPDATE_CHECK: '1', SOMEWHERE_NO_BROWSER: '1', SW_TEST_TARGET: '', SW_TEST_RUN: '' } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => (stdout += c)); child.stderr.on('data', (c) => (stderr += c));
@@ -383,12 +402,12 @@ function run(args, cwd, config, { detached = false, onChild } = {}) {
 const somewhere = (args, cwd = root, config = configDir, options) => run([distIndex, ...args], cwd, config, options);
 /** Every artifact as it exists the moment it is written or changed (before any later step reads,
  *  uploads or deletes it), from a recursive watch on the folder's .somewhere directory. */
-function watchArtifacts(dir, onFile) {
+function watchArtifacts(dir) {
   const seen = [];
   const watcher = watch(dir, { recursive: true }, (_event, name) => {
     if (!name) return;
     const path = join(dir, name);
-    try { if (statSync(path).isFile()) { const text = readFileSync(path).toString('latin1'); seen.push({ name, text }); onFile?.(name, text); } } catch { /* removed already */ }
+    try { if (statSync(path).isFile()) { const text = readFileSync(path).toString('latin1'); seen.push({ name, text }); } } catch { /* removed already */ }
   });
   return { seen, close: () => watcher.close() };
 }
@@ -401,6 +420,7 @@ function files(dir, out = []) {
   }
   return out;
 }
+
 /** Every seeded secret value the platform and app handed out, searched in every artifact and in the output. */
 function leaked(output) {
   const texts = [output, ...files(root).map((path) => readFileSync(path).toString('latin1'))];
@@ -415,7 +435,11 @@ before(async () => {
   root = makeProject();
   configDir = makeConfig();
 });
-after(() => { platform.close(); app.close(); });
+after(() => {
+  platform.close();
+  app.close();
+  for (const dir of fixtureDirs) rmSync(dir, { recursive: true, force: true });
+});
 
 test('somewhere test --preview runs the journey on the preview with its own credential only, cleans up by exact id and leaks nothing', { timeout: 300_000 }, async () => {
   reset();
@@ -467,16 +491,17 @@ test('a lightweight starter runs both browser test forms without installing a pr
 test('at the moment of failure: no artifact, report or output holds a secret, for the starter form and a custom form; a plain page is still photographed', { timeout: 300_000 }, async () => {
   reset();
   const watched = watchArtifacts(join(root, '.somewhere'));
-  const r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1']);
+  errorContexts.length = 0;
+  const r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1'], root, configDir, { captureErrorContexts: true });
   watched.close();
   assert.equal(r.status, 1, r.all);
   assert.match(r.stdout, /4 failed/);
   assert.match(r.stdout, /toHaveText[\s\S]*Expected/, 'the failure still says which assertion failed and what it expected');
   assert.match(r.stdout, /signUp: fill and submit the sign-up form failed/, 'and in which helper step');
-  const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4, 'Playwright wrote its error context for each failure (seen at write time)');
-  assert.ok(contexts.every((f) => !f.text.includes('# Page snapshot')), 'no page snapshot is ever written');
-  assert.ok(contexts.some((f) => f.text.includes('[redacted]')), 'the quoted page text was scrubbed before the write');
+  assert.equal(errorContexts.length, 4, 'Playwright wrote an error context for each failure');
+  assert.ok(errorContexts.every(text => !text.includes('# Page snapshot')), 'no page snapshot is ever written');
+  assert.ok(errorContexts.some(text => text.includes('[redacted]')), 'quoted page text was scrubbed before the write');
+  assert.deepEqual(leakedIn(errorContexts), [], 'no secret entered the error-context writes');
   const pngs = files(join(root, '.somewhere', 'tests')).filter((path) => path.endsWith('.png'));
   assert.equal(pngs.length, 1, 'only the plain page is photographed');
   assert.match(r.stdout, /screenshot: not captured/);
@@ -490,16 +515,24 @@ test('a run interrupted right after a failure, before any cleanup, leaves no sec
   reset();
   let killed = false;
   let child;
-  const watched = watchArtifacts(join(root, '.somewhere'), (name) => {
-    if (!killed && name.endsWith('error-context.md') && child) { killed = true; setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 300); }
-  });
-  const r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1'], root, configDir, { detached: true, onChild: (c) => { child = c; } });
-  watched.close();
+  const watched = watchArtifacts(join(root, '.somewhere'));
+  errorContexts.length = 0;
+  onContextWritten = () => {
+    if (!killed && child) killed = process.kill(-child.pid, 'SIGKILL');
+  };
+  let r;
+  try {
+    r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1'], root, configDir,
+      { detached: true, captureErrorContexts: true, interruptAtContext: true, onChild: c => { child = c; } });
+  } finally {
+    onContextWritten = undefined;
+    watched.close();
+  }
   assert.ok(killed, 'the run was interrupted after Playwright wrote a failure report');
   assert.notEqual(r.status, 0);
   const left = files(join(root, '.somewhere', 'tests'));
   assert.ok(left.some((path) => path.endsWith('error-context.md')), 'the failure report is still on disk: cleanup never ran');
-  assert.deepEqual(leakedIn([...watched.seen.map((f) => f.text), ...left.map((path) => readFileSync(path).toString('latin1'))]), [], 'no secret in what an interrupted run leaves');
+  assert.deepEqual(leakedIn([...errorContexts, ...watched.seen.map((f) => f.text), ...left.map((path) => readFileSync(path).toString('latin1'))]), [], 'no secret in what an interrupted run leaves');
   assert.deepEqual(state.production, []);
 });
 
@@ -631,13 +664,15 @@ test('the script helper takes the same preview option: the same journey, its own
 test('the production runner: at the moment of failure no artifact, report or output holds a secret, for the starter form and a custom form', { timeout: 300_000 }, async () => {
   reset(); state.productionAllowed = true;
   const watched = watchArtifacts(join(root, '.somewhere'));
-  const r = await somewhere(['test', 'tests/fails.spec.ts', '--workers', '1']);
+  errorContexts.length = 0;
+  const r = await somewhere(['test', 'tests/fails.spec.ts', '--workers', '1'], root, configDir, { captureErrorContexts: true });
   watched.close(); state.productionAllowed = false;
   assert.equal(r.status, 1, r.all);
   assert.match(r.stdout, /4 failed/);
   assert.ok(state.requests.some((l) => l === `GET /v1/projects/${PROJECT}/urls`), 'it ran as a production run');
-  const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4 && contexts.every((f) => !f.text.includes('# Page snapshot')));
+  assert.equal(errorContexts.length, 4, 'Playwright wrote an error context for each failure');
+  assert.ok(errorContexts.every(text => !text.includes('# Page snapshot')));
+  assert.deepEqual(leakedIn(errorContexts), [], 'no secret entered the error-context writes');
   assert.deepEqual(leakedIn(watched.seen.map((f) => f.text)), [], 'no secret in any artifact at the moment it was written');
   assert.deepEqual(leaked(r.all), []);
 });

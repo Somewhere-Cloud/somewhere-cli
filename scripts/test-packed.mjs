@@ -21,13 +21,16 @@ try {
   // Direct imports of private test helpers also get a disposable home.
   const home = join(fixture, 'home');
   mkdirSync(home, { mode: 0o700 });
+  // Own every directory the tests or their child processes create.
+  const temp = join(fixture, 'tmp');
+  mkdirSync(temp, { mode: 0o700 });
   const result = spawnSync(process.execPath, [
     '--test', '--test-concurrency=1', 'test/*.test.mjs',
   ], {
     stdio: 'inherit',
     env: {
       ...process.env,
-      HOME: home, USERPROFILE: home,
+      HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp,
       SOMEWHERE_CONFIG_DIR: join(home, '.somewhere'),
       SOMEWHERE_TEST_PACKED_CLI: installed,
       SOMEWHERE_TEST_PACKED_TARBALL: tarball,

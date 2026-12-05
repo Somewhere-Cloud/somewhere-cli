@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.204
+
+- Print each rollback command once in `somewhere status`.
+- Preview help explains which AI calls run in previews.
+- A deploy that is live while sign-in setup continues exits successfully.
+
 ## 0.38.203
 
 - Run starter scripts and Playwright specs against a preview with `somewhere test --preview`.

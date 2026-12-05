@@ -259,21 +259,21 @@ async function deployAgainst(name, status, body, args) {
 
 test('live with sign-in still being set up exits 0 and names the reason', async () => {
   const name = 'swtest-live-auth-pending';
-  const result = await deployAgainst(name, 503, livePendingBody(name, { pending_reason: 'AUTH_STORE_READINESS_PENDING' }), ['--json']);
+  const result = await deployAgainst(name, 503, livePendingBody(name, { pending: { stage: 'store', reason: 'AUTH_STORE_READINESS_PENDING' } }), ['--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.deployCalls, 1);
   const out = JSON.parse(result.stdout.slice(result.stdout.indexOf('{')));
   assert.equal(out.ok, true);
   assert.equal(out.deployment_outcome, 'live');
   assert.equal(out.publication, 'pending');
-  assert.equal(out.pending_reason, 'AUTH_STORE_READINESS_PENDING');
+  assert.deepEqual(out.pending, { stage: 'store', reason: 'AUTH_STORE_READINESS_PENDING' });
   assert.equal(out.version, 3);
   assert.equal(out.release_id, 'rel_live');
   assert.equal(out.url, `https://${name}.somewhere.site`);
   assert.match(out.message, /^v3 is live\. Sign-in is still being set up and finishes on its own/);
 });
 
-test('live with setup still finishing and no reason exits 0 with the generic line', async () => {
+test('live with setup still finishing and no data.pending exits 0 with the generic line', async () => {
   const name = 'swtest-live-pending';
   const result = await deployAgainst(name, 503, livePendingBody(name), []);
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -282,6 +282,17 @@ test('live with setup still finishing and no reason exits 0 with the generic lin
   assert.match(text, new RegExp(`Live at https://${name}\\.somewhere\\.site`));
   assert.doesNotMatch(text, /Sign-in/);
   assert.doesNotMatch(text, /Live, not yet confirmed|Deploy failed/);
+});
+
+test('live with another pending reason or a null reason gets the generic line', async () => {
+  for (const [suffix, pending] of [['other', { stage: 'door', reason: 'SOMETHING_ELSE' }], ['null', { stage: 'store', reason: null }]]) {
+    const name = `swtest-live-pending-${suffix}`;
+    const result = await deployAgainst(name, 503, livePendingBody(name, { pending }), ['--json']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const out = JSON.parse(result.stdout.slice(result.stdout.indexOf('{')));
+    assert.match(out.message, /^v3 is live\. It is still finishing setup/);
+    assert.deepEqual(out.pending, pending);
+  }
 });
 
 test('a live version that failed its check still exits 1 with its own wording', async () => {

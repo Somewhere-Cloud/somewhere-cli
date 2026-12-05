@@ -1851,7 +1851,7 @@ export function registerDeploy(program: Command) {
                 live: true,
                 deployment_outcome: 'live',
                 publication: 'pending',
-                ...(finishing.reason ? { pending_reason: finishing.reason } : {}),
+                ...(finishing.pending ? { pending: finishing.pending } : {}),
                 message,
                 project_id: projectId,
                 release_id: live.releaseId,

@@ -89,7 +89,7 @@ test('preview watch loop: oversize save refused with no patch and the last previ
   let out = '';
   child.stdout.on('data', (v) => { out += v; }); child.stderr.on('data', (v) => { out += v; });
   try {
-    await until(() => /to preview/.test(out), 'the first preview sync');
+    await until(() => deploys.length > 0 && /Synced .+ to preview/.test(out), 'the first completed preview sync');
     assert.equal(deploys.length, 1, out);
     assert.ok(!Object.keys(deploys[0].binary_files ?? {}).some((k) => k.includes('huge')), 'ignored file not in the first sync');
     await new Promise((r) => setTimeout(r, 1500)); // watcher ready

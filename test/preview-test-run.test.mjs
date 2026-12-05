@@ -49,10 +49,16 @@ function deleteTogether(ids, { option, kindOf }) {
 const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((resolve) => { let raw = ''; req.on('data', (c) => (raw += c)); req.on('end', () => resolve(raw)); });
 let appOrigin = '';
+const errorContexts = [];
+const contextPreload = new URL('./fixtures/capture-playwright-error-context.mjs', import.meta.url).href;
 
 const platform = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://platform');
   const raw = await readBody(req);
+  if (req.method === 'POST' && url.pathname === '/fixture-error-context') {
+    errorContexts.push(raw);
+    return json(res, 200, { ok: true });
+  }
   const auth = req.headers.authorization ?? '';
   state.requests.push(`${req.method} ${url.pathname}`);
   // Production routes answer only in the production-runner test, and only to the developer key.
@@ -370,9 +376,13 @@ function makeConfig({ credential = true } = {}) {
   }
   return dir;
 }
-function run(args, cwd, config, { detached = false, onChild } = {}) {
+function run(args, cwd, config, { detached = false, onChild, captureErrorContexts = false } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, detached, env: { ...process.env, SOMEWHERE_API_URL: `http://127.0.0.1:${platform.address().port}/v1`, SOMEWHERE_CONFIG_DIR: config,
+    const capture = captureErrorContexts ? {
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, '--import=' + contextPreload].filter(Boolean).join(' '),
+      SW_FIXTURE_ERROR_CONTEXT_URL: `http://127.0.0.1:${platform.address().port}/fixture-error-context`,
+    } : {};
+    const child = spawn(process.execPath, args, { cwd, detached, env: { ...process.env, ...capture, SOMEWHERE_API_URL: `http://127.0.0.1:${platform.address().port}/v1`, SOMEWHERE_CONFIG_DIR: config,
       CI: '1', NO_COLOR: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_NO_UPDATE_CHECK: '1', SOMEWHERE_NO_BROWSER: '1', SW_TEST_TARGET: '', SW_TEST_RUN: '' } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => (stdout += c)); child.stderr.on('data', (c) => (stderr += c));
@@ -401,6 +411,7 @@ function files(dir, out = []) {
   }
   return out;
 }
+
 /** Every seeded secret value the platform and app handed out, searched in every artifact and in the output. */
 function leaked(output) {
   const texts = [output, ...files(root).map((path) => readFileSync(path).toString('latin1'))];
@@ -467,16 +478,17 @@ test('a lightweight starter runs both browser test forms without installing a pr
 test('at the moment of failure: no artifact, report or output holds a secret, for the starter form and a custom form; a plain page is still photographed', { timeout: 300_000 }, async () => {
   reset();
   const watched = watchArtifacts(join(root, '.somewhere'));
-  const r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1']);
+  errorContexts.length = 0;
+  const r = await somewhere(['test', '--preview', 'tests/fails.spec.ts', '--workers', '1'], root, configDir, { captureErrorContexts: true });
   watched.close();
   assert.equal(r.status, 1, r.all);
   assert.match(r.stdout, /4 failed/);
   assert.match(r.stdout, /toHaveText[\s\S]*Expected/, 'the failure still says which assertion failed and what it expected');
   assert.match(r.stdout, /signUp: fill and submit the sign-up form failed/, 'and in which helper step');
-  const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4, 'Playwright wrote its error context for each failure (seen at write time)');
-  assert.ok(contexts.every((f) => !f.text.includes('# Page snapshot')), 'no page snapshot is ever written');
-  assert.ok(contexts.some((f) => f.text.includes('[redacted]')), 'the quoted page text was scrubbed before the write');
+  assert.equal(errorContexts.length, 4, 'Playwright wrote an error context for each failure');
+  assert.ok(errorContexts.every(text => !text.includes('# Page snapshot')), 'no page snapshot is ever written');
+  assert.ok(errorContexts.some(text => text.includes('[redacted]')), 'quoted page text was scrubbed before the write');
+  assert.deepEqual(leakedIn(errorContexts), [], 'no secret entered the error-context writes');
   const pngs = files(join(root, '.somewhere', 'tests')).filter((path) => path.endsWith('.png'));
   assert.equal(pngs.length, 1, 'only the plain page is photographed');
   assert.match(r.stdout, /screenshot: not captured/);
@@ -631,13 +643,15 @@ test('the script helper takes the same preview option: the same journey, its own
 test('the production runner: at the moment of failure no artifact, report or output holds a secret, for the starter form and a custom form', { timeout: 300_000 }, async () => {
   reset(); state.productionAllowed = true;
   const watched = watchArtifacts(join(root, '.somewhere'));
-  const r = await somewhere(['test', 'tests/fails.spec.ts', '--workers', '1']);
+  errorContexts.length = 0;
+  const r = await somewhere(['test', 'tests/fails.spec.ts', '--workers', '1'], root, configDir, { captureErrorContexts: true });
   watched.close(); state.productionAllowed = false;
   assert.equal(r.status, 1, r.all);
   assert.match(r.stdout, /4 failed/);
   assert.ok(state.requests.some((l) => l === `GET /v1/projects/${PROJECT}/urls`), 'it ran as a production run');
-  const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4 && contexts.every((f) => !f.text.includes('# Page snapshot')));
+  assert.equal(errorContexts.length, 4, 'Playwright wrote an error context for each failure');
+  assert.ok(errorContexts.every(text => !text.includes('# Page snapshot')));
+  assert.deepEqual(leakedIn(errorContexts), [], 'no secret entered the error-context writes');
   assert.deepEqual(leakedIn(watched.seen.map((f) => f.text)), [], 'no secret in any artifact at the moment it was written');
   assert.deepEqual(leaked(r.all), []);
 });

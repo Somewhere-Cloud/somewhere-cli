@@ -2507,7 +2507,8 @@ interface SomewhereSearchManagedHit {
   score: number;
   source: { path: string; page: number | null; locator: string; url: string };
 }
-interface SomewhereSearchManagedQueryResult { query: string; results: SomewhereSearchManagedHit[]; status?: "preparing"; message?: string }
+// status "indexing": a file added in the last few minutes may not be found yet.
+interface SomewhereSearchManagedQueryResult { query: string; results: SomewhereSearchManagedHit[]; status?: "empty" | "indexing"; message?: string }
 interface SomewhereSearchIndexInfo { name: string; item_count: number; created_at: string }
 interface SomewhereSearchItem { id: string; content: string; metadata?: Readonly<Record<string, unknown>> | null }
 interface SomewhereSearchUpsertOptions { index: string; items: readonly SomewhereSearchItem[] }
@@ -2530,7 +2531,7 @@ interface SomewhereSearchHit {
   signals?: { semantic?: number; lexical?: number };
 }
 interface SomewhereSearchQueryResult {
-  status?: "preparing";
+  status?: "empty";
   message?: string;
   results: SomewhereSearchHit[];
   page: { offset: number; limit: number; total: number; has_more: boolean };
@@ -4653,8 +4654,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 67,
-      digest: "f8b48d00f08f470b59c56fa90669cded5c695c17306041fea372c97f34e17183"
+      version: 68,
+      digest: "35d2da3bfb7eb33b74d8b52651da98543f641158450da5936f515294bc1d00a9"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -7436,6 +7437,10 @@ var MAX_INDEX_COLUMNS = 8;
 var MAX_NAME_LENGTH = 64;
 var MAX_SOURCE_BYTES = 256 * 1024;
 var DEFAULT_OWNER_COLUMN = "user_id";
+function formerOwnerColumnAdvice(column, opts) {
+  const declaration = opts.nullable ? `${column}: text({ nullable: true })` : `${column}: text()`;
+  return `declare ${declaration}${opts.nullable ? "" : ", required as owner() made it"}${opts.clientCreate && !opts.nullable ? `, and list "${column}" in client.create or create the rows from server code` : ""}`;
+}
 var MEMBER_OPERATIONS = ["read", "create", "update", "delete"];
 var SchemaTsError = class extends Error {
 };
@@ -8470,12 +8475,13 @@ function readTable(r, rawName, nameLine) {
   }
   const known = new Set(columns.map((c) => c.name));
   if (managedOwner) known.add(managedOwner.column);
+  const notDeclared = (colName) => `names "${colName}", which is not one of its declared columns.${!managedOwner && colName === DEFAULT_OWNER_COLUMN ? ` "${colName}" is the column owner() supplies, and this table's rule has no owner(). A table that stops using owner() keeps its owner column "${colName}" as an ordinary column: ${formerOwnerColumnAdvice(colName, { nullable: false, clientCreate: clientInput?.create !== void 0 && clientInput.create !== false })}.` : ""}`;
   const indexes = [];
   for (const entry of indexEntries ?? []) {
     for (const colName of entry.columns) {
       if (!known.has(colName)) {
         throw new SchemaTsError(
-          `line ${entry.line}: index on table "${rawName}" names "${colName}", which is not one of its declared columns.`
+          `line ${entry.line}: index on table "${rawName}" ${notDeclared(colName)}`
         );
       }
     }
@@ -8486,7 +8492,7 @@ function readTable(r, rawName, nameLine) {
     for (const colName of entry.columns) {
       if (!known.has(colName)) {
         throw new SchemaTsError(
-          `line ${entry.line}: a "unique" entry on table "${rawName}" names "${colName}", which is not one of its declared columns.`
+          `line ${entry.line}: a "unique" entry on table "${rawName}" ${notDeclared(colName)}`
         );
       }
     }
@@ -8797,10 +8803,13 @@ function schemaAuthorityFromSource(files, options = {}) {
   if (source === void 0) return void 0;
   const parsed = extractSchemaTs(source, options);
   if (!parsed.ok) throw new Error(`Invalid db/schema.ts: ${parsed.errors.join(" ")}`);
+  return schemaAuthorityFromDeclaration(parsed.declaration);
+}
+function schemaAuthorityFromDeclaration(declaration) {
   const schema = {};
   const intents = {};
   const scopes = {};
-  for (const table of parsed.declaration.tables) {
+  for (const table of declaration.tables) {
     const baked = bakedTableSchemaFromDeclared(JSON.stringify(canonicalTableShape(table)));
     if (!baked) throw new Error(`Could not derive the client contract for declared table "${table.name}".`);
     declareEntry(schema, table.name, baked);
@@ -8808,8 +8817,8 @@ function schemaAuthorityFromSource(files, options = {}) {
     const ownerColumn = declaredOwnerColumn(table.scope);
     if (declaredScopeIntent(table.scope) === "scoped" && ownerColumn) declareEntry(scopes, table.name, ownerColumn);
   }
-  bakeIntakePermissions(schema, Object.fromEntries(parsed.declaration.tables.map((table) => [table.name, JSON.stringify(canonicalTableShape(table))])), intents, scopes);
-  return { schema, intents, scopes, ...parsed.declaration.groupsClient?.length ? { groupsClient: parsed.declaration.groupsClient } : {} };
+  bakeIntakePermissions(schema, Object.fromEntries(declaration.tables.map((table) => [table.name, JSON.stringify(canonicalTableShape(table))])), intents, scopes);
+  return { schema, intents, scopes, ...declaration.groupsClient?.length ? { groupsClient: declaration.groupsClient } : {} };
 }
 function declaredFilesFromSource(files) {
   const source = files["db/schema.ts"];

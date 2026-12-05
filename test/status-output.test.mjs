@@ -139,6 +139,10 @@ test('status prints the canonical serving host returned as prod_fallback', async
           in_sync: true,
           promoted_from_candidate_id: 'rel-tested-candidate',
           production_content_hash: 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+          needs_attention: { since: '2026-12-05T05:50:00.000Z', items: [{
+            kind: 'function_errors', count: 2, command: 'somewhere errors', rollback: 'somewhere rollback proj-host --yes',
+            line: '2 function errors since the live release went out. Top: "Division overflow" at api/calc.mjs:10 (GET /api/calc).',
+          }] },
           preview_candidates: [{
             draft_id: 'draft-current',
             candidate_release_id: 'rel-current',
@@ -172,12 +176,14 @@ test('status prints the canonical serving host returned as prod_fallback', async
     assert.match(result.stdout, /Promote: somewhere promote draft-current rel-current --project proj-host --yes/);
     assert.match(result.stdout, /Promoted from candidate rel-tested-candidate/);
     assert.match(result.stdout, /Content hash: sha256:abcdef012345/);
+    assert.match(result.stdout, /Needs attention:\n  {3}! 2 function errors since the live release went out\. Top: "Division overflow" at api\/calc\.mjs:10 \(GET \/api\/calc\)\.\n  {5}More: somewhere errors\n  {5}Roll back \(the live release is the likely cause\): somewhere rollback proj-host --yes/);
     assert.equal(urlsBeforeProject, true, 'URLs start before the project read finishes');
     urlReads = 0;
     urlsBeforeProject = false;
     const json = await run(['status', 'proj-host', '--json'], env);
     assert.equal(json.status, 0, json.stderr);
     assert.equal(JSON.parse(json.stdout).app_url, 'https://canonical-serving.somewhere.site');
+    assert.equal(JSON.parse(json.stdout).deployment.needs_attention.items[0].kind, 'function_errors');
     assert.equal(urlsBeforeProject, true);
     assert.equal(urlReads, 1, 'JSON needs only the authoritative URL read');
     assert.equal(deployReads, 2, 'each status invocation reads deploy status once');

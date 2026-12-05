@@ -1,3 +1,4 @@
+import { printNeedsAttention } from '../lib/needs-attention.js';
 import { Command } from 'commander';
 import { ApiClient, CliApiError } from '../lib/client.js';
 import { getToken, loadConfig, loadProjectConfig } from '../lib/config.js';
@@ -248,6 +249,7 @@ export function registerStatus(program: Command) {
         deploymentStatus = deployment;
         if (!opts.json) {
           printProductionDeployment(deployment);
+          printNeedsAttention(deployment);
           const previewCandidates = previewCandidatesFromDeployment(deployment);
           if (previewCandidates.length > 0) {
             if (deployment.dev_ahead === true) {

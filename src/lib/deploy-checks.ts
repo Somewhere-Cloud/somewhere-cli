@@ -2,6 +2,8 @@ import { cliInvocation } from './cli-invocation.js';
 import { CliApiError, type ApiClient } from './client.js';
 import { interactivePollDelay } from './poll-delay.js';
 import { checkSummaryExitCode, summarizeChecks, type CheckSummary } from './check-summary.js';
+import { rollbackLine } from './needs-attention.js';
+import { terminalSafe } from './terminal-text.js';
 
 /**
  * After a live deploy the platform runs its access check in the background and
@@ -34,6 +36,8 @@ export interface AccessCheck {
   checks?: CheckLine[];
   passed?: boolean;
   checked_at?: string | null;
+  /** The live release's page was blank or threw and the version before it was seen working: the command that restores it. */
+  go_back?: { cli?: string } | null;
   routes_checked?: number;
   routes_discovered?: number | null;
   not_checked?: {
@@ -227,6 +231,7 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
       lines.push(`Could not check cleanup: ${finding.left_behind ?? (finding.table ? `A test row in ${finding.table} may remain.` : `Check whether any ${finding.via ?? 'test data'} remain.`)}${receipt ? ` (${receipt})` : ''}`);
     }
     if (!checks.length) lines.push('Could not check: no named checks ran.');
+    if (summary.counts.failed && typeof check.go_back?.cli === 'string') lines.push(rollbackLine(terminalSafe(check.go_back.cli)));
     if (check.scope !== 'partial' && summary.counts.could_not_check && !lines.some((line) => line.startsWith('Could not check'))) lines.push(`Could not check: run ${cliInvocation()} test --again to get named results.`);
   }
   const coverage = check?.not_checked ?? null;

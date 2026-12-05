@@ -22,8 +22,10 @@ test('errors collapses recognized disconnects while preserving ambiguous outcome
   ];
   let rows = [explicit, legacy, ...keep];
   const server = createServer((req, res) => {
-    assert.equal(req.url, '/v1/errors/recent?project_id=fixture&limit=20');
     res.setHeader('Content-Type', 'application/json');
+    // The text view reads status's list beside the rows, for its rollback line; nothing needs attention here.
+    if (req.url === '/v1/deploy/status?project_id=fixture') return res.end(JSON.stringify({ ok: true, data: { needs_attention: { since: null, items: [] } } }));
+    assert.equal(req.url, '/v1/errors/recent?project_id=fixture&limit=20');
     res.end(JSON.stringify({ ok: true, data: { errors: rows } }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

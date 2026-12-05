@@ -1,0 +1,13 @@
+{
+  "about": "Top-level fields of the --json answers test scripts read (tsk_b5716c3b). The tests check each answer's fields against this list; a key ending in ? appears only in some answers. Keys the platform's own answer passes through (deploy, platform checks) are the platform's and are not listed. Changing a list adds a line to the release notes (scripts/release-notes.mjs). Old names get no alias.",
+  "outputs": {
+    "somewhere test-users prepare --json": ["actors", "manifest", "state_dir", "gitignore", "contract_digest"],
+    "somewhere test-users address --json": ["address", "since", "since_iso"],
+    "somewhere test-users inbox --json": ["address", "since", "message", "messages"],
+    "somewhere test-users cleanup --json": ["at", "run_id", "project_id", "origin", "identities", "sessions", "app_data_files_and_test_mail", "local_state", "actors"],
+    "somewhere deploy --json": ["uploaded", "url?", "claim_url?", "expires_at?", "claim_connects_agent?", "post_live_render?", "deployment_outcome?", "verification?", "verification_error?", "next_steps?", "tests?"],
+    "somewhere status --json": ["project", "app_url", "app_url_error", "deployment", "workspace", "project_error", "deployment_error", "deployment_entitlement"],
+    "somewhere test --json (scripts)": ["passed", "failed", "scripts"],
+    "somewhere test --json (platform checks)": ["checks", "findings", "sentence", "passed", "outcome", "counts", "not_checked"]
+  }
+}

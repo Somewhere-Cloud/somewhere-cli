@@ -43,6 +43,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertJsonFields } from './json-fields.mjs';
 
 const distIndex = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 const PROJECT = 'aaaaaaaa-1111-4222-8333-666666666666';
@@ -302,6 +303,7 @@ test('a targeted check starts a separate run and both reports show its partial c
   assert.match(human[0], /Partial smoke check/);
   assert.equal(human[1], 'Checked checks/add-note.json.');
   assert.match(human.join('\n'), /Other checks skipped or out of scope: Access probes, Browser page crawl, Other saved checks/);
+  assertJsonFields('somewhere test --json (platform checks)', checksJsonReport(result), result);
   for (const report of [JSON.parse(human.at(-1)), checksJsonReport(result)]) {
     assert.equal(report.scope, 'partial');
     assert.equal(report.outcome, 'passed');

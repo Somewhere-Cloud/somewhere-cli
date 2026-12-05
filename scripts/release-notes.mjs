@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = /^\d+\.\d+\.\d+$/;
+/** The --json fields test scripts read; see jsonFieldLines. */
+const JSON_FIELDS = 'test/json-fields.json';
 
 export function compareVersions(a, b) {
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -72,8 +74,25 @@ const SYNCED = [
   [/^src\/lib\/skills-pack\.generated\.ts$/, 'The agent skills somewhere init writes match the platform\'s current pack.'],
 ];
 
-export function entryLines(subjects, changedFiles) {
+/** One line per --json answer whose listed fields changed between two versions of test/json-fields.json
+ *  (tsk_b5716c3b): scripts read these names, and a renamed field has no alias. */
+export function jsonFieldLines(before, after) {
+  if (!before?.outputs || !after?.outputs) return [];
+  const names = (list) => (list ?? []).map((key) => key.replace(/\?$/, ''));
+  const quoted = (keys) => keys.map((key) => `\`${key}\``).join(', ');
   const lines = [];
+  for (const command of new Set([...Object.keys(before.outputs), ...Object.keys(after.outputs)])) {
+    const was = names(before.outputs[command]), now = names(after.outputs[command]);
+    const removed = was.filter((key) => !now.includes(key)), added = now.filter((key) => !was.includes(key));
+    if (!removed.length && !added.length) continue;
+    const parts = [...(removed.length ? [`removed ${quoted(removed)}`] : []), ...(added.length ? [`added ${quoted(added)}`] : [])];
+    lines.push(`\`${command}\` fields changed: ${parts.join('; ')}. Scripts that read the old names need the new ones.`);
+  }
+  return lines;
+}
+
+export function entryLines(subjects, changedFiles, fieldLines = []) {
+  const lines = [...fieldLines];
   for (const subject of subjects) {
     const line = plainTitle(subject);
     if (line && !lines.includes(line)) lines.push(line);
@@ -111,7 +130,10 @@ function main() {
     const base = previousRelease(version);
     const subjects = base ? git('log', '--first-parent', '--format=%s', `${base}..HEAD`).split('\n').filter(Boolean) : [];
     const changed = base ? git('diff', '--name-only', base).split('\n').filter(Boolean) : [];
-    sections.set(version, entryLines(subjects, changed));
+    // The previous release may predate the file; the current one must parse.
+    const previousFields = base && git('ls-tree', '--name-only', base, JSON_FIELDS) ? JSON.parse(git('show', `${base}:${JSON_FIELDS}`)) : null;
+    const currentFields = JSON.parse(readFileSync(join(root, JSON_FIELDS), 'utf8'));
+    sections.set(version, entryLines(subjects, changed, jsonFieldLines(previousFields, currentFields)));
     console.log(`CHANGELOG.md: wrote ${version}`);
   } else {
     console.log(`CHANGELOG.md: ${version} already has an entry`);

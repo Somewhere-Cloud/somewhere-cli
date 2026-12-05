@@ -7,7 +7,11 @@ import { fixtureTestTarget, type TestTarget } from './test-target.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, testAccessNeedsRefresh, tokenTimes, type PlaywrightStorageState } from './test-identities.js';
 
 const managedFiles = Symbol('managed files');
-type FileSessionState = { root: string; userId: string; contract?: ReturnType<typeof localFilesContract> };
+type FileSessionState = {
+  root: string;
+  userId: string;
+  contract?: { digest: string; singleRequestMaxBytes: number };
+};
 
 export interface ManagedUserSession extends UserSession {
   /** Exercise the declared file door as a managed test user. */

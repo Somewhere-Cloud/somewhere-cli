@@ -2,6 +2,7 @@ import type { APIResponse, Locator, Page } from '@playwright/test';
 import type { TestControl } from './test-control.js';
 import type { InboxMessage } from './test-identities.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
+import { newestCode } from './test-inbox-code.js';
 import { mark as timelineMark, span } from './test-timeline.js';
 import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId } from './form-accounts.js';
 
@@ -331,14 +332,8 @@ async function signUpSteps(run: FormHost, page: Page, options: SignUpOptions): P
 export async function code(run: FormHost, person: Person): Promise<string> {
   const start = signUpStarts.get(person);
   if (!start) throw new Error('code(person): pass the person signUp(page) returned; code reads the mail sent since that sign-up.');
-  const deadline = Date.now() + 25_000;
-  for (;;) {
-    const [newest] = (await inbox(run, person.email, { since: start.since, ms: 10_000 }))
-      .filter(message => !start.seen.has(message.id) && message.verification_code)
-      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    if (newest?.verification_code) { rememberSecrets(newest.verification_code); return newest.verification_code; }
-    if (Date.now() > deadline) throw new Error(`code: no verification code reached the project's test inbox for ${person.email} since sign-up. Check whether the app sent one.`);
-  }
+  return newestCode((since, ms) => inbox(run, person.email, { since, ms }), message => !start.seen.has(message.id), start.since,
+    () => `code: no verification code reached the project's test inbox for ${person.email} since sign-up. Check whether the app sent one.`);
 }
 
 export function verify(run: FormHost, page: Page, person: Person): Promise<void> {

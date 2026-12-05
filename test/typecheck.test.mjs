@@ -459,6 +459,30 @@ test('default CLI typecheck skips provider functions and --project checks them',
   assert.match(full.stdout + full.stderr, /supabase\/functions\/hello\/index\.ts.*TS2304/);
 });
 
+// The verdict line and the exit code agree (tsk_48c09b04): CLI 0.38.202 printed "Typecheck clean" over a
+// data filter the platform refuses and exited 1.
+test('a refused data filter fails typecheck in words and exit code, never "clean"', () => {
+  const dir = fixture({
+    'src/main.ts': 'export const active = true;',
+    'tests/list.mjs': "import { openTestApp } from '@somewhere-cloud/cli/testing';\n"
+      + 'const app = await openTestApp();\n'
+      + "await app.data.items.list({ where: { due: { gte: '2026-01-01' } } });\n",
+  });
+  const typescript = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+  mkdirSync(join(dir, 'node_modules'));
+  symlinkSync(typescript, join(dir, 'node_modules', 'typescript'), 'junction');
+  const result = spawnSync(process.execPath, [join(import.meta.dirname, '../dist/index.js'), 'typecheck'], {
+    cwd: dir,
+    env: { ...process.env, SOMEWHERE_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'sw-tc-config-')) },
+    encoding: 'utf8',
+  });
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 1, output);
+  assert.doesNotMatch(output, /clean/i);
+  assert.match(output, /Typecheck failed\./);
+  assert.match(output, /1 data filter the platform refuses live/);
+});
+
 test('the deploy project cache is reused and changed source is still checked', { skip: process.platform === 'win32' }, async () => {
   const dir = fixture({ 'src/main.ts': 'export const answer: number = 42;\n' });
   const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');

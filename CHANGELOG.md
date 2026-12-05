@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.205
+
+- Typecheck reports source problems that would block a deploy, before uploading.
+- A deploy retry prints the first attempt’s reference when available.
+- `app.verificationCode(email)` waits for the verification message even if a welcome email arrives first.
+- Test scripts exit after `app.done()` or `app.finish()`, even when a browser is still open.
+
 ## 0.38.204
 
 - Print each rollback command once in `somewhere status`.

@@ -4777,6 +4777,7 @@ __export(declared_data_vendor_entry_exports, {
   isPlainPageScript: () => isPlainPageScript,
   isRuntimeEndpointGlobal: () => isRuntimeEndpointGlobal,
   localDeclarationFromFiles: () => localDeclarationFromFiles,
+  localSourceRefusal: () => localSourceRefusal,
   parseConsumerContractHeader: () => import_consumer_contract.parseConsumerContractHeader,
   referenceCheckDeclarations: () => referenceCheckDeclarations,
   runtimeDeclarationFromFiles: () => runtimeDeclarationFromFiles
@@ -5732,6 +5733,72 @@ function bakedMemberFromDeclared(scope, explicitOperations = false) {
   if (s.ownerGrant !== void 0 && s.ownerGrant !== true) return null;
   const member = { g, m: s.membership.toLowerCase(), u: s.memberUser.toLowerCase(), mg, ...s.restriction ? { w: { c: s.restriction.column.toLowerCase(), v: [...s.restriction.values], o: [...s.restriction.operations ?? []] } } : {}, ...o !== void 0 ? { o } : {}, ...s.ownerGrant ? { og: true } : {} };
   return validBakedMemberScope(member) ? member : null;
+}
+var BINDING_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+var BINDING_IDENT = /^[a-z_][a-z0-9_]{0,63}$/;
+var BINDING_OPS = ["read", "create", "update", "delete"];
+function bakedBindingsFromDeclared(declaration) {
+  const roomTables = declaration.tables.filter((t) => t.rooms);
+  if (!declaration.payments?.length && !declaration.jobs?.length && !declaration.serviceRoles?.length && !roomTables.length) return null;
+  const rowKey = (table) => {
+    const t = declaration.tables.find((candidate) => candidate.name === table);
+    const keys = t?.columns.filter((column) => column.helper === "id") ?? [];
+    if (keys.length !== 1) throw new Error(`binding table "${table}" has no single id() key`);
+    return { t: table, pk: keys[0].name, kt: keys[0].uuid ? "text" : "integer" };
+  };
+  const out = {};
+  if (declaration.payments?.length) {
+    out.payments = Object.fromEntries(declaration.payments.map((p) => [p.name, {
+      ...rowKey(p.table),
+      amount: p.amount,
+      currency: p.currency,
+      status: { c: p.status.column, from: [...p.status.from], to: p.status.to }
+    }]));
+  }
+  if (declaration.jobs?.length) {
+    out.jobs = Object.fromEntries(declaration.jobs.map((j) => [j.name, {
+      ...rowKey(j.table),
+      o: j.operations.filter((op) => op !== "create"),
+      maxSeconds: j.maxDurationSeconds
+    }]));
+  }
+  if (declaration.serviceRoles?.length) {
+    out.serviceRoles = Object.fromEntries(declaration.serviceRoles.map((s) => [s.name, {
+      tables: Object.fromEntries(s.tables.map((grant) => [grant.table, [...grant.operations]]))
+    }]));
+  }
+  if (roomTables.length) {
+    out.rooms = Object.fromEntries(roomTables.map((t) => [t.name, { ...rowKey(t.name), save: t.rooms.save ?? null, referee: t.rooms.referee ?? null }]));
+  }
+  if (!validBakedBindings(out)) throw new Error("declared bindings did not bake to the closed release shape");
+  return out;
+}
+function closedKeys(value, keys) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const actual = Object.keys(value).sort();
+  const want = [...keys].sort();
+  return actual.length === want.length && actual.every((key, i) => key === want[i]);
+}
+function canonicalOps(value, allowed) {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const want = allowed.filter((op) => value.includes(op));
+  return want.length === value.length && want.every((op, i) => value[i] === op) && (value.includes("read") || !(value.includes("update") || value.includes("delete")));
+}
+function validRowKey(v) {
+  return typeof v.t === "string" && BINDING_IDENT.test(v.t) && typeof v.pk === "string" && BINDING_IDENT.test(v.pk) && (v.kt === "integer" || v.kt === "text");
+}
+function validNamed(value, entry) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const names = Object.keys(value);
+  return names.length > 0 && names.every((name) => BINDING_NAME.test(name) && entry(value[name]));
+}
+var statusValue = (v) => typeof v === "string" && v.length >= 1 && v.length <= 64 && !/[\u0000-\u001f]/.test(v);
+function validBakedBindings(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.length === 0 || keys.some((key) => !["payments", "jobs", "serviceRoles", "rooms"].includes(key))) return false;
+  const v = value;
+  return (v.payments === void 0 || validNamed(v.payments, (p) => closedKeys(p, ["t", "pk", "kt", "amount", "currency", "status"]) && validRowKey(p) && typeof p.amount === "string" && BINDING_IDENT.test(p.amount) && typeof p.currency === "string" && BINDING_IDENT.test(p.currency) && closedKeys(p.status, ["c", "from", "to"]) && typeof p.status.c === "string" && BINDING_IDENT.test(p.status.c) && (                new Set([p.amount, p.currency, p.status.c])).size === 3 && Array.isArray(p.status.from) && p.status.from.length > 0 && p.status.from.every(statusValue) && p.status.from.every((x, i, all) => i === 0 || all[i - 1] < x) && statusValue(p.status.to) && !p.status.from.includes(p.status.to))) && (v.jobs === void 0 || validNamed(v.jobs, (j) => closedKeys(j, ["t", "pk", "kt", "o", "maxSeconds"]) && validRowKey(j) && canonicalOps(j.o, BINDING_OPS.filter((op) => op !== "create")) && Number.isSafeInteger(j.maxSeconds) && j.maxSeconds >= 1 && j.maxSeconds <= MAX_JOB_BINDING_SECONDS)) && (v.rooms === void 0 || !!v.rooms && typeof v.rooms === "object" && !Array.isArray(v.rooms) && Object.keys(v.rooms).length > 0 && Object.entries(v.rooms).every(([table, b]) => BINDING_IDENT.test(table) && closedKeys(b, ["t", "pk", "kt", "save", "referee"]) && validRowKey(b) && b.t === table && b.save !== b.pk && (b.save === null || typeof b.save === "string" && BINDING_IDENT.test(b.save)) && (b.referee === null || typeof b.referee === "string" && b.referee.length <= 200 && /^\/api\/[A-Za-z0-9_\-]+(?:\/[A-Za-z0-9_\-.]+)*$/.test(b.referee) && !b.referee.split("/").some((part) => part === "." || part === "..")))) && (v.serviceRoles === void 0 || validNamed(v.serviceRoles, (s) => closedKeys(s, ["tables"]) && !!s.tables && typeof s.tables === "object" && !Array.isArray(s.tables) && Object.keys(s.tables).length > 0 && Object.entries(s.tables).every(([table, ops]) => BINDING_IDENT.test(table) && canonicalOps(ops, BINDING_OPS))));
 }
 
 
@@ -8879,6 +8946,963 @@ function isRuntimeEndpointGlobal(diag, functions) {
 }
 
 
+var LIVE_LIST_RULES = "Live lists follow owner(), shared(), member(), group() and appRole() tables, and parent() chains that end in group() or appRole()";
+
+
+function renderLiveGroupChain(request) {
+  const r = request;
+  if (r.render === "ident") {
+    const name = r.name;
+    if (typeof name !== "string" || name.length > 64 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error("live-group-chain: invalid identifier");
+    return { sql: '"' + name + '"', params: [] };
+  }
+  if (r.render === "table") {
+    renderLiveGroupChain({ render: "ident", name: r.name });
+    const key = String(r.name).toLowerCase();
+    if (!r.physical || !Object.prototype.hasOwnProperty.call(r.physical, key)) return { sql: '"' + r.name + '"', params: [] };
+    const mapped = r.physical[key];
+    if (typeof mapped !== "string" || !/^[a-z_][a-z0-9_]*$/.test(mapped)) throw new Error("live-group-chain: invalid physical table name");
+    return { sql: '"' + mapped + '"', params: [] };
+  }
+  if (r.render === "chain") {
+    const tables = [String(r.table).toLowerCase()];
+    const links = [];
+    const keys = [""];
+    let node = r.policy;
+    while (node && node.k === "p") {
+      if (links.length >= 4) throw new Error("live-group-chain: a parent chain may have at most four edges");
+      renderLiveGroupChain({ render: "ident", name: node.v });
+      renderLiveGroupChain({ render: "ident", name: node.t });
+      renderLiveGroupChain({ render: "ident", name: node.pk });
+      links.push(String(node.v).toLowerCase());
+      tables.push(String(node.t).toLowerCase());
+      keys.push(String(node.pk).toLowerCase());
+      node = node.p;
+    }
+    if (!node || node.k !== "g" || links.length === 0) return { chain: null };
+    renderLiveGroupChain({ render: "ident", name: node.c });
+    return { chain: { tables, links, keys, column: String(node.c).toLowerCase() } };
+  }
+  if (r.render === "upward") {
+    let joins = "";
+    let prior = r.fromSql;
+    const base = r.base === void 0 ? 0 : r.base;
+    for (let i = r.from + 1; i < r.chain.tables.length; i++) {
+      const alias = renderLiveGroupChain({ render: "ident", name: "__sw_lg" + (i - base) }).sql;
+      joins += " JOIN " + renderLiveGroupChain({ render: "table", name: r.chain.tables[i], physical: r.physical }).sql + " AS " + alias + " ON " + alias + "." + renderLiveGroupChain({ render: "ident", name: r.chain.keys[i] }).sql + " = " + prior + "." + renderLiveGroupChain({ render: "ident", name: r.chain.links[i - 1] }).sql;
+      prior = alias;
+    }
+    return { joins, group: prior + "." + renderLiveGroupChain({ render: "ident", name: r.chain.column }).sql };
+  }
+  if (r.render === "returning") {
+    const own = renderLiveGroupChain({ render: "table", name: r.chain.tables[r.level], physical: r.physical }).sql;
+    const alias = renderLiveGroupChain({ render: "ident", name: r.alias }).sql;
+    if (r.level === r.chain.tables.length - 1) {
+      return { sql: own + "." + renderLiveGroupChain({ render: "ident", name: r.chain.column }).sql + " AS " + alias, params: [] };
+    }
+    const next = renderLiveGroupChain({ render: "ident", name: "__sw_lg1" }).sql;
+    const up = renderLiveGroupChain({ render: "upward", chain: r.chain, from: r.level + 1, fromSql: next, physical: r.physical, base: r.level });
+    return {
+      sql: "(SELECT " + up.group + " FROM " + renderLiveGroupChain({ render: "table", name: r.chain.tables[r.level + 1], physical: r.physical }).sql + " AS " + next + up.joins + " WHERE " + next + "." + renderLiveGroupChain({ render: "ident", name: r.chain.keys[r.level + 1] }).sql + " = " + own + "." + renderLiveGroupChain({ render: "ident", name: r.chain.links[r.level] }).sql + ") AS " + alias,
+      params: []
+    };
+  }
+  if (r.render === "from_filter") {
+    const filter = r.filter;
+    if (!filter || typeof filter.sql !== "string" || filter.sql.length === 0 || !Array.isArray(filter.params)) return { statement: null, incomplete: true };
+    const own = renderLiveGroupChain({ render: "ident", name: "__sw_lg0" }).sql;
+    const up = renderLiveGroupChain({ render: "upward", chain: r.chain, from: r.level, fromSql: own, physical: r.physical, base: r.level });
+    const params = [];
+    for (let i = 0; i < filter.params.length; i++) params.push(filter.params[i]);
+    return {
+      statement: {
+        sql: "SELECT DISTINCT " + up.group + ' AS "grp" FROM (SELECT * FROM ' + renderLiveGroupChain({ render: "table", name: r.chain.tables[r.level], physical: r.physical }).sql + " WHERE " + filter.sql + ") AS " + own + up.joins + " LIMIT " + (r.limit + 1),
+        params
+      },
+      incomplete: false
+    };
+  }
+  if (r.render === "resolve_key") {
+    const chain = renderLiveGroupChain({ render: "chain", policy: r.policy, table: "__sw_list" }).chain;
+    if (!chain) throw new Error("live-group-chain: the policy is not a parent chain ending in a group");
+    const key = r.key;
+    if (!(typeof key === "string" && key.length > 0 && key.length <= 200 || typeof key === "number" && Number.isSafeInteger(key))) {
+      throw new Error("live-group-chain: invalid parent key");
+    }
+    const first = renderLiveGroupChain({ render: "ident", name: "__sw_lg1" }).sql;
+    const up = renderLiveGroupChain({ render: "upward", chain, from: 1, fromSql: first, physical: r.physical });
+    return {
+      sql: "(SELECT " + up.group + " FROM " + renderLiveGroupChain({ render: "table", name: chain.tables[1], physical: r.physical }).sql + " AS " + first + up.joins + " WHERE " + first + "." + renderLiveGroupChain({ render: "ident", name: chain.keys[1] }).sql + " = ? LIMIT 1)",
+      params: [key]
+    };
+  }
+  if (r.render === "collect") {
+    const plan = r.plan;
+    const hidden = plan.hiddenColumns;
+    let complete2 = plan.complete;
+    const rows = [];
+    const values = [];
+    for (let i = 0; i < r.receipt.length; i++) {
+      const row = r.receipt[i];
+      const clean = {};
+      const keys = Object.keys(row);
+      for (let k = 0; k < keys.length; k++) {
+        let isHidden = false;
+        for (let h = 0; h < hidden.length; h++) if (keys[k] === hidden[h]) isHidden = true;
+        if (!isHidden) Object.defineProperty(clean, keys[k], { value: row[keys[k]], writable: true, enumerable: true, configurable: true });
+      }
+      for (let h = 0; h < hidden.length; h++) {
+        if (!Object.prototype.hasOwnProperty.call(row, hidden[h])) complete2 = false;
+        else values.push(row[hidden[h]]);
+      }
+      rows.push(clean);
+    }
+    if (r.receipt.length === 0) return { groups: [], complete: plan.complete, requiresTrustedTriggerInventory: plan.requiresTrustedTriggerInventory, rows };
+    if (r.before.length !== plan.before.length) complete2 = false;
+    for (let b = 0; b < r.before.length; b++) {
+      if (r.before[b].length > r.limit) complete2 = false;
+      for (let i = 0; i < r.before[b].length; i++) values.push(r.before[b][i].grp);
+    }
+    const groups = [];
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (v === null || v === void 0) continue;
+      if (!(typeof v === "string" && v.length > 0 && v.length <= 200 || typeof v === "number" && Number.isSafeInteger(v))) {
+        complete2 = false;
+        continue;
+      }
+      let seen2 = false;
+      for (let g = 0; g < groups.length; g++) if (groups[g] === v) seen2 = true;
+      if (seen2) continue;
+      if (groups.length >= r.limit) {
+        complete2 = false;
+        continue;
+      }
+      groups.push(v);
+    }
+    return { groups, complete: complete2, requiresTrustedTriggerInventory: plan.requiresTrustedTriggerInventory, rows };
+  }
+  if (r.render !== "evidence") throw new Error("live-group-chain: unknown render kind");
+  const write = r.write;
+  if (!Number.isSafeInteger(r.limit) || r.limit < 1 || r.limit > 1e3) throw new Error("live-group-chain: invalid limit");
+  if (!write || write.op !== "insert" && write.op !== "update" && write.op !== "delete") throw new Error("live-group-chain: invalid write");
+  const written = String(write.table).toLowerCase();
+  const before = [];
+  const returning = [];
+  const hiddenColumns = [];
+  const seen = [];
+  let complete = true;
+  let touched = false;
+  for (let v = 0; v < r.views.length; v++) {
+    const chain = renderLiveGroupChain({ render: "chain", policy: r.views[v].policy, table: r.views[v].table }).chain;
+    if (!chain) continue;
+    let occurrences = 0;
+    for (let level = 0; level < chain.tables.length; level++) if (chain.tables[level] === written) occurrences++;
+    if (occurrences > 1) complete = false;
+    for (let level = 0; level < chain.tables.length; level++) {
+      if (chain.tables[level] !== written) continue;
+      touched = true;
+      if (write.op === "update" || write.op === "delete") {
+        const got = renderLiveGroupChain({ render: "from_filter", chain, level, filter: write.filter, physical: r.physical, limit: r.limit });
+        if (got.incomplete) complete = false;
+        if (got.statement) {
+          const signature = got.statement.sql + "\0" + JSON.stringify(got.statement.params);
+          let duplicate = false;
+          for (let s = 0; s < seen.length; s++) if (seen[s] === signature) duplicate = true;
+          if (!duplicate) {
+            seen.push(signature);
+            before.push(got.statement);
+          }
+        }
+      }
+      if (write.op === "insert" || write.op === "update") {
+        const alias = "__sw_lg_grp" + hiddenColumns.length;
+        const expression = renderLiveGroupChain({ render: "returning", chain, level, physical: r.physical, alias }).sql;
+        const body = expression.slice(0, expression.length - (' AS "' + alias + '"').length);
+        let duplicate = false;
+        for (let s = 0; s < returning.length; s++) if (returning[s].slice(0, body.length) === body && returning[s].charAt(body.length) === " ") duplicate = true;
+        if (!duplicate) {
+          returning.push(expression);
+          hiddenColumns.push(alias);
+        }
+      }
+    }
+  }
+  if (before.length + returning.length > 8) {
+    return { before: [], returning: [], hiddenColumns: [], complete: false, requiresTrustedTriggerInventory: touched };
+  }
+  return { before, returning, hiddenColumns, complete, requiresTrustedTriggerInventory: touched };
+}
+function isLiveGroupChain(policy) {
+  try {
+    return renderLiveGroupChain({ render: "chain", policy, table: "__sw_list" }).chain !== null;
+  } catch {
+    return false;
+  }
+}
+var LIVE_GROUP_CHAIN_JS = "      const __sw_renderLiveGroupChain = (" + renderLiveGroupChain.toString() + ");\n";
+
+
+var IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+var NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+var OPS = {
+  eq: "eq",
+  ne: "ne",
+  lt: "lt",
+  lte: "lte",
+  gt: "gt",
+  gte: "gte",
+  like: "like",
+  in: "in",
+  contains: "contains",
+  startsWith: "starts_with",
+  endsWith: "ends_with"
+};
+var LiveViewDeclarationError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+};
+function relScopeStr(scope) {
+  return scope.mode === "user" ? `user.${scope.ownerColumn.toLowerCase()}` : scope.mode === "member" ? `mem.${scope.member.m.toLowerCase()}` : scope.mode === "policy" ? `pol.${JSON.stringify(scope.policy)}` : scope.mode === "server" ? "srv" : "un";
+}
+function joinSeg(include) {
+  if (include.length === 0) return "";
+  const incStr = include.map(
+    (r) => `${r.name.toLowerCase()}>${r.table.toLowerCase()}.${r.fk.toLowerCase()}.${r.parentKey.toLowerCase()}.${relScopeStr(r.scope)}`
+  ).slice().sort().join(";");
+  return `|j:i=${incStr};w=`;
+}
+var LIVE_TOKEN_RE = /sw[0-9]*\.rooms\.live/g;
+var RETIRED_LIVE_TOKEN_RE = /sw[0-9]*\.db\.live\b/g;
+function liveTokens(src, mask) {
+  const out = [];
+  for (const match of src.matchAll(LIVE_TOKEN_RE)) {
+    const at = match.index;
+    if (isDirectLiveToken(src, mask, at)) out.push({ at, receiver: match[0].slice(0, -".rooms.live".length) });
+  }
+  return out;
+}
+function retiredLiveToken(src, mask) {
+  for (const match of src.matchAll(RETIRED_LIVE_TOKEN_RE)) if (isDirectLiveToken(src, mask, match.index)) return match.index;
+  return null;
+}
+function hasExplicitLiveViewDeclaration(functionSources) {
+  for (const source of Object.values(functionSources)) {
+    const mask = codeMask(source);
+    if (liveTokens(source, mask).length > 0 || retiredLiveToken(source, mask) !== null) return true;
+  }
+  return false;
+}
+var spots =                 new WeakMap();
+function locate(spot, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (error && typeof error === "object" && !spots.has(error)) spots.set(error, spot);
+    throw error;
+  }
+}
+var lineAt = (src, offset) => src.slice(0, offset).split("\n").length;
+var callName = (src, at) => /^sw[0-9]*\.rooms\.live\s*\(\s*(['"])([^'"\n]+)\1/.exec(src.slice(at, at + 400))?.[2] ?? null;
+var LiveViewRefusals = class extends Error {
+  constructor(errors) {
+    super(`${errors.length} live views refused`);
+    this.errors = errors;
+  }
+};
+function spotText(spot, written) {
+  const files = written ? Object.keys(written).sort((a, b) => Number(b === spot.fn || b.endsWith("/" + spot.fn)) - Number(a === spot.fn || a.endsWith("/" + spot.fn)) || a.localeCompare(b)) : [];
+  if (spot.name === null && written && spot.unnamed !== void 0) {
+    let seen = 0;
+    for (const file of files) {
+      const src = written[file];
+      if (typeof src !== "string") continue;
+      for (const { at } of liveTokens(src, codeMask(src))) {
+        if (callName(src, at) === null && seen++ === spot.unnamed) return `(${file}, line ${lineAt(src, at)})`;
+      }
+    }
+  }
+  if (spot.name !== null && written) {
+    const escaped = spot.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const call = new RegExp(`\\.\\s*rooms\\s*\\.\\s*live\\s*\\(\\s*(['"\`])${escaped}\\1`, "g");
+    for (const file of files) {
+      const src = written[file];
+      if (typeof src !== "string") continue;
+      const mask = codeMask(src);
+      for (const match of src.matchAll(call)) if (mask[match.index]) return `(${file}, line ${lineAt(src, match.index)})`;
+    }
+  }
+  return `(${spot.fn}, line ${spot.line})`;
+}
+function position(src, offset) {
+  const before = src.slice(0, offset);
+  const line = before.split("\n").length;
+  const last = before.lastIndexOf("\n");
+  return `line ${line}, column ${offset - last}`;
+}
+function codeMask(src) {
+  const out = new Uint8Array(src.length);
+  let mode = "code";
+  let regexClass = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i], n = src[i + 1];
+    if (mode === "code") {
+      if (c === "/" && n === "/") {
+        mode = "line";
+        i++;
+        continue;
+      }
+      if (c === "/" && n === "*") {
+        mode = "block";
+        i++;
+        continue;
+      }
+      if (c === "/") {
+        let prior = i - 1;
+        while (prior >= 0 && /\s/.test(src[prior])) prior--;
+        const prefix = src.slice(0, i);
+        const afterKeyword = /(?:^|[^A-Za-z0-9_$])(return|throw|case|delete|void|typeof|instanceof|in|of|yield|await)\s*$/.test(prefix);
+        if (prior < 0 || "([{,:;=!?&|+-*%^~<>".includes(src[prior]) || afterKeyword) {
+          mode = "regex";
+          regexClass = false;
+          continue;
+        }
+      }
+      if (c === "'") {
+        out[i] = 1;
+        mode = "sq";
+        continue;
+      }
+      if (c === '"') {
+        out[i] = 1;
+        mode = "dq";
+        continue;
+      }
+      if (c === "`") {
+        out[i] = 1;
+        mode = "tpl";
+        continue;
+      }
+      out[i] = 1;
+    } else if (mode === "line") {
+      if (c === "\n") {
+        mode = "code";
+        out[i] = 1;
+      }
+    } else if (mode === "block") {
+      if (c === "*" && n === "/") {
+        i++;
+        mode = "code";
+      }
+    } else if (mode === "sq" || mode === "dq") {
+      const quote = mode === "sq" ? "'" : '"';
+      if (c === "\\") {
+        i++;
+        continue;
+      }
+      if (c === quote) {
+        out[i] = 1;
+        mode = "code";
+      }
+    } else if (mode === "tpl") {
+      if (c === "\\") {
+        i++;
+        continue;
+      }
+      if (c === "`") {
+        out[i] = 1;
+        mode = "code";
+      }
+    } else {
+      if (c === "\\") {
+        i++;
+        continue;
+      }
+      if (c === "[") {
+        regexClass = true;
+        continue;
+      }
+      if (c === "]" && regexClass) {
+        regexClass = false;
+        continue;
+      }
+      if (c === "/" && !regexClass) {
+        out[i] = 1;
+        mode = "code";
+        while (i + 1 < src.length && /[A-Za-z]/.test(src[i + 1])) {
+          i++;
+          out[i] = 1;
+        }
+      }
+    }
+  }
+  return out;
+}
+function isDirectLiveToken(src, mask, at) {
+  if (!mask[at]) return false;
+  const prior = at > 0 ? src[at - 1] : "";
+  return !/[A-Za-z0-9_$\.]/.test(prior);
+}
+function skipWs(src, mask, at, end = src.length) {
+  let i = at;
+  while (i < end && (!mask[i] || /\s/.test(src[i]))) i++;
+  return i;
+}
+function closeOf(src, mask, open, opener, closer) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (!mask[i]) continue;
+    if (src[i] === opener) depth++;
+    else if (src[i] === closer && --depth === 0) return i;
+  }
+  throw new Error(`unterminated ${opener} at ${position(src, open)}`);
+}
+function splitTopLevel(src, mask, start, end) {
+  const out = [];
+  let part = start, paren = 0, brace = 0, bracket = 0;
+  for (let i = start; i < end; i++) {
+    if (!mask[i]) continue;
+    const c = src[i];
+    if (c === "(") paren++;
+    else if (c === ")") paren--;
+    else if (c === "{") brace++;
+    else if (c === "}") brace--;
+    else if (c === "[") bracket++;
+    else if (c === "]") bracket--;
+    else if (c === "," && paren === 0 && brace === 0 && bracket === 0) {
+      out.push({ start: part, end: i });
+      part = i + 1;
+    }
+  }
+  out.push({ start: part, end });
+  return out.filter((s) => src.slice(s.start, s.end).trim().length > 0);
+}
+function stringLiteral(raw, what) {
+  const s = raw.trim();
+  if (s.length < 2 || s[0] !== "'" && s[0] !== '"' || s[s.length - 1] !== s[0]) {
+    throw new Error(`${what} must be a plain string literal`);
+  }
+  let value = "";
+  for (let i = 1; i < s.length - 1; i++) {
+    if (s[i] === "\\") {
+      i++;
+      if (i >= s.length - 1) throw new Error(`${what} has an invalid escape`);
+    }
+    value += s[i];
+  }
+  return value;
+}
+function objectEntries(raw, what) {
+  const src = raw.trim();
+  if (!src.startsWith("{") || !src.endsWith("}")) throw new Error(`${what} must be an object literal`);
+  const mask = codeMask(src);
+  const spans = splitTopLevel(src, mask, 1, src.length - 1);
+  const entries = [];
+  for (const span of spans) {
+    const part = src.slice(span.start, span.end).trim();
+    if (part.startsWith("...")) throw new Error(`${what} may not use spread properties`);
+    const pm = codeMask(part);
+    let colon = -1, depth = 0;
+    for (let i = 0; i < part.length; i++) {
+      if (!pm[i]) continue;
+      if ("({[".includes(part[i])) depth++;
+      else if (")}]".includes(part[i])) depth--;
+      else if (part[i] === ":" && depth === 0) {
+        colon = i;
+        break;
+      }
+    }
+    if (colon < 0) {
+      if (!IDENT_RE.test(part)) throw new Error(`${what} entries must use static keys`);
+      entries.push({ key: part, value: part });
+      continue;
+    }
+    const keyRaw = part.slice(0, colon).trim();
+    const key = keyRaw[0] === "'" || keyRaw[0] === '"' ? stringLiteral(keyRaw, `${what} key`) : keyRaw;
+    if (!IDENT_RE.test(key) && !(what === "live from.where" && key === "$or")) {
+      throw new Error(`${what} contains invalid identifier ${JSON.stringify(key)}`);
+    }
+    entries.push({ key, value: part.slice(colon + 1).trim() });
+  }
+  return entries;
+}
+function parseArray(raw, what) {
+  const src = raw.trim();
+  if (!src.startsWith("[") || !src.endsWith("]")) throw new Error(`${what} must be an array literal`);
+  const mask = codeMask(src);
+  return splitTopLevel(src, mask, 1, src.length - 1).map((s) => src.slice(s.start, s.end).trim());
+}
+function conditionOps(raw, column) {
+  const s = raw.trim();
+  if (s === "null") return ["is_null"];
+  if (s.startsWith("[")) return parseArray(s, `where.${column}`).flatMap((part) => conditionOps(part, column));
+  if (!s.startsWith("{")) return ["eq"];
+  const entries = objectEntries(s, `where.${column}`);
+  if (entries.length !== 1) throw new Error(`where.${column} must name exactly one operator`);
+  const entry = entries[0];
+  if (entry.key === "not") {
+    if (entry.value !== "null") throw new Error(`where.${column}.not only accepts null`);
+    return ["not_null"];
+  }
+  const op = OPS[entry.key];
+  if (!op) throw new Error(`where.${column} uses unsupported operator ${entry.key}`);
+  return [op];
+}
+function parseWhere(raw) {
+  return objectEntries(raw, "live from.where").flatMap((entry) => {
+    if (entry.key === "$or") throw new Error("where.$or is not supported in live view declarations");
+    return conditionOps(entry.value, entry.key).map((op) => ({ column: entry.key.toLowerCase(), op }));
+  });
+}
+function parseColumns(raw) {
+  return parseArray(raw, "live from.columns").map((part) => {
+    const col = stringLiteral(part, "live selected column");
+    if (!IDENT_RE.test(col)) throw new Error(`invalid selected column ${JSON.stringify(col)}`);
+    return col.toLowerCase();
+  });
+}
+function parseOrder(raw) {
+  const s = raw.trim();
+  const tuple = (parts) => {
+    if (parts.length < 1 || parts.length > 2) throw new Error("live order tuples contain a column and optional direction");
+    const column = stringLiteral(parts[0], "live order column");
+    if (!IDENT_RE.test(column)) throw new Error(`invalid order column ${JSON.stringify(column)}`);
+    const dir = parts[1] === void 0 ? "asc" : stringLiteral(parts[1], "live order direction").toLowerCase();
+    if (dir !== "asc" && dir !== "desc") throw new Error("live order direction must be asc or desc");
+    return { column: column.toLowerCase(), dir };
+  };
+  if (s[0] === "'" || s[0] === '"') return [tuple([s])];
+  const outer = parseArray(s, "live from.order");
+  if (outer.length === 0) return [];
+  return outer[0].startsWith("[") ? outer.map((part) => tuple(parseArray(part, "live order tuple"))) : [tuple(outer)];
+}
+function parseLimit(raw, name) {
+  const source = raw.trim();
+  if (!/^[1-9][0-9]*$/.test(source)) {
+    throw new Error(`live view ${name} limit must be a positive integer literal`);
+  }
+  const limit = Number(source);
+  if (!Number.isSafeInteger(limit)) throw new Error(`live view ${name} limit is too large`);
+  return limit;
+}
+function shapeCanonical(view) {
+  const sel = view.selected === "*" ? "*" : view.selected.join(";");
+  const flt = view.filtered.map((f) => `${f.column}.${f.op}`).join(";");
+  const ord = view.sorted.map((o) => `${o.column}.${o.dir}`).join(";");
+  const sc = view.scope.mode === "user" ? `user.${view.scope.ownerColumn.toLowerCase()}` : view.scope.mode === "member" ? `mem.${view.scope.member.m.toLowerCase()}` : view.scope.mode === "policy" ? `pol.${JSON.stringify(view.scope.policy)}` : view.scope.mode === "server" ? "srv" : "un";
+  return `v2|select|${view.table}|s:${sel}|f:${flt}|o:${ord}|l:${view.hasLimit ? "1" : "0"}|of:${view.hasOffset ? "1" : "0"}|w:|sc:${sc}${joinSeg(view.include)}`;
+}
+function fnv1a64Hex(s) {
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n, mask = 0xffffffffffffffffn;
+  for (let i = 0; i < s.length; i++) {
+    h ^= BigInt(s.charCodeAt(i));
+    h = h * prime & mask;
+  }
+  return h.toString(16).padStart(16, "0");
+}
+function scopeFor(table, ctx) {
+  const intent = ctx.userTableIntents[table];
+  if (intent === "server_only") throw new Error(`live view table ${table} is server_only`);
+  if (intent === "shared") return { mode: "unscoped" };
+  if (intent === "scoped") {
+    const ownerColumn = ctx.userScopes[table];
+    if (!ownerColumn) throw new Error(`live view table ${table} has no owner column`);
+    return { mode: "user", ownerColumn };
+  }
+  if (intent === "member") {
+    const member = ctx.userSchema[table]?.member;
+    if (!member || member.g.length !== 1 || member.mg.length !== 1) {
+      throw new LiveViewDeclarationError(
+        "LIVE_VIEW_MEMBER_SCOPE_UNSUPPORTED",
+        `live view table ${table} uses a composite member() group key, which is not subscribable; a live group list needs a single group column`
+      );
+    }
+    return { mode: "member", member };
+  }
+  if (intent === "policy") {
+    const policy = ctx.userSchema[table]?.policy;
+    if (policy && policy.k === "g") return { mode: "policy", policy };
+    if (policy && appRoleChainEdges(policy) !== null) return { mode: "policy", policy };
+    if (policy && isLiveGroupChain(policy)) return { mode: "policy", policy };
+    throw new LiveViewDeclarationError(
+      "LIVE_VIEW_POLICY_SCOPE_UNSUPPORTED",
+      `live view table ${table}: a live list cannot follow a table whose rule is ${policy ? ruleName(policy) : "unreadable"}. ${LIVE_LIST_RULES}`
+    );
+  }
+  throw new Error(`live view table ${table} has no declared table intent`);
+}
+function ruleName(policy) {
+  switch (policy.k) {
+    case "o":
+      return "owner()";
+    case "m":
+      return policy.m.og ? "grant()" : "member()";
+    case "a":
+      return `anyOf(${ruleName(policy.p[0])}, ${ruleName(policy.p[1])})`;
+    case "n":
+      return `allOf(${ruleName(policy.g)}, ${ruleName(policy.w)})`;
+    case "p":
+      return `parent() of ${policy.t}, whose rule is ${ruleName(policy.p)}`;
+    case "g":
+      return "group()";
+    case "r":
+      return "appRole()";
+  }
+}
+function appRoleChainEdges(policy) {
+  let current = policy;
+  let edges = 0;
+  while (current.k === "p") {
+    if (edges >= MAX_PARENT_EDGES) return null;
+    edges++;
+    current = current.p;
+  }
+  return current.k === "r" ? edges : null;
+}
+function declaredKeys(ctx) {
+  return (table) => {
+    const key = Object.prototype.hasOwnProperty.call(ctx.userSchema, table) ? ctx.userSchema[table].primaryKey : void 0;
+    return key ? [key.toLowerCase()] : null;
+  };
+}
+function parseShape(fn, src, mask, callAt, receiver, ctx) {
+  let open = skipWs(src, mask, callAt + `${receiver}.rooms.live`.length);
+  if (src[open] !== "(") throw new Error("sw.rooms.live must be called directly");
+  const close = closeOf(src, mask, open, "(", ")");
+  const args = splitTopLevel(src, mask, open + 1, close);
+  if (args.length !== 2) throw new Error("sw.rooms.live takes exactly (name, read)");
+  const name = stringLiteral(src.slice(args[0].start, args[0].end), "sw.rooms.live name");
+  if (!NAME_RE.test(name)) throw new Error(`invalid live view name ${JSON.stringify(name)}`);
+  const readRaw = src.slice(args[1].start, args[1].end).trim();
+  const readMask = codeMask(readRaw);
+  const prefix = `${receiver}.db.from`;
+  let readOpen = skipWs(readRaw, readMask, prefix.length);
+  if (!readRaw.startsWith(prefix) || readRaw[readOpen] !== "(") throw new Error(`live view ${name} must wrap one direct sw.db.from call`);
+  const readClose = closeOf(readRaw, readMask, readOpen, "(", ")");
+  if (readRaw.slice(readClose + 1).trim()) throw new Error(`live view ${name} read must contain only sw.db.from(...)`);
+  const readArgs = splitTopLevel(readRaw, readMask, readOpen + 1, readClose);
+  if (readArgs.length < 1 || readArgs.length > 2) throw new Error(`live view ${name} has an invalid sw.db.from call`);
+  const table = stringLiteral(readRaw.slice(readArgs[0].start, readArgs[0].end), `live view ${name} table`).toLowerCase();
+  if (!IDENT_RE.test(table)) throw new Error(`live view ${name} has invalid table ${JSON.stringify(table)}`);
+  if (!ctx.userSchema[table]) {
+    throw new Error(`live view ${name} table ${table} must be managed by db/schema.ts`);
+  }
+  const opts = readArgs[1] ? objectEntries(readRaw.slice(readArgs[1].start, readArgs[1].end), `live view ${name} options`) : [];
+  const allowed =                 new Set(["where", "order", "limit", "offset", "columns", "asServer", "include", "has"]);
+  for (const entry of opts) if (!allowed.has(entry.key)) throw new Error(`live view ${name} has unknown from option ${entry.key}`);
+  const byKey = new Map(opts.map((entry) => [entry.key, entry.value]));
+  if (byKey.has("has")) {
+    throw new LiveViewDeclarationError("LIVE_VIEW_JOIN_SCOPE_UNSUPPORTED", `live view ${name} uses a relation filter (has); a live view nests related rows with include and filters on its own table's columns only`);
+  }
+  if (byKey.has("asServer")) throw new Error(`live view ${name} may not use asServer`);
+  if (byKey.has("offset")) throw new Error(`live view ${name} may not use offset`);
+  if (!byKey.has("limit")) throw new Error(`live view ${name} must be bounded with limit`);
+  const limit = parseLimit(byKey.get("limit"), name);
+  const filtered = byKey.has("where") ? parseWhere(byKey.get("where")) : [];
+  const selected = byKey.has("columns") ? parseColumns(byKey.get("columns")) : "*";
+  const sorted3 = byKey.has("order") ? parseOrder(byKey.get("order")) : [];
+  if (selected !== "*" && selected.length === 0) throw new Error(`live view ${name} columns may not be empty`);
+  const scope = scopeFor(table, ctx);
+  const groupColumn = scope.mode === "member" ? scope.member.g[0].toLowerCase() : scope.mode === "policy" && scope.policy.k === "g" ? scope.policy.c.toLowerCase() : null;
+  if (scope.mode === "policy" && scope.policy.k === "p" && isLiveGroupChain(scope.policy)) {
+    const link = scope.policy.v.toLowerCase();
+    if (!filtered.some((predicate) => predicate.column === link && predicate.op === "eq")) {
+      throw new LiveViewDeclarationError(
+        "LIVE_VIEW_MEMBER_SCOPE_UNSUPPORTED",
+        `live view ${name} on table ${table}, which inherits a group() through its parents, must list one parent: a where({ ${link}: \u2026 }) makes each subscription follow a single parent`
+      );
+    }
+  }
+  if (groupColumn !== null) {
+    if (!filtered.some((predicate) => predicate.column === groupColumn && predicate.op === "eq")) {
+      throw new LiveViewDeclarationError(
+        "LIVE_VIEW_MEMBER_SCOPE_UNSUPPORTED",
+        `live view ${name} on ${scope.mode === "member" ? "member()" : "group()"} table ${table} must list one group: a where({ ${groupColumn}: \u2026 }) makes each subscription cover a single group`
+      );
+    }
+  }
+  const include = byKey.has("include") ? parseInclude(name, byKey.get("include"), table, scope, ctx) : [];
+  const base = { table, selected, filtered, sorted: sorted3, scope, hasLimit: true, hasOffset: false, include };
+  return { name, fn, table, limit, selected, filtered, sorted: sorted3, scope, include, fingerprint: fnv1a64Hex(shapeCanonical(base)) };
+}
+function finalizeView(shape, keyOf) {
+  const { name, fn, table, limit, selected, filtered, sorted: sorted3, scope, include } = shape;
+  const declared = keyOf(table);
+  const key = declared ?? [];
+  if (declared && (sorted3.length === 0 || key.some((column, index) => sorted3[sorted3.length - key.length + index]?.column !== column))) {
+    throw new Error(`live view ${name} order must end with primary key ${key.join(", ")}`);
+  }
+  if (declared && selected !== "*") {
+    const needed =                 new Set([...key, ...sorted3.map((item) => item.column)]);
+    const missing = [...needed].filter((column) => !selected.includes(column));
+    if (missing.length > 0) throw new Error(`live view ${name} columns must include its identity and order columns: ${missing.join(", ")}`);
+  }
+  const dependencies = [
+    { table, kind: "rows", selected, filtered, sorted: sorted3, key, scope }
+  ];
+  if (scope.mode === "member") {
+    dependencies.push({
+      table: scope.member.m.toLowerCase(),
+      kind: "membership",
+      selected: [...                new Set([scope.member.u, ...scope.member.mg, ...scope.member.w ? [scope.member.w.c] : []])].map((column) => column.toLowerCase()),
+      filtered: [{ column: scope.member.u.toLowerCase(), op: "eq" }],
+      sorted: [],
+      key: keyOf(scope.member.m.toLowerCase()) ?? [],
+      scope
+    });
+  }
+  if (scope.mode === "policy" && (appRoleChainEdges(scope.policy) !== null || isLiveGroupChain(scope.policy))) {
+    let hop = scope.policy;
+    while (hop.k === "p") {
+      dependencies.push({
+        table: hop.t.toLowerCase(),
+        kind: "rows",
+        selected: "*",
+        filtered: [],
+        sorted: [],
+        key: keyOf(hop.t.toLowerCase()) ?? [],
+        scope: { mode: "policy", policy: hop.p }
+      });
+      hop = hop.p;
+    }
+  }
+  for (const rel of include) {
+    dependencies.push({
+      table: rel.table,
+      kind: "rows",
+      selected: "*",
+      filtered: [],
+      sorted: [],
+      key: keyOf(rel.table) ?? [],
+      scope: rel.scope
+    });
+  }
+  return { name, fn, fingerprint: shape.fingerprint, limit, hasLimit: true, hasOffset: false, dependencies };
+}
+function parseInclude(name, raw, rootTable, rootScope, ctx) {
+  const relations = ctx.userSchema[rootTable]?.relations ?? [];
+  const names = parseArray(raw, `live view ${name} include`).map((part) => stringLiteral(part, "live include relation").toLowerCase());
+  if (names.length === 0) return [];
+  if (rootScope.mode !== "user") {
+    throw new LiveViewDeclarationError("LIVE_VIEW_JOIN_SCOPE_UNSUPPORTED", `live view ${name} joins related rows but its root table ${rootTable} is not owner()-scoped; a joined live view requires every participating table to be owner()-scoped so it can be kept current for its owner`);
+  }
+  const seen =                 new Set();
+  const out = [];
+  for (const relName of names) {
+    if (!IDENT_RE.test(relName)) throw new Error(`live view ${name} include names an invalid relation ${JSON.stringify(relName)}`);
+    if (seen.has(relName)) throw new Error(`live view ${name} includes relation ${relName} more than once`);
+    seen.add(relName);
+    const rel = relations.find((candidate) => candidate.name === relName);
+    if (!rel) throw new Error(`live view ${name} includes relation ${relName}, which table ${rootTable} does not declare`);
+    const childScope = scopeFor(rel.table, ctx);
+    if (childScope.mode !== "user") {
+      throw new LiveViewDeclarationError("LIVE_VIEW_JOIN_SCOPE_UNSUPPORTED", `live view ${name} includes relation ${relName} on table ${rel.table}, which is not owner()-scoped; a joined live view requires every participating table to be owner()-scoped so child changes can be delivered to the view's owner`);
+    }
+    out.push({ name: rel.name, table: rel.table, fk: rel.fk, parentKey: rel.parentKey, scope: childScope });
+  }
+  return out;
+}
+function liveViewsOf(functionSources, ctx, keyOf) {
+  const shapes = [];
+  const errors = [];
+  for (const fn of Object.keys(functionSources).sort()) {
+    const src = functionSources[fn];
+    const mask = codeMask(src);
+    const retired = retiredLiveToken(src, mask);
+    if (retired !== null) {
+      errors.push(new Error(`sw.db.live was replaced by sw.rooms.live (${fn}, ${position(src, retired)}): write sw.rooms.live(name, sw.db.from(...)) and import watchLive from '/__sw/rooms/client.js' in the browser`));
+      continue;
+    }
+    let unnamed = 0;
+    for (const { at, receiver } of liveTokens(src, mask)) {
+      const name = callName(src, at);
+      const spot = { fn, line: lineAt(src, at), name, ...name === null ? { unnamed: unnamed++ } : {} };
+      try {
+        shapes.push({ ...locate(spot, () => parseShape(fn, src, mask, at, receiver, ctx)), spot });
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  }
+  const byName2 =                 new Map();
+  const duplicated =                 new Set();
+  for (const shape of shapes) {
+    const prior = byName2.get(shape.name);
+    if (prior && (prior.fingerprint !== shape.fingerprint || prior.fn !== shape.fn)) {
+      if (!duplicated.has(shape.name)) errors.push(locateError(new Error(`live view name ${shape.name} is declared more than once`), shape.spot));
+      duplicated.add(shape.name);
+      continue;
+    }
+    byName2.set(shape.name, shape);
+  }
+  const views = [];
+  for (const shape of byName2.values()) {
+    if (duplicated.has(shape.name)) continue;
+    try {
+      views.push(finalizeAt(shape, keyOf));
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) throw errors.length === 1 ? errors[0] : new LiveViewRefusals(errors);
+  return views;
+}
+function locateError(error, spot) {
+  if (spot) spots.set(error, spot);
+  return error;
+}
+function extractionFailure(error, written) {
+  const all = error instanceof LiveViewRefusals ? error.errors : [error];
+  const located = all.map((one) => {
+    const message = one instanceof Error ? one.message : String(one);
+    const spot = one && typeof one === "object" ? spots.get(one) : void 0;
+    return spot ? `${message} ${spotText(spot, written)}` : message;
+  });
+  return {
+    ok: false,
+    code: all[0] instanceof LiveViewDeclarationError ? all[0].code : "LIVE_VIEW_DECLARATION_INVALID",
+    message: located.length === 1 ? located[0] : `${located.length} live lists need changes: ${located.map((text, i) => `(${i + 1}) ${text}`).join("; ")}`
+  };
+}
+var finalizeAt = (shape, keyOf) => shape.spot ? locate(shape.spot, () => finalizeView(shape, keyOf)) : finalizeView(shape, keyOf);
+function validateLiveViewSources(functionSources, ctx, written) {
+  try {
+    liveViewsOf(functionSources, ctx, declaredKeys(ctx));
+    return { ok: true };
+  } catch (error) {
+    return extractionFailure(error, written);
+  }
+}
+
+
+function identityColumns(table, shape) {
+  const out = table.intent === "scoped" && table.ownerColumn ? [table.ownerColumn] : [];
+  const visit = (policy) => {
+    if (policy.k === "o" || policy.k === "g") out.push(policy.c);
+    else if (policy.k === "m") out.push(...policy.m.g);
+    else if (policy.k === "a") policy.p.forEach(visit);
+    else if (policy.k === "n") {
+      visit(policy.g);
+      visit(policy.w);
+    } else if (policy.k === "p") out.push(policy.v);
+  };
+  if (shape.member) out.push(...shape.member.g);
+  if (shape.policy) visit(shape.policy);
+  return out;
+}
+function managedBindingsIssue(bindings, schema, declared) {
+  if (!validBakedBindings(bindings)) return "bindings are not in the closed release shape";
+  if (!schema) return "bindings need the release managed schema";
+  const tables = new Map(declared.map((table) => [table.table, table]));
+  const column = (shape, name) => shape.columns.find((c) => c.n === name);
+  const rowTable = (kind, name, b) => {
+    const table = tables.get(b.t);
+    const shape = schema[b.t];
+    if (!table || !shape) return `${kind} "${name}" names table "${b.t}", which this release does not declare`;
+    if (!["scoped", "member", "policy"].includes(table.intent) || shape.visitors) return `${kind} "${name}" names table "${b.t}", which no signed-in user holds`;
+    const key = column(shape, b.pk);
+    if (!key || key.t !== b.kt || key.nul) return `${kind} "${name}" key "${b.t}"."${b.pk}" is not a required ${b.kt} column`;
+    if (shape.clientPrimaryKey !== void 0 && shape.clientPrimaryKey !== b.pk) return `${kind} "${name}" key "${b.pk}" is not the primary key of "${b.t}"`;
+    return shape;
+  };
+  for (const [name, p] of Object.entries(bindings.payments ?? {})) {
+    const shape = rowTable("payment binding", name, p);
+    if (typeof shape === "string") return shape;
+    const access = identityColumns(tables.get(p.t), shape);
+    const writable = [...shape.client?.create ?? [], ...shape.client?.update ?? []];
+    for (const [field, type] of [[p.amount, "integer"], [p.currency, "text"], [p.status.c, "text"]]) {
+      const c = column(shape, field);
+      if (!c || c.t !== type || c.nul) return `payment binding "${name}" column "${p.t}"."${field}" is not a required ${type} column`;
+      if (writable.includes(field) || access.includes(field) || field === p.pk) return `payment binding "${name}" column "${p.t}"."${field}" is browser-writable or an access column`;
+    }
+    if (column(shape, p.status.c).d !== 1) return `payment binding "${name}" status "${p.t}"."${p.status.c}" has no declared default`;
+  }
+  for (const [name, j] of Object.entries(bindings.jobs ?? {})) {
+    const shape = rowTable("job binding", name, j);
+    if (typeof shape === "string") return shape;
+  }
+  for (const [table, room] of Object.entries(bindings.rooms ?? {})) {
+    const declaredTable = tables.get(room.t);
+    const shape = schema[room.t];
+    if (!declaredTable || !shape) return `rooms on "${table}" name a table this release does not declare`;
+    const key = column(shape, room.pk);
+    if (!key || key.t !== room.kt || key.nul) return `rooms on "${table}" key "${room.pk}" is not a required ${room.kt} column`;
+    if (shape.primaryKey !== void 0 && shape.primaryKey !== room.pk) return `rooms on "${table}" key "${room.pk}" is not the primary key`;
+    if (room.save !== null) {
+      const saved = column(shape, room.save);
+      const writable = [...shape.client?.create ?? [], ...shape.client?.update ?? []];
+      if (!saved || saved.t !== "json") return `rooms on "${table}" save column "${room.save}" is not a json column`;
+      if (writable.includes(room.save) || identityColumns(declaredTable, shape).includes(room.save) || shape.author === room.save)
+        return `rooms on "${table}" save column "${room.save}" is browser-writable or an access column`;
+      if (shape.columnWrite && Object.prototype.hasOwnProperty.call(shape.columnWrite, room.save))
+        return `rooms on "${table}" save column "${room.save}" carries a column write rule`;
+    }
+  }
+  for (const [name, s] of Object.entries(bindings.serviceRoles ?? {})) {
+    for (const table of Object.keys(s.tables)) {
+      if (!tables.has(table) || !schema[table]) return `service role "${name}" grants table "${table}", which this release does not declare`;
+    }
+  }
+  return null;
+}
+var ManagedBindingsError = class extends Error {
+};
+
+
+function declaredTablesFrom(scopes, intents, schema) {
+  const out = [];
+  const ownScope = (t) => Object.prototype.hasOwnProperty.call(scopes, t) ? scopes[t] : void 0;
+  for (const table of Object.keys(intents).sort()) {
+    const intent = intents[table];
+    out.push({
+      table,
+      intent,
+      ownerColumn: intent === "scoped" ? ownScope(table) ?? null : null,
+      ...intent === "policy" && schema[table]?.policy ? { policy: schema[table].policy } : {},
+      ...intent === "member" && schema[table]?.member ? { member: schema[table].member } : {}
+    });
+  }
+  return out;
+}
+function privateAuthorityRefusal(declaredTables) {
+  return declaredTables.some((table) => table.intent === "policy" && !table.policy || table.intent === "member" && !validBakedMemberScope(table.member)) ? { code: "POLICY_SCOPE_INVALID", message: "A private table is missing its verified release schema authority." } : null;
+}
+function liveViewRefusal(code, message) {
+  return { code, message: "Invalid live list declaration: " + message };
+}
+function bindingsRefusal(err) {
+  return { code: "BINDINGS_INVALID", message: "The declared payment/job bindings do not match this release schema: " + err.message + "." };
+}
+function staticReleaseRefusal(functionSources, authority, bindings, written) {
+  const declaredTables = declaredTablesFrom(authority.userScopes, authority.userTableIntents, authority.userSchema);
+  const policy = privateAuthorityRefusal(declaredTables);
+  if (policy) return policy;
+  if (hasExplicitLiveViewDeclaration(functionSources)) {
+    const checked = validateLiveViewSources(functionSources, authority, written);
+    if (!checked.ok) return liveViewRefusal(checked.code, checked.message);
+  }
+  const issue = bindings ? managedBindingsIssue(bindings, authority.userSchema, declaredTables) : null;
+  return issue ? bindingsRefusal(new ManagedBindingsError(issue)) : null;
+}
+function declaredReleaseAuthority(declaration) {
+  const declared = schemaAuthorityFromDeclaration(declaration);
+  return {
+    authority: { userScopes: declared.scopes, userTableIntents: declared.intents, userSchema: declared.schema },
+    bindings: bakedBindingsFromDeclared(declaration)
+  };
+}
+function localSourceRefusal(schemaSource, functionSources, written) {
+  if (schemaSource === void 0) return null;
+  const parsed = extractSchemaTs(schemaSource);
+  if (!parsed.ok) return null;
+  const declared = declaredReleaseAuthority(parsed.declaration);
+  return staticReleaseRefusal(functionSources, declared.authority, declared.bindings, written);
+}
+
+
 var import_consumer_contract = __toESM(require_consumer_contract());
 function generateFromFiles(files) {
   const authority = clientAuthorityFromSource(files);
@@ -8921,6 +9945,7 @@ function filesDeclarationFromFiles(files) {
   isPlainPageScript,
   isRuntimeEndpointGlobal,
   localDeclarationFromFiles,
+  localSourceRefusal,
   parseConsumerContractHeader,
   referenceCheckDeclarations,
   runtimeDeclarationFromFiles

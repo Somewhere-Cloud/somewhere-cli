@@ -72,6 +72,7 @@ function sendJson(res, status, payload, headers = {}) {
 test('a deploy the platform marks retry:true is sent again, and the second attempt lands', async () => {
   const { HOME, dir } = fixture('retryverdict');
   let deployCalls = 0;
+  let code = 'SCHEMA_READ_FAILED';
 
   await withServer(
     (req, res) => {
@@ -91,8 +92,8 @@ test('a deploy the platform marks retry:true is sent again, and the second attem
             503,
             {
               ok: false,
-              error: 'PUBLISH_FROZEN',
-              message: 'Publishing is briefly frozen for this project.',
+              error: code,
+              message: 'The first deploy failed.',
               retry: true,
               data: { project_id: 'proj_retryverdict' },
             },
@@ -109,15 +110,22 @@ test('a deploy the platform marks retry:true is sent again, and the second attem
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     },
     async (apiUrl) => {
-      const result = await run(['deploy'], {
-        cwd: dir,
-        env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
-      });
-      assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-      assert.equal(deployCalls, 2, 'the platform said retry; the CLI must retry exactly once');
-      assert.match(result.stderr, /retryable failure \(PUBLISH_FROZEN\)/);
-      assert.match(result.stderr, /retrying once/);
-      assert.match(result.stdout, /Live at https:\/\/retryverdict\.somewhere\.cloud/);
+      for (const json of [false, true]) {
+        deployCalls = 0;
+        code = json ? 'DEPLOY_INTERNAL_ERROR' : 'SCHEMA_READ_FAILED';
+        const result = await run(json ? ['deploy', '--json'] : ['deploy'], {
+          cwd: dir,
+          env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+        });
+        assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+        assert.equal(deployCalls, 2, 'the platform said retry; the CLI must retry exactly once');
+        const retries = result.stderr.split('\n').filter(line => line.includes('retrying once'));
+        assert.equal(retries.length, 1);
+        assert.ok(retries[0].includes(code), retries[0]);
+        assert.match(retries[0], /Reference: request ray-frozen · trace trace-frozen\./);
+        if (json) assert.equal(JSON.parse(result.stdout).url, 'https://retryverdict.somewhere.cloud');
+        else assert.match(result.stdout, /Live at https:\/\/retryverdict\.somewhere\.cloud/);
+      }
     },
   );
 });

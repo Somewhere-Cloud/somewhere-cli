@@ -21,6 +21,7 @@ import {
   refusalContradictsProduction,
   type ActivePointer,
 } from '../lib/promote-outcome.js';
+import { formatReleasePrevious, type ReleasePrevious } from '../lib/release-previous.js';
 import { formatErrorReference } from '../lib/client.js';
 import {
   countFromResponse,
@@ -77,7 +78,7 @@ async function readActivePointer(client: ApiClient, projectId: string): Promise<
 }
 
 interface PromoteResult {
-  previous?: { version: number; rollback_available: boolean; message: string };
+  previous?: ReleasePrevious;
   version: number;
   files_promoted: number;
   /** Sent by newer platform versions; absent ones only carry has_functions. */
@@ -244,7 +245,7 @@ export function registerPromote(program: Command) {
           process.exit(1);
         }
         success(`Promoted v${r.version} (${formatPublishSurface(surface)})`);
-        if (r.previous) info(r.previous.message);
+        if (r.previous) info(formatReleasePrevious(r.previous, deployStateEntry ? undefined : projectId));
         // Name the preview session this version was promoted from, when known.
         const fromDraft = draftId ?? r.promoted_draft_id;
         if (fromDraft) info(dim(`Promoted from preview session ${teal(fromDraft)}`));

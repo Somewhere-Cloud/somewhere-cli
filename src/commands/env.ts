@@ -250,7 +250,7 @@ export function registerEnv(program: Command) {
       const client = new ApiClient(getToken());
       const pid = resolveProjectId(opts.project);
       try {
-        const result = await client.call(
+        const result = await client.call<{ live_code_reads?: boolean }>(
           'DELETE',
           `/env/${encodeURIComponent(pid)}/${encodeURIComponent(key)}`,
         );
@@ -259,6 +259,7 @@ export function registerEnv(program: Command) {
           return;
         }
         success(`${key} deleted`);
+        if (result.live_code_reads === true) warn(`Live code reads this setting with sw.env.${key}.`);
       } catch (err) {
         reportEnvError(err, Boolean(opts.json));
         process.exit(1);

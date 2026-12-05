@@ -6,10 +6,23 @@ import { getToken, loadProjectConfig } from './config.js';
 import { fixtureTestTarget, type TestTarget } from './test-target.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, testAccessNeedsRefresh, tokenTimes, type PlaywrightStorageState } from './test-identities.js';
 
-const managedFiles = new WeakMap<UserSession, { root: string; userId: string; contract?: ReturnType<typeof localFilesContract> }>();
+const managedFiles = Symbol('managed files');
+type FileSessionState = {
+  root: string;
+  userId: string;
+  contract?: { digest: string; singleRequestMaxBytes: number };
+};
 
-export function managedFileSession(session: UserSession, root: string, userId: string): void {
-  managedFiles.set(session, { root, userId });
+export interface ManagedUserSession extends UserSession {
+  /** Exercise the declared file door as a managed test user. */
+  files(collection: string, request: FilesRequest): Promise<Response>;
+}
+
+export function managedFileSession(session: UserSession, root: string, userId: string): ManagedUserSession {
+  const state: FileSessionState = { root, userId };
+  return Object.assign(session, {
+    files: (collection: string, request: FilesRequest) => session[managedFiles](state, collection, request),
+  });
 }
 
 function sessionSubject(token: string | undefined): unknown {
@@ -121,10 +134,7 @@ export class UserSession {
     });
     await assertRefused(adapt(this), target, request, control && adapt(control));
   }
-  /** Exercise the declared file door as a managed test user. */
-  async files(collection: string, request: FilesRequest): Promise<Response> {
-    const fixture = managedFiles.get(this);
-    if (!fixture) throw new Error('Choose a session created by openTestApp().users() or signInWithLink().');
+  async [managedFiles](fixture: FileSessionState, collection: string, request: FilesRequest): Promise<Response> {
     await this.ensureFresh();
     if (sessionSubject(this.cookies.get(ACCESS_COOKIE)) !== fixture.userId) {
       throw new Error('This session no longer belongs to its managed test user.');

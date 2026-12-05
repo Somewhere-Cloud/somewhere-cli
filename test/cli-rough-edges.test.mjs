@@ -51,6 +51,41 @@ function linkedDir() {
   return dir;
 }
 
+test('db migrate names the shell command for the migration tool', async () => {
+  const HOME = home();
+  const cwd = linkedDir();
+  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
+  const args = ['db', 'migrate', 'CREATE TABLE fixture (id INTEGER PRIMARY KEY)'];
+  const plain = await run(args, { cwd, env, stdin: '' });
+  assert.equal(plain.status, 1);
+  assert.match(plain.stderr, /somewhere call db_migrate '\{"sql":"CREATE TABLE raw_items/);
+  const json = await run([...args, '--json'], { cwd, env, stdin: '' });
+  assert.equal(json.status, 1);
+  assert.match(json.stdout + json.stderr, /somewhere call db_migrate/);
+});
+
+test('unknown tool names point at call and jobs points at job_get', async () => {
+  const HOME = home();
+  const cwd = linkedDir();
+  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
+  for (const [command, tool] of [['jobs', 'job_get'], ['job_get', 'job_get'], ['project_get', 'project_get']]) {
+    const result = await run([command, '--json'], { cwd, env, stdin: '' });
+    assert.equal(result.status, 1);
+    assert.ok(JSON.parse(result.stdout).message.includes(`somewhere call ${tool}`));
+  }
+  const typo = await run(['job_got'], { cwd, env, stdin: '' });
+  assert.equal(typo.status, 1);
+  assert.doesNotMatch(typo.stderr, /somewhere call/);
+});
+
+test('init accepts --yes without changing what catalog does', async () => {
+  const HOME = home();
+  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
+  const result = await run(['init', '--catalog', '--yes', '--json'], { cwd: linkedDir(), env });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(Array.isArray(JSON.parse(result.stdout).modules));
+});
+
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
@@ -86,6 +121,18 @@ async function withPlatform(fn) {
       calls.push({ method: req.method, path: url.pathname, body: parsed });
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj_linked') {
         sendJson(res, 200, { ok: true, data: { id: 'proj_linked', name: 'linked-app', status: 'deployed' } });
+        return;
+      }
+      if (req.method === 'DELETE' && url.pathname === '/v1/env/proj_linked/QUOTE_API_KEY') {
+        sendJson(res, 200, { ok: true, data: { deleted: true, live_code_reads: true } });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/errors/recent') {
+        sendJson(res, 200, { ok: true, data: { errors: [] } });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/logs') {
+        sendJson(res, 200, { ok: true, data: { logs: [] } });
         return;
       }
       if (req.method === 'POST' && url.pathname === '/v1/env') {
@@ -133,6 +180,31 @@ async function withPlatform(fn) {
     await new Promise((resolvePromise) => server.close(resolvePromise));
   }
 }
+
+test('env delete accepts --yes and names the confirmed live reference', async () => {
+  await withPlatform(async ({ calls, env }) => {
+    const result = await run(['env', 'delete', 'QUOTE_API_KEY', '--yes'], { cwd: linkedDir(), env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout + result.stderr, /Live code reads this setting with sw\.env\.QUOTE_API_KEY/);
+    assert.deepEqual(calls.map(({ method, path }) => [method, path]), [['DELETE', '/v1/env/proj_linked/QUOTE_API_KEY']]);
+  });
+});
+
+test('empty errors and trace reads give the same measured delay guidance', async () => {
+  await withPlatform(async ({ env }) => {
+    const cwd = linkedDir();
+    const trace = '0123456789abcdef'.repeat(2);
+    const hint = 'Recent failures took up to about 3 seconds to appear in a fixture run.';
+    for (const args of [['errors'], ['logs', '--trace', trace]]) {
+      const plain = await run(args, { cwd, env });
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.ok(plain.stdout.includes(hint));
+      const json = await run([...args, '--json'], { cwd, env });
+      assert.equal(json.status, 0, json.stderr);
+      assert.deepEqual(JSON.parse(json.stdout), []);
+    }
+  });
+});
 
 test('project view with no argument reads the linked project; unlinked it asks for one', async () => {
   await withPlatform(async ({ calls, env }) => {

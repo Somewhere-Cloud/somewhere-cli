@@ -1,3 +1,4 @@
+import { RECENT_FAILURE_DELAY_NOTE } from '../lib/recent-failure-delay.js';
 import { runtimeRefusalMessage } from '../lib/runtime-refusals.js';
 import { Command } from 'commander';
 import { ApiClient } from '../lib/client.js';
@@ -83,7 +84,7 @@ export function registerLogs(program: Command) {
             console.log('[]');
           } else {
             console.log(dim(traceId
-              ? '  No lines under that trace id yet. Lines arrive within a few seconds; check the id and the project.'
+              ? `  No lines under that trace id yet. ${RECENT_FAILURE_DELAY_NOTE}`
               : '  No matching logs yet.'));
           }
           return;

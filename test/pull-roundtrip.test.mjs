@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { INIT_AGENTS_MD } from '../dist/lib/init-agent-guide.js';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -63,6 +64,7 @@ test('fresh pull restores normal paths, exact source/assets/schema, and ordinary
     assert.equal(readFileSync(join(app, '.env'), 'utf8'), 'LOCAL_SECRET=preserved');
     assert.equal(result.status, 0, result.output);
     assert.equal(existsSync(join(app, 'functions')), false);
+    assert.equal(readFileSync(join(app, 'AGENTS.md'), 'utf8'), INIT_AGENTS_MD);
     for (const [path, contents] of Object.entries({ ...source.static_files, ...source.functions })) assert.equal(readFileSync(join(app, path), 'utf8'), contents);
     assert.deepEqual(readFileSync(join(app, 'logo.png')), Buffer.from(source.binary_files['logo.png'], 'base64'));
     const link = JSON.parse(readFileSync(join(app, '.somewhere.json'), 'utf8'));
@@ -76,6 +78,7 @@ test('fresh pull restores normal paths, exact source/assets/schema, and ordinary
     assert.deepEqual(uploads[0].functions, source.functions);
     assert.equal(Object.hasOwn(uploads[0].files, 'package.json'), false);
     assert.equal(Object.hasOwn(uploads[0].files, 'tsconfig.json'), false);
+    assert.equal(Object.hasOwn(uploads[0].files, 'AGENTS.md'), false);
     assert.equal(uploads[0].files['db/schema.ts'], source.static_files['db/schema.ts']);
     assert.equal(uploads[0].files['.well-known/security.txt'], source.static_files['.well-known/security.txt']);
     assert.equal(uploads[0].binary_files['logo.png'], source.binary_files['logo.png']);
@@ -109,6 +112,9 @@ test('two differently named pull folders can deploy independent edits without pu
 });
 
 test('pull --force removes only files a deploy would upload; local-only files stay', async () => {
+  const oldExport = structuredClone(source);
+  oldExport.static_files['AGENTS.md'] = 'old exported guide';
+  oldExport.counts.static_files++;
   await fixture(async ({ app, env }) => {
     const localOnly = { 'AGENTS.md': 'agent notes', 'CLAUDE.md': 'claude notes', 'README.md': 'readme', 'tests/app.test.ts': 'test', 'src/value.test.ts': 'test' };
     for (const [path, text] of Object.entries(localOnly)) { mkdirSync(join(app, dirname(path)), { recursive: true }); writeFileSync(join(app, path), text); }
@@ -122,7 +128,7 @@ test('pull --force removes only files a deploy would upload; local-only files st
     assert.equal(forced.status, 0, forced.output);
     assert.equal(existsSync(join(app, 'src/obsolete.ts')), false);
     for (const [path, text] of Object.entries(localOnly)) assert.equal(readFileSync(join(app, path), 'utf8'), text, path);
-  });
+  }, oldExport);
 });
 
 test('plain pull is the safe update when live is newer: unedited files move to live, local edits and local-only files stay, true conflicts stop', async () => {

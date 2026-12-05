@@ -3,6 +3,7 @@ import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { error, table, info } from '../lib/output.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { plural } from '../lib/plural.js';
 
 interface RowsOptions { project?: string; where: string[]; limit: string; offset: string; json?: boolean }
 interface RowsResult {
@@ -51,7 +52,7 @@ export function registerDbRows(db: Command): void {
           throw new Error('Invalid managed row inspection response.');
         if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
         table(result.columns, result.rows.map(row => result.columns.map(column => JSON.stringify(row[column]) ?? 'null')));
-        info(`${result.rows.length} of ${result.total} rows · production managed data`);
+        info(`${result.rows.length} of ${plural(result.total, 'row')} · production managed data`);
       } catch (cause) { error(cause instanceof Error ? cause.message : String(cause), cause); process.exit(1); }
     });
 }

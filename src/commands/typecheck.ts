@@ -129,7 +129,7 @@ export function registerTypecheck(program: Command) {
         else {
           reportTypecheck(result);
           if ('error' in sourceLint) warn(`Source lint failed: ${sourceLint.error}`);
-          else printLintFindings(sourceLint);
+          else printLintFindings(sourceLint, result.errors.some(error => error.code === 'SCHEMA_DECLARATION_INVALID'));
           if (refusedFilters) error(`${refusedFilters} data filter${refusedFilters === 1 ? '' : 's'} the platform refuses live (somewhere/data-filter above).`);
         }
         return result;

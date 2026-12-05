@@ -64,6 +64,7 @@ import { formatReleasePrevious, type ReleasePrevious } from '../lib/release-prev
 import { formatNextActions, nextActions, shellQuote } from '../lib/next-actions.js';
 import { exitIfProjectNameExists, refuseCreatedProjectThatExists, refuseExistingProjectName } from '../lib/project-name-guard.js';
 import { countFromResponse, countFunctionRoutes, formatPublishSurface, formatUploadInventory, uploadInventory } from '../lib/surface-counts.js';
+import { plural } from '../lib/plural.js';
 import {
   formatVerifyOutput,
   loadVerifyFlow,
@@ -74,6 +75,14 @@ import {
 // Resolve the deploy target directory. `resolve` (not `join`) so an absolute
 // `dir` is honored as-is — `join(cwd, '/abs/path')` produced `/cwd/abs/path`
 // → ENOENT. `resolve` also normalizes `..` segments.
+/** The folder's package.json names a test script (the starter's runs tests/starter.mjs). */
+function hasTestScript(dir: string): boolean {
+  try {
+    const scripts = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> }).scripts;
+    return typeof scripts?.test === 'string' && scripts.test.trim() !== '';
+  } catch { return false; }
+}
+
 export function resolveTargetDir(dir?: string, cwd = process.cwd()): string {
   return dir ? resolve(cwd, dir) : cwd;
 }
@@ -235,9 +244,6 @@ export function formatTempExpiry(expiresAt?: string, ttlSeconds?: number, nowMs 
   return `Temporary app. Expires in about ${remaining}.`;
 }
 
-function plural(count: number, singular: string, pluralWord = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralWord}`;
-}
 
 function formatElapsed(at: string | undefined, nowMs = Date.now()): string {
   if (!at) return '';
@@ -1426,7 +1432,7 @@ export function registerDeploy(program: Command) {
         if (opts.dryRun) {
           if (!opts.json) {
             spinner?.stop();
-            info(dim(`Dry run: sending ${totalFiles} files to Somewhere to check what would change. Nothing is published.`));
+            info(dim(`Dry run: sending ${plural(totalFiles, 'file')} to Somewhere to check what would change. Nothing is published.`));
             if (process.stderr.isTTY) spinner?.start();
           }
           const plan = await callDeployWithRetry<DryRunResult>(client, body, {
@@ -1678,7 +1684,7 @@ export function registerDeploy(program: Command) {
             if (hint) info(hint);
           }
           for (const line of formatNextActions(
-            nextActions({ stage: 'deploy', projectLinked: false, liveUrl: formatted.liveUrl, temporary: true }),
+            nextActions({ stage: 'deploy', projectLinked: false, liveUrl: formatted.liveUrl, temporary: true, testScript: hasTestScript(targetDir) }),
             { command: teal, why: dim },
           )) {
             console.log(line);
@@ -1708,6 +1714,7 @@ export function registerDeploy(program: Command) {
                 ),
                 liveUrl: formatted.liveUrl ?? null,
                 temporary: false,
+                testScript: hasTestScript(targetDir),
               }),
               { command: teal, why: dim },
             )) {

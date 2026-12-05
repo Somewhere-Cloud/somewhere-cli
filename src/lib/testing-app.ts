@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 import { ApiClient } from './client.js';
 import { describeCallError } from './form-accounts.js';
 import { loadProjectConfig } from './config.js';
@@ -79,14 +80,15 @@ export interface TestApp {
   cleanup(): Promise<void>;
 }
 
-/** Open the linked deployment or this folder's exact saved preview. */
+/** Open the linked deployment or this folder's exact saved preview (`preview: true`, or SOMEWHERE_TEST_PREVIEW=1). */
 /** `playwright`: where Playwright is installed when it is not in this folder, e.g. '/opt/tools/node_modules/playwright'
  *  (or the module itself). Only app.page() uses it. */
 export async function openTestApp(options: { preview?: boolean; projectDir?: string; playwright?: string | object } = {}): Promise<TestApp> {
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
   if (!projectId) throw new Error(`No linked Somewhere app in ${root} (no .somewhere.json): run the test from the folder you deploy from, or pass projectDir.` + unlinkedFolderHint());
-  const setup = options.preview
+  const preview = options.preview ?? process.env[TEST_PREVIEW_ENV] === '1';
+  const setup = preview
     ? previewCredentialFor(root, projectId)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
@@ -97,6 +99,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const control = tool ? previewControl(tool, target) : undefined;
   const inbox = control ?? productionControl(client!, target, { liveInboxOnly: true });
   const origin = target.origin;
+  // One line before any check, so a run never leaves doubt about which app it tested.
+  console.log(control ? `Testing the preview at ${origin} (production is not touched).` : `Testing the live app at ${origin}.`);
   // Both origins come from the linked project's routes. Preview adds one -dev suffix.
   const hostLabel = new URL(origin).hostname.split('.')[0];
   const subdomain = control ? hostLabel.replace(/-dev$/, '') : hostLabel;

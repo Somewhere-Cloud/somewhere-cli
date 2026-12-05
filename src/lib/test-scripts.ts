@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { describeReport, TEST_COMMAND, type ReportCheck } from './test-report.js';
 import { dirname, join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { testDependencyError, testImportEnv } from './test-run.js';
+import { testImportEnv } from './test-run.js';
 import { cliConfigDir } from './config.js';
 
 // `somewhere test <file>` (and --failed) for a project with no tests/**/*.spec.ts: run each named tests/*.mjs or
@@ -44,12 +44,13 @@ export function listScripts(root: string, files: string[]): string[] {
 }
 
 /** Playwright's own Chromium, which a script's plain chromium.launch() needs: used where it already is, otherwise
- *  installed once into the CLI cache. Returns the environment the scripts run with. */
-function scriptBrowserEnv(root: string): NodeJS.ProcessEnv {
+ *  installed once into the CLI cache. Returns the environment the scripts run with. A project without
+ *  @playwright/test (the starter) runs its scripts as they are; a script that opens a page says what to install. */
+export function scriptBrowserEnv(root: string): NodeJS.ProcessEnv {
   const require = createRequire(join(root, 'package.json'));
   let cli: string;
   try { cli = require.resolve('@playwright/test/cli'); }
-  catch { throw testDependencyError(root); }
+  catch { return { ...process.env }; }
   const env: NodeJS.ProcessEnv = { ...process.env, PLAYWRIGHT_NO_COPY_PROMPT: '1' };
   const probe = spawnSync(process.execPath, ['-e', 'require(process.argv[1]).chromium.launch().then(b => b.close()).then(() => process.exit(0), () => process.exit(3))', require.resolve('@playwright/test')], { env, stdio: 'ignore' });
   if (probe.status === 0) return env;

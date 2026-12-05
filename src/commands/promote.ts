@@ -92,6 +92,8 @@ interface PromoteResult {
   data_note?: unknown;
   promoted_draft_id?: string;
   preview_session_id?: string;
+  /** What the promotion changed in the production database ("Database schema: …") and anything else to know. */
+  warnings?: unknown;
   preview_id?: string;
   active_release_id?: string;
   release_id?: string;
@@ -256,6 +258,10 @@ export function registerPromote(program: Command) {
         const removed = r.removed_functions ?? [];
         if (removed.length > 0) {
           warn(`Removed ${removed.length} production function(s) the preview did not include: ${removed.join(', ')}.`);
+        }
+        // The same schema lines deploy and preview print, now about production.
+        for (const line of Array.isArray(r.warnings) ? r.warnings : []) {
+          if (typeof line === 'string') (line.startsWith('Database schema: ') ? info : warn)(line);
         }
         // The app moved; the data did not. Said here, unprompted, because the
         // alternative is a developer discovering it by opening an empty

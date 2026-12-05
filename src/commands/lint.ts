@@ -23,20 +23,22 @@ export function registerLint(program: Command): void {
     });
 }
 
+// schemaErrorShown: a schema error was already printed above, so the same
+// schema-declaration findings are not repeated and db/schema.ts is known unread.
 export function printSourceLint(result: Pick<SourceLintSnapshot, 'findings' | 'coverage'>, schemaErrorShown = false): void {
   for (const finding of result.findings) {
     if (schemaErrorShown && finding.rule === 'somewhere/schema-declaration') continue;
     console.log(`${finding.file}:${finding.line} warning ${finding.rule}: ${finding.message}\n  Fix: ${finding.fix}\n  ${finding.docs}`);
   }
   if (result.coverage.request_ownership === 'skipped') {
-    const reason = result.findings.some(({ rule }) => rule === 'somewhere/schema-declaration')
-      ? ' Fix the schema errors in db/schema.ts and rerun lint.'
-      : '';
-    console.log(`Not checked: somewhere/request-ownership.${reason}`);
+    const check = 'whether a server write lets the caller choose whose row it is (somewhere/request-ownership)';
+    console.log(schemaErrorShown || result.findings.some(({ rule }) => rule === 'somewhere/schema-declaration')
+      ? `Not checked until db/schema.ts has no errors: ${check}.`
+      : `Not checked: ${check}; the check failed on this source.`);
   }
 }
 
-export function printLintFindings(result: LocalLintResult): void {
-  printSourceLint({ ...result, findings: [...result.findings, ...result.generic.findings] });
+export function printLintFindings(result: LocalLintResult, schemaErrorShown = false): void {
+  printSourceLint({ ...result, findings: [...result.findings, ...result.generic.findings] }, schemaErrorShown);
   for (const skipped of result.skipped) console.log(`Not checked: ${skipped.path} — ${skipped.reason}`);
 }

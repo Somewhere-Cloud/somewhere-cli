@@ -114,14 +114,16 @@ export async function runChecksNow(
     if (stored && !stored.not_checked?.lists_not_rerun?.length) return stored;
   }
   let firstDelayMs = 0;
-  const started = await client.call<{ status?: string; version?: number; read?: string; scope?: string; selection?: string }>(
+  const started = await client.call<{ status?: string; version?: number; read?: string; scope?: string; selection?: string; access_check?: AccessCheck | null }>(
     'POST', opts.only === undefined ? '/deploy/checks' : '/deploy/checks/targeted', { project_id: projectId, ...(opts.only !== undefined ? { check: opts.only } : {}) },
     undefined, { onRetryAfter: (ms) => { firstDelayMs = ms; } },
   );
   if (opts.only !== undefined && (started?.scope !== 'partial' || started.selection !== opts.only)) {
     return partialCheckUnavailable(opts.only, 'The platform did not confirm a targeted check.');
   }
-  const result = await awaitDeployChecks(client, { read: started?.read }, { ...opts, firstDelayMs });
+  // The access probes and a check list run inside the request: the answer is the finished record, with nothing to poll.
+  const answered = started?.access_check && started.access_check.status !== 'pending' ? started.access_check : null;
+  const result = answered ?? await awaitDeployChecks(client, { read: started?.read }, { ...opts, firstDelayMs });
   if (opts.only !== undefined && (result?.scope !== 'partial' || result.selection !== opts.only)) {
     return partialCheckUnavailable(opts.only, 'The platform did not return a result for the selected check.');
   }

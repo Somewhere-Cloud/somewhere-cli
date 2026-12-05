@@ -310,6 +310,25 @@ test('a targeted check starts a separate run and both reports show its partial c
   }
 });
 
+test('a targeted check answered with its finished record reads nothing more; a pending answer still polls', async () => {
+  const only = 'access';
+  const partial = { ...record, scope: 'partial', selection: only, checked_parts: [only], passed: true, checks: [record.checks[0]] };
+  for (const status of ['checked', 'pending']) {
+    const calls = [];
+    const client = { call: async (method, path) => {
+      calls.push(`${method} ${path}`);
+      return method === 'POST'
+        ? { status: 'finished', scope: 'partial', selection: only, run_id: 'chk_one', read: 'GET /v1/deploy/log?project_id=p1&check_run_id=chk_one',
+          access_check: { ...partial, status } }
+        : { access_check: partial };
+    } };
+    const result = await runChecksNow(client, 'p1', { ...clock(), only });
+    assert.equal(checksExitCode(result), 0, status);
+    assert.deepEqual(result.checked_parts, [only]);
+    assert.deepEqual(calls, status === 'checked' ? ['POST /deploy/checks/targeted'] : ['POST /deploy/checks/targeted', 'GET /deploy/log'], status);
+  }
+});
+
 test('a targeted check cannot pass on a full result or a different selection', async () => {
   const result = await runChecksNow({ call: async (method) => method === 'POST'
     ? { scope: 'partial', selection: 'access', read: 'GET /v1/deploy/log?project_id=p1&check_run_id=chk_one' }

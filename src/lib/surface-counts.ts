@@ -1,4 +1,5 @@
 import { cliInvocation } from './cli-invocation.js';
+import { plural } from './plural.js';
 /**
  * How many files, said the same way everywhere.
  *
@@ -33,10 +34,6 @@ export interface PublishSurfaceCounts {
   functions: number | 'some' | null;
 }
 
-/** A count with its noun, singular or plural — never `file(s)`. */
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 /**
  * The one phrase. Renders as many of the two halves as are actually known:

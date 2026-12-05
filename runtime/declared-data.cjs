@@ -8724,7 +8724,7 @@ function extractSchemaTs(source, options = {}) {
     };
   } catch (err) {
     if (err instanceof SchemaTsError) {
-      return { ok: false, errors: [`db/schema.ts could not be read: ${err.message}`] };
+      return { ok: false, errors: [`db/schema.ts${/^line \d+:/.test(err.message) ? " " : ": "}${err.message}`] };
     }
     throw err;
   }

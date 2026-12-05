@@ -32,6 +32,8 @@ export type NextActionContext =
        *  deliberately kept OUT of `.somewhere.json` (commands/deploy.ts), so a
        *  bare `somewhere browser` would open the developer's own app instead. */
       temporary: boolean;
+      /** This folder's package.json has a test script (the starter's runs tests/starter.mjs). */
+      testScript?: boolean;
     };
 
 /** Quote an argument that is not safe bare in a shell. Live URLs are plain
@@ -95,11 +97,13 @@ export function nextActions(ctx: NextActionContext): NextAction[] {
 
     case 'deploy': {
       const test = { command: `${cliInvocation()} test`, why: 'runs your checks/*.json check lists as test users, plus the platform checks' };
-      if (ctx.temporary) return ctx.liveUrl ? [seeItByUrl(ctx.liveUrl)] : [];
+      // The folder's own tests come first: they prove the brief as each kind of user.
+      const own = ctx.testScript ? [{ command: 'npm test', why: 'runs your tests (the starter: tests/starter.mjs) against the live app as signed-in test users' }] : [];
+      if (ctx.temporary) return [...own, ...(ctx.liveUrl ? [seeItByUrl(ctx.liveUrl)] : [])];
       // Test first, then verify (the AGENTS.md split); the screenshot link last.
-      if (ctx.projectLinked) return [test, CHECK_IT_LINKED, SEE_IT_LINKED];
-      if (ctx.liveUrl) return [seeItByUrl(ctx.liveUrl), test];
-      return [];
+      if (ctx.projectLinked) return [...own, test, CHECK_IT_LINKED, SEE_IT_LINKED];
+      if (ctx.liveUrl) return [...own, seeItByUrl(ctx.liveUrl), test];
+      return own;
     }
   }
 }

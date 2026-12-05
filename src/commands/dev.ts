@@ -336,7 +336,7 @@ export function registerPreview(program: Command) {
         + `mail is captured, never sent (\`${cliInvocation()} preview mail\`). Copied rows private to a production user are not visible `
         + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
         + 'built-in teams work with the preview\'s own users (invitations are captured). '
-        + 'For starter tests, use `openTestApp({ preview: true })` in the script and run `npm test`. For Playwright specs, run `somewhere test --preview`. '
+        + `Test it with \`${cliInvocation()} test --preview\`: it runs your tests/*.mjs scripts (the starter's tests/starter.mjs) and Playwright specs against the preview. `
         + 'Schedules, rooms and AI run on the live app '
         + `(${cliInvocation()} docs dev-environments lists what runs in production). `
         + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '
@@ -349,13 +349,14 @@ export function registerPreview(program: Command) {
       'For a project that has never been published: publish this directory to production first, so the preview has a live version to build on. Without it you are asked, and a script that cannot be asked is refused.',
     )
     .option('--json', 'Print a typed JSON refusal when preview cannot start')
-    .option('--once', 'Sync once, print the preview link and promote command, and exit instead of watching')
+    .option('--once', 'Sync once, print the preview link and promote command, and exit instead of watching (what it does when the output is not a terminal)')
     .option('--new', 'Open a fresh preview (a new copy of production data) instead of continuing this folder\'s open one')
     // `somewhere preview <typo>` used to ignore the word and open a new preview
     // with a fresh copy of production data; an unknown word is refused instead.
     .allowExcessArguments(false)
     .action(async (opts: { project?: string; publishFirst?: boolean; json?: boolean; once?: boolean; new?: boolean }) => {
-      await runHotDeploy(opts);
+      // An agent's shell is not a terminal and cannot sit in a watch loop: there it syncs once and exits.
+      await runHotDeploy({ ...opts, once: opts.once === true || process.stdout.isTTY !== true });
     });
 
   preview
@@ -1261,6 +1262,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     // promoted or expires; `somewhere preview link` mints another link.
     console.log('');
     printPreviewHandoff(initialHandoff, initialWarnings);
+    console.log(`   Test it: ${cliInvocation()} test --preview (your tests run against this preview; production is not touched)`);
     console.log(dim('   private to you. The preview stays open until you promote it or it expires.'));
     console.log(dim(`   Each link works once; mint another with: ${cliInvocation()} preview link`));
     process.exit(0);

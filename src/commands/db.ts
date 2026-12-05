@@ -44,7 +44,7 @@ async function backgroundExport(client: ApiClient, projectId: string, plane: str
   while (current.state === 'running') {
     await new Promise((resolve) => setTimeout(resolve, 3000));
     current = (await client.call<{ export: DbExport }>('GET', `/db/exports/${encodeURIComponent(current.id)}`, undefined, { project_id: projectId })).export;
-    if (spinner) spinner.text = `Exporting in the background: ${current.rows.toLocaleString()} rows, ${sizeText(current.size_bytes)} so far…`;
+    if (spinner) spinner.text = `Exporting in the background: ${current.rows.toLocaleString()} ${current.rows === 1 ? 'row' : 'rows'}, ${sizeText(current.size_bytes)} so far…`;
   }
   if (current.state !== 'ready') throw new Error(current.detail ?? `The export ended ${current.state}.`);
   // Checked before any byte is written: never save one plane's tables as the other's.
@@ -67,7 +67,7 @@ async function backgroundExport(client: ApiClient, projectId: string, plane: str
     spinner?.stop();
     await pipeline(body, process.stdout, { end: false });
   }
-  const summary = `${current.tables} tables, ${current.rows} rows, ${sizeText(current.size_bytes)}${current.consistency ? `. ${current.consistency}` : ''}`;
+  const summary = `${plural(current.tables, 'table')}, ${plural(current.rows, 'row')}, ${sizeText(current.size_bytes)}${current.consistency ? `. ${current.consistency}` : ''}`;
   if (json) printJson({ export: current, output });
   else if (output) spinner?.succeed(`Wrote ${output} (${summary})`);
   else process.stderr.write(dim(summary) + '\n');
@@ -76,6 +76,7 @@ async function backgroundExport(client: ApiClient, projectId: string, plane: str
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { dim, error, info, printJson, success, table, teal, yellow } from '../lib/output.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { plural } from '../lib/plural.js';
 
 // Fields consumed by the human-readable adapter. --json preserves the complete
 // canonical response, including count/last_row_id and transport metadata.
@@ -285,7 +286,7 @@ export function registerDb(program: Command) {
           if (opts.json) {
             printJson(dumpResult);
           } else {
-            spinner?.succeed(`Wrote ${opts.output} (${tables} tables, ${rows} rows)`);
+            spinner?.succeed(`Wrote ${opts.output} (${plural(tables, 'table')}, ${plural(rows, 'row')})`);
           }
         } else {
           spinner?.stop();
@@ -294,7 +295,7 @@ export function registerDb(program: Command) {
           } else {
             process.stdout.write(sql);
             // Summary to STDERR — stdout must stay pure SQL for `db dump > backup.sql`.
-            process.stderr.write(dim(`${tables} tables, ${rows} rows`) + '\n');
+            process.stderr.write(dim(`${plural(tables, 'table')}, ${plural(rows, 'row')}`) + '\n');
           }
         }
         if (truncated && !opts.json) {
@@ -364,13 +365,13 @@ export function registerDb(program: Command) {
             await new Promise((resolve) => setTimeout(resolve, 3000));
             const listed = await client.call<{ restore_points: Point[] }>('GET', '/db/restore-points', undefined, { project_id: projectId });
             point = listed.restore_points.find((p) => p.id === point.id) ?? { ...point, state: 'failed', detail: 'It is no longer listed.' };
-            if (spinner && point.rows) spinner.text = `Taking a restore point… ${point.rows.toLocaleString()} rows so far`;
+            if (spinner && point.rows) spinner.text = `Taking a restore point… ${point.rows.toLocaleString()} ${point.rows === 1 ? 'row' : 'rows'} so far`;
           }
           if (opts.json) { printJson({ restore_point: point }); if (point.state !== 'ready') process.exitCode = 1; return; }
           if (point.state === 'running') { spinner?.succeed(`Restore point ${point.id} is still being taken; \`${cliInvocation()} db restore-points\` shows when it is ready.`); return; }
           if (point.state !== 'ready') { spinner?.fail(`No restore point was taken: ${point.detail ?? point.state}`); process.exitCode = 1; return; }
           if (point.kind === 'history') spinner?.succeed(`Database history point ${point.id} recorded. It expires at ${point.expires_at}.`);
-          else spinner?.succeed(`Restore point ${point.id} taken (${size(point.size_bytes)}, ${point.tables} tables, ${point.rows} rows); kept until ${point.expires_at}.`);
+          else spinner?.succeed(`Restore point ${point.id} taken (${size(point.size_bytes)}, ${plural(point.tables, 'table')}, ${plural(point.rows, 'row')}); kept until ${point.expires_at}.`);
           // How it was read and what was checked, as the platform states them.
           for (const line of [point.consistency, point.validation]) if (line) info(dim(line));
           return;

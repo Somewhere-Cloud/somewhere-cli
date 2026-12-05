@@ -1,5 +1,5 @@
 {
-  "source_commit": "ecb6739a33c9293b0324562a61332e74166a740a",
+  "source_commit": "afe6f0ee5c90ace24b6586a942a47ab88a5ca088",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -56,7 +56,7 @@
     "worker/src/utils/db-schema-deploy/extract-schema-parents.ts": "28abdbc43687ba61c00c5cadb4722b494edfcfc7906eb38c511b395729f0101f",
     "worker/src/utils/db-schema-deploy/extract-schema-relations.ts": "f5deac350ee915758f61d4be33711d23bad51ab20abcf153a463f0c90bfc3e27",
     "worker/src/utils/db-schema-deploy/extract-schema-roles.ts": "57b446a8856fe6200f8339d01287c8750128fa0d952f63fcd4c6b6d524e35bb8",
-    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "36e0ad0c901a450d819d68dec3d88eff08dff509652ba68aab3d57114fa830e1",
+    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "5415a675476fd9421fcf731a0024f0bb634c49104a019f9554e076a1c193b13a",
     "worker/src/utils/db-schema-deploy/schema-constants.ts": "9742bc649f494963af4ae2039a1d6062cc6dbe087285bdf470f6ee71d9f76aac",
     "worker/src/utils/db-schema-deploy/schema-ownership.ts": "e6c811a87bc657707be3518dfe547c6d97718ac073108b126eb7f791c9c08202",
     "worker/src/utils/dev-health-class.ts": "fd430f31b9c8469f3d90e118fd8c75d1836ebcf705c1f9e93915ffa53a4cb066",
@@ -78,5 +78,5 @@
     "worker/src/utils/telegram.ts": "9aaaa2597c366da1eeee9e2252e9b73e611ea97ed9558f7e07e694d9b393f053",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "30a32573ae9f440c4197b1f5ad48c1ee232eff5b99f03a966386525ae46ff5f8"
+  "sha256": "29ef440fc5429a081270c9a4afede225195863b63b27a9c5fee25a3b7a23f401"
 }

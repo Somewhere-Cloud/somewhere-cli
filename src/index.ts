@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { registerAuth } from './commands/auth.js';
 import { registerInit } from './commands/init.js';
 import { registerLink } from './commands/link.js';
@@ -68,6 +68,7 @@ import { recoverClaimHandoff } from './lib/claim-handoff.js';
 import { helpSummary } from './lib/help-summary.js';
 import { decidePin, npmReportedError, npmVersionNotFound, pinnedNpx, PINNED_CHILD_ENV } from './lib/project-pin.js';
 import { CLI_VERSION } from './lib/version.js';
+import { PUBLIC_TOOL_NAMES } from './lib/vendor/public-tool-names.generated.js';
 
 const UNKNOWN_COMMAND_HINTS = new Map([
   ['delete', 'project delete <name-or-id>'],
@@ -75,14 +76,29 @@ const UNKNOWN_COMMAND_HINTS = new Map([
   ['rm', 'project delete <name-or-id>'],
   ['destroy', 'project delete <name-or-id>'],
   ['log', 'logs [project]'],
+  ['jobs', 'call job_get'],
 ]);
 
 function unknownCommandHint(message: string, rootCommand: string | undefined): string {
-  const unknown = /^error: unknown command '([^']+)'/.exec(message)?.[1] ?? undefined;
+  const unknown = /^error: unknown command '([^']+)'/.exec(message)?.[1];
+  if (!unknown) return message;
+  const exec = cliInvocation();
   const usage = rootCommand === 'db' && unknown === 'migrate'
     ? `call db_migrate '{"sql":"CREATE TABLE raw_items (id INTEGER PRIMARY KEY)"}'`
-    : unknown && unknown === rootCommand ? UNKNOWN_COMMAND_HINTS.get(unknown) : undefined;
-  return usage ? `${message.trimEnd()}\nRun \`${cliInvocation()} ${usage}\`.\n` : message;
+    : unknown === rootCommand ? UNKNOWN_COMMAND_HINTS.get(unknown) : undefined;
+  if (usage) return `${message.trimEnd()}\nRun \`${exec} ${usage}\`.\n`;
+  if (PUBLIC_TOOL_NAMES.has(unknown)) {
+    return `${message.trimEnd()}\nUse \`${exec} call ${unknown}\` to call this tool. Run \`${exec} catalog ${unknown}\` for its arguments.\n`;
+  }
+  return message;
+}
+
+/** Register the no-op flag without taking it from a child that uses it for confirmation. */
+function acceptYes(command: Command): boolean {
+  const childUsesYes = command.commands.map(acceptYes).some(Boolean);
+  const usesYes = command.options.some(option => option.long === '--yes');
+  if (!childUsesYes && !usesYes) command.addOption(new Option('--yes').hideHelp());
+  return childUsesYes || usesYes;
 }
 
 export async function runCli(): Promise<void> {
@@ -228,6 +244,7 @@ export async function runCli(): Promise<void> {
   registerEmail(program);
   registerSkills(program);
   registerAi(program);
+  program.commands.forEach(acceptYes);
 
   // Configure only the root after registration: command help keeps its full contract.
   program.configureHelp({

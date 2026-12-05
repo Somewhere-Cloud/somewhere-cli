@@ -1,3 +1,4 @@
+import { RECENT_FAILURE_DELAY_NOTE } from '../lib/recent-failure-delay.js';
 import { cliInvocation } from '../lib/cli-invocation.js';
 import { runtimeRefusalMessage } from '../lib/runtime-refusals.js';
 import { Command } from 'commander';
@@ -119,7 +120,7 @@ export function registerErrors(program: Command) {
           console.log(dim(`  No exceptions in the returned error rows. (${refusals} request${refusals === 1 ? '' : 's'} your app refused on purpose — drop --exceptions to see them.)`));
           return;
         }
-        console.log(dim('  No error rows returned for this recent window.'));
+        console.log(dim(`  No error rows returned for this recent window. ${RECENT_FAILURE_DELAY_NOTE}`));
         return;
       }
 

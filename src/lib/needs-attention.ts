@@ -33,14 +33,19 @@ export function rollbackLine(command: string): string {
   return `Roll back (the live release is the likely cause): ${command}`;
 }
 
-/** Lines status prints under "Needs attention"; nothing when all is well. */
+/** Lines status prints under "Needs attention"; nothing when all is well. A rollback command several items offer is
+ *  printed once, under the first of them. */
 export function formatNeedsAttention(items: readonly AttentionItem[]): string[] {
   if (!items.length) return [];
   const lines = ['Needs attention:'];
+  const offered = new Set<string>();
   for (const item of items) {
     lines.push(`  ! ${terminalSafe(item.line)}`);
     if (item.command) lines.push(`    More: ${terminalSafe(item.command)}`);
-    if (item.rollback) lines.push(`    ${rollbackLine(terminalSafe(item.rollback))}`);
+    if (item.rollback && !offered.has(item.rollback)) {
+      offered.add(item.rollback);
+      lines.push(`    ${rollbackLine(terminalSafe(item.rollback))}`);
+    }
   }
   return lines;
 }

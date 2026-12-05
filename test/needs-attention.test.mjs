@@ -26,6 +26,18 @@ test('needs attention: each line, the command that shows more, and rollback only
   ]);
 });
 
+test('needs attention: a rollback several items offer is printed once, under the first', () => {
+  const rollback = 'somewhere rollback p1 --yes';
+  const lines = formatNeedsAttention(attentionItems({ needs_attention: { items: [
+    { kind: 'function_errors', line: '3 function errors since the live release went out.', command: 'somewhere errors --project p1', rollback },
+    { kind: 'cron_failing', line: 'Scheduled job "nightly" failed its last 2 runs in a row.', command: 'somewhere cron runs nightly --project p1', rollback },
+    { kind: 'check_failed', line: 'The after-deploy check of version 7 failed.', command: 'somewhere test', rollback: 'somewhere restore 6 --project p1 --yes' },
+  ] } }));
+  assert.equal(lines.filter((line) => line.includes(rollback)).length, 1);
+  assert.equal(lines.indexOf(`    Roll back (the live release is the likely cause): ${rollback}`), 3);
+  assert.ok(lines.includes('    Roll back (the live release is the likely cause): somewhere restore 6 --project p1 --yes'));
+});
+
 test('a failing smoke check prints its way back when the check names a working version', () => {
   const failing = {
     status: 'checked', sentence: 'x', passed: false,

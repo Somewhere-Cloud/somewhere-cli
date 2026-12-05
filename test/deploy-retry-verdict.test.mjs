@@ -227,6 +227,87 @@ test('publication pending respects a Retry-After date beyond its retry budget', 
   });
 });
 
+// A first deploy that went live while its sign-in store is still being set up: the confirm window ends still
+// pending, and the CLI reports the live version and exits 0. A Retry-After beyond the window ends it at once.
+function livePendingBody(name, extraData = {}, code = 'EXEC_CONTROL_PUBLICATION_PENDING') {
+  return {
+    ok: false, error: code, message: 'Publication pending.', retry: true, retry_after_ms: 2000,
+    live: true, deployment_outcome: 'live', release_id: 'rel_live', version: 3,
+    data: {
+      live: true, release_id: 'rel_live', active_release_id: 'rel_live', version: 3, publication: 'pending',
+      confirm_publication: { project_id: `proj_${name}`, release_id: 'rel_live' },
+      ...extraData,
+    },
+  };
+}
+
+async function deployAgainst(name, status, body, args) {
+  const { HOME, dir } = fixture(name);
+  let deployCalls = 0;
+  return await withServer((req, res) => {
+    if (req.method === 'GET') return sendJson(res, 200, { ok: true, data: { project_id: `proj_${name}`, notices: [] } });
+    if (req.url !== '/v1/deploy') return sendJson(res, 404, { ok: false, error: 'NOT_FOUND' });
+    deployCalls++;
+    sendJson(res, status, body, { 'Retry-After': new Date(Date.now() + 120_000).toUTCString() });
+  }, async apiUrl => {
+    const result = await run(['deploy', ...args], {
+      cwd: dir, env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
+    });
+    return { ...result, deployCalls };
+  });
+}
+
+test('live with sign-in still being set up exits 0 and names the reason', async () => {
+  const name = 'swtest-live-auth-pending';
+  const result = await deployAgainst(name, 503, livePendingBody(name, { pending: { stage: 'store', reason: 'AUTH_STORE_READINESS_PENDING' } }), ['--json']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.deployCalls, 1);
+  const out = JSON.parse(result.stdout.slice(result.stdout.indexOf('{')));
+  assert.equal(out.ok, true);
+  assert.equal(out.deployment_outcome, 'live');
+  assert.equal(out.publication, 'pending');
+  assert.deepEqual(out.pending, { stage: 'store', reason: 'AUTH_STORE_READINESS_PENDING' });
+  assert.equal(out.version, 3);
+  assert.equal(out.release_id, 'rel_live');
+  assert.equal(out.url, `https://${name}.somewhere.site`);
+  assert.match(out.message, /^v3 is live\. Sign-in is still being set up and finishes on its own/);
+});
+
+test('live with setup still finishing and no data.pending exits 0 with the generic line', async () => {
+  const name = 'swtest-live-pending';
+  const result = await deployAgainst(name, 503, livePendingBody(name), []);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const text = result.stdout + result.stderr;
+  assert.match(text, /v3 is live\. It is still finishing setup, which completes on its own/);
+  assert.match(text, new RegExp(`Live at https://${name}\\.somewhere\\.site`));
+  assert.doesNotMatch(text, /Sign-in/);
+  assert.doesNotMatch(text, /Live, not yet confirmed|Deploy failed/);
+});
+
+test('live with another pending reason or a null reason gets the generic line', async () => {
+  for (const [suffix, pending] of [['other', { stage: 'door', reason: 'SOMETHING_ELSE' }], ['null', { stage: 'store', reason: null }]]) {
+    const name = `swtest-live-pending-${suffix}`;
+    const result = await deployAgainst(name, 503, livePendingBody(name, { pending }), ['--json']);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const out = JSON.parse(result.stdout.slice(result.stdout.indexOf('{')));
+    assert.match(out.message, /^v3 is live\. It is still finishing setup/);
+    assert.deepEqual(out.pending, pending);
+  }
+});
+
+test('a live version that failed its check still exits 1 with its own wording', async () => {
+  const name = 'swtest-live-failed-check';
+  const body = livePendingBody(name, {}, 'AUTO_ROLLBACK_BLOCKED');
+  body.message = 'The new version rendered a blank page and the automatic switch back was not allowed.';
+  body.retry = false;
+  const result = await deployAgainst(name, 409, body, []);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const text = result.stdout + result.stderr;
+  assert.match(text, /Live, but this version failed its check/);
+  assert.match(text, /failed its check and could not be switched back automatically/);
+  assert.doesNotMatch(text, /finishing setup|Sign-in is still being set up/);
+});
+
 test('a pending response without an exact confirmation target never re-uploads source', async () => {
   const { HOME, dir } = fixture('swtest-pending-legacy');
   let deployCalls = 0;

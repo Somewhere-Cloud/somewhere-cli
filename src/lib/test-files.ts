@@ -25,6 +25,16 @@ export interface UploadLink {
   public_url?: string | null;
 }
 
+/** The address an uploaded file is answered with, read from the upload answer's public_url: a public
+ *  collection's /storage address, or the signed-in door (`door`) when public_url is null. An answer
+ *  without public_url fails before any bytes are sent, since the platform always answers it. */
+export function uploadedFileAddress(link: UploadLink, collection: string, door: string): string {
+  if (link.public_url === undefined) {
+    throw new Error('The upload answer has no public_url, so the test library cannot tell whether ' + collection + ' is public. The file was not uploaded.');
+  }
+  return link.public_url ?? door;
+}
+
 interface MultipartTransfer {
   part_size: number;
   part_count: number;

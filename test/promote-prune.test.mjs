@@ -66,6 +66,7 @@ async function promoteAgainstPlatform(args) {
           ok: true,
           data: {
             version: 7,
+            previous: { version: 6, rollback_available: true, message: 'Version 6 is kept; somewhere rollback returns to it.' },
             files_promoted: 2,
             has_functions: true,
             counts: { static: 2, binary: 0, functions: 3 },
@@ -110,6 +111,15 @@ test('default promote sends no replace_functions and lists the production functi
   const parsed = JSON.parse(json.result.stdout);
   assert.deepEqual(parsed.preserved_functions, ['api/legacy-webhook', 'api/old-report']);
   assert.equal(parsed.removed_functions, undefined);
+});
+
+test('promote gives a runnable rollback command in a non-interactive shell', async () => {
+  const linked = await promoteAgainstPlatform([]);
+  assert.equal(linked.result.status, 0, linked.result.stderr);
+  assert.ok(linked.result.stdout.includes('Version 6 is kept; somewhere rollback --yes returns to it.'));
+  const other = await promoteAgainstPlatform(['--project', 'another-app']);
+  assert.equal(other.result.status, 0, other.result.stderr);
+  assert.ok(other.result.stdout.includes('somewhere rollback --project another-app --yes returns to it.'));
 });
 
 test('promote --prune sends replace_functions: true and lists the production functions it removed', async () => {

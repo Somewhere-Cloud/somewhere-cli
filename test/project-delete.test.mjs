@@ -140,7 +140,7 @@ test('project delete prints and accepts the confirm command from a 200 needs_con
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
     });
   }, async (apiUrl) => {
-    const first = await run(['project', 'delete', project.subdomain, '--json'], {
+    const first = await run(['project', 'delete', project.subdomain, '--yes', '--json'], {
       env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
     assert.equal(first.status, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
@@ -330,18 +330,16 @@ test('project delete surfaces the server error message without adding owner-only
   });
 });
 
-test('project delete refuses bypass flags before contacting the platform', async () => {
+test('project delete refuses --force before contacting the platform', async () => {
   const home = mkdtempSync(join(tmpdir(), 'sw-project-delete-flags-'));
   let requests = 0;
   await withServer((_req, res) => { requests++; sendJson(res, 500, {}); }, async (base) => {
     const env = { HOME: home, SOMEWHERE_CONFIG_DIR: join(home, '.somewhere'), SOMEWHERE_API_URL: base };
-    for (const [flag, json] of [['--yes', false], ['--force', true]]) {
-      const result = await run(['project', 'delete', 'fixture', flag, ...(json ? ['--json'] : [])], { env });
-      assert.equal(result.status, 1);
-      const message = json ? JSON.parse(result.stdout).message : result.stderr;
-      assert.match(message, new RegExp('Unknown option.*' + flag));
-      assert.match(message, /repeat with --confirm-code <code>/);
-    }
+    const result = await run(['project', 'delete', 'fixture', '--force', '--json'], { env });
+    assert.equal(result.status, 1);
+    const message = JSON.parse(result.stdout).message;
+    assert.match(message, /Unknown option.*--force/);
+    assert.match(message, /repeat with --confirm-code <code>/);
   });
   assert.equal(requests, 0);
 });

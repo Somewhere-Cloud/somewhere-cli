@@ -436,8 +436,16 @@ export function runTypecheck(
   let declaredData: LocalDeclaredData | undefined;
   try { declaredData = prepareDeclaredData(projectDir); }
   catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return Promise.resolve(withContract({ ok: false, errors: [{ file: 'db/schema.ts', line: 1, column: 1, code: 'SCHEMA_DECLARATION_INVALID', message }], via: typecheckCompilerSource(projectDir), raw: message }));
+    const raw = (error instanceof Error ? error.message : String(error)).replace(/^Invalid db\/schema\.ts:\s*/, '');
+    const diagnostic = raw.replace(/^db\/schema\.ts(?: could not be read:|:)\s*|^db\/schema\.ts (?=line \d+:)/, '');
+    const located = /^line (\d+):\s*([\s\S]*)$/.exec(diagnostic);
+    const message = located?.[2] ?? diagnostic;
+    return Promise.resolve(withContract({
+      ok: false,
+      errors: [{ file: 'db/schema.ts', line: located ? Number(located[1]) : 1, column: 1, code: 'SCHEMA_DECLARATION_INVALID', message }],
+      via: typecheckCompilerSource(projectDir),
+      raw,
+    }));
   }
   // Only a caller-supplied installer resolves declared type packages; the
   // default never installs into the project.

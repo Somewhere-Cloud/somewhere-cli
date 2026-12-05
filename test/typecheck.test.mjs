@@ -223,6 +223,27 @@ test('parseTscOutput names the 100-row rule when a list limit is out of range', 
 
 });
 
+test('schema diagnostics put the parser line in the location and name the file once', async () => {
+  const dir = fixture({
+    'db/schema.ts': [
+      "import { schema, table, owner } from 'somewhere/db';",
+      '',
+      'export default schema({',
+      '  notes: table({ id: mystery() }, { scope: owner() }),',
+      '});',
+    ].join('\n'),
+  });
+  const result = await runTypecheck(dir);
+  assert.equal(result.ok, false);
+  const [error] = result.errors;
+  assert.equal(error.file, 'db/schema.ts');
+  assert.equal(error.line, 4);
+  assert.equal(error.code, 'SCHEMA_DECLARATION_INVALID');
+  assert.match(error.message, /unknown column type "mystery"/);
+  assert.ok(!error.message.includes('db/schema.ts'));
+  assert.equal(result.raw.split('db/schema.ts').length, 2);
+});
+
 test('runTypecheck keeps a missing relative import: the deploy is missing that file too', async () => {
   const dir = fixture({
     'api/tts.ts':

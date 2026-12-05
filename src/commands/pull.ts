@@ -25,6 +25,8 @@ import {
   extractDeps,
   unchangedPullScaffolds,
 } from '../lib/scaffold.js';
+import { INIT_AGENTS_MD } from '../lib/init-agent-guide.js';
+import { writeMissingGuideFiles } from '../lib/init-scaffold.js';
 import { shellQuote } from '../lib/next-actions.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 
@@ -49,7 +51,8 @@ export function registerPull(program: Command) {
         `Scaffolds a tsconfig.json + package.json (only if absent) so \`${cliInvocation()} typecheck\` ` +
         'can catch undefined symbols locally before you deploy. ' +
         'In a linked folder, plain pull is the safe update when live is newer: files you have not edited move to the live version, ' +
-        'your local edits and local-only files (AGENTS.md, notes, tests) are kept, and it stops without writing anything if a file changed both here and live.',
+        'your local edits and local-only files (AGENTS.md, notes, tests) are kept, and it stops without writing anything if a file changed both here and live. ' +
+        'Adds the project guide (AGENTS.md) when missing.',
     )
     .option('--env <env>', 'Environment to pull from (dev or prod)', 'prod')
     .option('--out <dir>', 'Output directory', '.')
@@ -129,6 +132,8 @@ export function registerPull(program: Command) {
         if (!normalized || normalized.startsWith('/') || normalized.split('/').some(part => !part || part === '.' || part === '..') || normalized.includes(':') || normalized.split('/').some(part => part.startsWith('.') && part !== '.well-known')) {
           throw new Error(`Unsafe exported source path: ${path}`);
         }
+        // Older exports can contain local guidance. The local guide belongs to this folder.
+        if (normalized.split('/')[0].toLowerCase() === 'agents.md') return;
         if (source.has(normalized)) throw new Error(`Conflicting exported source path: ${normalized}`);
         source.set(normalized, Buffer.isBuffer(content) ? content : Buffer.from(content));
       };
@@ -243,6 +248,7 @@ export function registerPull(program: Command) {
       // Local tooling belongs to this folder. Remember its original bytes so a
       // later deploy can distinguish a scaffold from an authored config.
       const scaffolded = scaffoldTypecheckFiles(outDir, body.static_files);
+      const guide = writeMissingGuideFiles(outDir, [{ path: 'AGENTS.md', content: INIT_AGENTS_MD }]);
       for (const path of scaffolded) {
         if (path !== SCAFFOLD_GITIGNORE_FILENAME) localScaffolds[path] = sha256(readFileSync(join(outDir, path)));
       }
@@ -282,6 +288,7 @@ export function registerPull(program: Command) {
         printJson(body);
         return;
       }
+      if (guide.created.length) info(dim('Added AGENTS.md with the project guide.'));
       if (scaffolded.length) {
         info(dim(`Added ${scaffolded.join(' + ')} for local typechecking.`));
         info(`Run ${teal(`${cliInvocation()} typecheck`)} before deploy to catch undefined symbols.`);

@@ -108,7 +108,7 @@ For optional after-edit checking, explicitly run `somewhere hooks install --host
 | `somewhere privacy` | Who can see what in the live app: each table and file rule in words, server code that goes beyond them, and outside domains |
 | `somewhere deploy --dry-run` | Upload source to compute the deploy diff without publishing |
 | `somewhere deploy --scope functions` | Deploy backend only (leave the site untouched) |
-| `somewhere deploy --force` | Intentionally overwrite remote changes made since this machine last deployed |
+| `somewhere deploy --force --yes` | Intentionally overwrite remote changes made since this machine last deployed |
 | `somewhere git connect [owner/repo]` | Install/authorize the GitHub App if needed, deploy repository HEAD, then deploy every push |
 | `somewhere git status` | Show connected repo, commit, deploy status, logs link, and live URL |
 | `somewhere git disconnect` | Stop push-to-deploy; the currently deployed site stays live |

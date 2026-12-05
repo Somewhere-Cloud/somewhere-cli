@@ -59,6 +59,7 @@ export function registerUpgrade(program: Command) {
     .command('upgrade')
     .description('Move this project to the CLI you are running: rewrite its recorded CLI version and print the changes in between')
     .option('--json', 'Print the result as JSON')
+    .option('--yes', 'Accepted for scripts; upgrade does not prompt')
     .addHelpText(
       'after',
       '\nNew starters record somewhere.cli_version in package.json. The CLI uses the exact\n'

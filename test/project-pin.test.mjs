@@ -58,7 +58,7 @@ test('upgrade makes React required for both affected starter versions and calls 
       dependencies: { '@somewhere-cloud/sdk': '0.14.2' },
       optionalDependencies: { react: '19.2.7', 'react-dom': '19.2.7', unrelated: '1.2.3' },
     } });
-    const result = run(dir, ['upgrade', '--json']);
+    const result = run(dir, ['upgrade', '--yes', '--json']);
     assert.equal(result.status, 0, result.stderr);
     const response = JSON.parse(result.stdout);
     assert.equal(response.repairedStarter, true);

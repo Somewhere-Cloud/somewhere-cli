@@ -60,6 +60,7 @@ import { showProjectNotices } from '../lib/project-notices.js';
 import { prepareRunner } from '../lib/test-run.js';
 import { formatDeployTestsLine, prepareDeployTests, runDeployTests, type DeployTests } from '../lib/deploy-tests.js';
 import { mark as timelineMark, markProcessStart } from '../lib/test-timeline.js';
+import { formatReleasePrevious, type ReleasePrevious } from '../lib/release-previous.js';
 import { formatNextActions, nextActions, shellQuote } from '../lib/next-actions.js';
 import { exitIfProjectNameExists, refuseCreatedProjectThatExists, refuseExistingProjectName } from '../lib/project-name-guard.js';
 import { countFromResponse, countFunctionRoutes, formatPublishSurface, formatUploadInventory, uploadInventory } from '../lib/surface-counts.js';
@@ -1651,11 +1652,8 @@ export function registerDeploy(program: Command) {
           }
         }
         if (result.previous) {
-          const target = cwdDeploysToProject ? '' : ` --project ${shellQuote(result.project_id ?? projectId ?? '<project>')}`;
-          const confirmation = process.stdin.isTTY ? '' : ' --yes';
-          console.log(result.previous.rollback_available
-            ? `Version ${result.previous.version} is kept; ${cliInvocation()} rollback${target}${confirmation} returns to it.${result.previous.note ? ` Note ${JSON.stringify(result.previous.note)}.` : ''}`
-            : result.previous.message);
+          const rollbackProject = cwdDeploysToProject ? undefined : result.project_id ?? projectId ?? '<project>';
+          console.log(formatReleasePrevious(result.previous, rollbackProject));
         }
         for (const line of result.schema_notes ?? []) console.log(line);
         if (Array.isArray(result.privacy_lines) && (!firstTemporaryRelease || opts.timing)) {
@@ -1907,7 +1905,7 @@ export function registerDeploy(program: Command) {
 }
 
 export interface DeployResult {
-  previous?: { version: number; rollback_available: boolean; note?: string; message: string };
+  previous?: ReleasePrevious;
   schema_notes?: string[];
   privacy_lines?: string[];
   collaborators_behind_note?: string;

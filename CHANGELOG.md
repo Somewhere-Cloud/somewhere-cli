@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.203
+
+- Run starter scripts and Playwright specs against a preview with `somewhere test --preview`.
+- Build refusals include CLI commands and request references when available.
+- Deploy checks reuse a successful type check while its inputs stay the same.
+- Test uploads return the visitor address for files in public collections.
+
 ## 0.38.202
 
 - Promote shows the app URL and counts returned by the platform.

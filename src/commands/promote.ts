@@ -12,9 +12,8 @@ import {
   type ProjectConfigEntry,
 } from '../lib/config.js';
 import { dim, error, formatUserSuppliedNote, info, platformErrorEnvelope, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
-import { getProjectServingUrl } from '../lib/project-urls.js';
-import { callPlatformTool } from '../lib/platform-tools.js';
-import { isRecord, unwrapPlatformData } from '../lib/platform-command.js';
+import { getProjectServingUrl, httpsOrigin } from '../lib/project-urls.js';
+import { isRecord } from '../lib/platform-command.js';
 import {
   describeUnreadablePromote,
   isUnreadablePromoteResponse,
@@ -26,7 +25,6 @@ import { formatErrorReference } from '../lib/client.js';
 import {
   countFromResponse,
   formatPublishSurface,
-  type PublishSurfaceCounts,
 } from '../lib/surface-counts.js';
 import { promotedDataNotes } from '../lib/promote-handoff.js';
 import { saveSourceBase } from '../lib/config.js';
@@ -78,37 +76,6 @@ async function readActivePointer(client: ApiClient, projectId: string): Promise<
   }
 }
 
-/**
- * What production actually holds, counted the way `somewhere deploy` and
- * `somewhere preview` count (parity finding #12).
- *
- * The promote response cannot answer this on its own: it returns a static
- * tally that does not match the project's own listing, and says only whether
- * functions exist rather than how many. The project's file listing answers both
- * with the same split every other command prints, so one project stops
- * reporting three different sizes of itself.
- *
- * Best-effort by design — a promote that landed is never failed, downgraded, or
- * delayed on a cosmetic read. `null` means "ask the response instead".
- */
-async function readProductionSurface(
-  projectId: string,
-): Promise<{ staticFiles: number; functions: number } | null> {
-  try {
-    const listing = unwrapPlatformData(
-      await callPlatformTool('project_files_list', { project_id: projectId }, { allTools: true }),
-    );
-    if (!isRecord(listing) || !isRecord(listing.counts)) return null;
-    const staticFiles = countFromResponse(listing.counts.static);
-    const binary = countFromResponse(listing.counts.binary) ?? 0;
-    const functions = countFromResponse(listing.counts.functions);
-    if (staticFiles === null || functions === null) return null;
-    return { staticFiles: staticFiles + binary, functions };
-  } catch {
-    return null;
-  }
-}
-
 interface PromoteResult {
   previous?: { version: number; rollback_available: boolean; message: string };
   version: number;
@@ -131,16 +98,23 @@ interface PromoteResult {
   preserved_functions?: string[];
   /** Production functions removed because --prune was passed. */
   removed_functions?: string[];
+  /** What production now holds, split as the project's file listing splits it. */
+  counts?: { static?: unknown; binary?: unknown; functions?: unknown };
+  /** The app's platform URL. */
+  url?: unknown;
 }
 
-export function promoteSurfaceFromResponse(
-  result: Pick<PromoteResult, 'files_promoted' | 'functions_promoted' | 'has_functions'>,
-): PublishSurfaceCounts {
-  return {
-    staticFiles: countFromResponse(result.files_promoted),
-    functions: countFromResponse(result.functions_promoted)
-      ?? (result.has_functions === true ? 'some' : 0),
-  };
+/** The promote answer's counts of what production holds, split as the project's file listing
+ *  splits it, so this line agrees with what deploy and preview print for the same tree. */
+export function promoteSurfaceFromCounts(
+  result: Pick<PromoteResult, 'counts'>,
+): { staticFiles: number; functions: number } | null {
+  if (!isRecord(result.counts)) return null;
+  const staticFiles = countFromResponse(result.counts.static);
+  const binary = countFromResponse(result.counts.binary) ?? 0;
+  const functions = countFromResponse(result.counts.functions);
+  if (staticFiles === null || functions === null) return null;
+  return { staticFiles: staticFiles + binary, functions };
 }
 
 export function promoteDataNotesFromResponse(
@@ -263,11 +237,12 @@ export function registerPromote(program: Command) {
           printJson(r);
           return;
         }
-        // Prefer the project's own listing so this line agrees with what
-        // deploy and preview printed for the same tree; fall back to the
-        // response, where a missing function count becomes the word rather
-        // than an invented number.
-        const surface = (await readProductionSurface(projectId)) ?? promoteSurfaceFromResponse(r);
+        const surface = promoteSurfaceFromCounts(r);
+        const servingUrl = httpsOrigin(r.url);
+        if (!surface || !servingUrl) {
+          error(`v${r.version} is live, but the promote answer did not include production's counts and URL, so this summary is incomplete. \`${cliInvocation()} status\` reads production.`);
+          process.exit(1);
+        }
         success(`Promoted v${r.version} (${formatPublishSurface(surface)})`);
         if (r.previous) info(r.previous.message);
         // Name the preview session this version was promoted from, when known.
@@ -285,14 +260,7 @@ export function registerPromote(program: Command) {
         // alternative is a developer discovering it by opening an empty
         // production page and repeating their whole acceptance pass.
         for (const note of promoteDataNotesFromResponse(r)) info(note);
-        // The promote response carries no URL — resolve the platform's canonical
-        // fallback URL (best-effort; never fail a successful promote on it).
-        try {
-          const servingUrl = await getProjectServingUrl(client, projectId);
-          if (servingUrl) info(`Production at ${teal(servingUrl)}`);
-        } catch {
-          // ignore — the promote already succeeded
-        }
+        info(`Production at ${teal(servingUrl)}`);
         if (opts.message) info(dim(formatUserSuppliedNote(opts.message)));
         if (baseOutcome === 'moved') {
           info(`This folder now starts from v${r.version}: the next \`${cliInvocation()} preview\` or \`${cliInvocation()} deploy\` here needs no pull.`);

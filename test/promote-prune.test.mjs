@@ -68,6 +68,8 @@ async function promoteAgainstPlatform(args) {
             version: 7,
             files_promoted: 2,
             has_functions: true,
+            counts: { static: 2, binary: 0, functions: 3 },
+            url: 'https://prune.example.test',
             ...(parsed.replace_functions === true
               ? { removed_functions: orphans }
               : { preserved_functions: orphans }),

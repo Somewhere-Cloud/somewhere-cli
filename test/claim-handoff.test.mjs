@@ -25,7 +25,7 @@ const server = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
   const parsed = body ? JSON.parse(body) : {};
-  calls.push({ url: req.url, body: parsed });
+  calls.push({ url: req.url, body: parsed, auth: req.headers.authorization });
   res.setHeader('content-type', 'application/json');
   if (req.url === '/v1/auth/temp-handoff/exchange') {
     exchangeStarted?.();
@@ -281,6 +281,25 @@ test('both browser grants install a claim bearer without refresh or a cached app
       assert.deepEqual(calls.map(call => call.url), ['/v1/auth/temp-handoff/exchange', '/v1/auth/temp-handoff/ack']);
     }
   } finally { delivered = encrypted(verifier, handoffId, projectId); }
+});
+
+test('the testing library recovers a claimed credential before its first call (tsk_4d01dbaa)', async () => {
+  // A claim revokes the temporary key; npm test run before any CLI command must still call as the claimed app.
+  calls = [];
+  ackOk = true;
+  exchangeMode = 'ready';
+  writeConfig({ token: 'smt_temp', user: { email: 'temporary', username: '' }, temporary: true, claim_handoff: { project_id: projectId, verifier, handoff_id: handoffId } });
+  const app = join(home, 'linked-app');
+  mkdirSync(app, { recursive: true });
+  writeFileSync(join(app, '.somewhere.json'), JSON.stringify({ project_id: projectId }));
+  const { openTestApp } = await import('../dist/testing.js?' + Date.now());
+  // The fixture server answers the app's target read with 404; the call it received is what matters.
+  await assert.rejects(openTestApp({ projectDir: app }));
+  assert.deepEqual(calls.slice(0, 2).map((call) => call.url), ['/v1/auth/temp-handoff/exchange', '/v1/auth/temp-handoff/ack']);
+  const first = calls[2];
+  assert.ok(first, 'openTestApp made its first platform call');
+  assert.equal(first.auth?.replace(/^Bearer /, ''), 'smt_project_bound', 'and made it with the claimed credential, not the revoked temporary one');
+  assert.equal(readConfig().token, 'smt_project_bound');
 });
 
 test.after(async () => { await new Promise((resolve) => server.close(resolve)); });

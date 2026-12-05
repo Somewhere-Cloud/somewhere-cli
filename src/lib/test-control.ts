@@ -14,7 +14,7 @@
 import { join } from 'node:path';
 import type { BrowserContext } from '@playwright/test';
 import { ApiClient, CliApiError } from './client.js';
-import { getToken } from './config.js';
+import { testingToken } from './claim-handoff.js';
 import { loadPreviewCredential, previewToolClient, isDeadPreviewCredential } from './preview-credential.js';
 import { loadPreviewRecord } from './preview-record.js';
 import { liveReleaseId, loadTestTarget, type TestTarget } from './test-target.js';
@@ -67,7 +67,7 @@ export function productionControl(client: ApiClient, target: TestTarget, options
 
 /** The production control the runner and fixtures always used: your sign-in, the live release. */
 export async function openProductionControl(projectId: string, target?: TestTarget, fromProjectFile = false): Promise<TestControl> {
-  const client = new ApiClient(getToken(), fromProjectFile ? projectId : undefined);
+  const client = new ApiClient(await testingToken(), fromProjectFile ? projectId : undefined);
   return productionControl(client, target ?? await loadTestTarget(client, projectId));
 }
 

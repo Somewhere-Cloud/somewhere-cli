@@ -11,7 +11,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { CliApiError } from './client.js';
+import { CliApiError, formatErrorReference } from './client.js';
 import { bold, dim, error, info, red, teal, warn } from './output.js';
 
 export interface BuildErrorDetail {
@@ -159,6 +159,8 @@ export function renderBuildError(err: CliApiError, baseDir: string): boolean {
     // doesn't repeat — rollback state, false-alarm guidance. Keep it.
     info(dim(`${err.message} [${err.code}, HTTP ${err.statusCode}]`));
   }
+  const reference = formatErrorReference(err.meta);
+  if (reference) info(dim(reference));
   return true;
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.202
+
+- Promote shows the app URL and counts returned by the platform.
+
 ## 0.38.201
 
 - Test file access with the same via key your browser code uses.

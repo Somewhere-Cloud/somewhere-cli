@@ -6,6 +6,7 @@ import { ApiClient, CliApiError } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { shellQuote } from '../lib/next-actions.js';
 import { callPlatformTool } from '../lib/platform-tools.js';
+import { readAttentionItems, rollbackLine } from '../lib/needs-attention.js';
 import { jobPollDelay } from '../lib/poll-delay.js';
 import { previewToolClient } from '../lib/preview-credential.js';
 import { folderPreviewTool, previewCurrentVersion, waitForPreviewJob } from '../lib/preview-jobs.js';
@@ -705,6 +706,8 @@ export function registerCron(program: Command): void {
         }
         const cron = await findCronRow(target, opts.project);
         const projectId = typeof cron.project_id === 'string' && cron.project_id ? cron.project_id : opts.project;
+        // Read beside the runs: whether the live release is the likely cause is the platform's call (status's list).
+        const attention = !opts.json && projectId ? readAttentionItems(new ApiClient(getToken()), projectId) : null;
         const jobs = jobRows(await callPlatformTool('job_get', compactRecord([
           ['cron_id', cron.cron_id],
           ['project_id', projectId],
@@ -736,6 +739,9 @@ export function registerCron(program: Command): void {
           isoSeconds(job.completed_at),
           jobOutcome(job),
         ]));
+        const rollback = (await attention)?.find((item) => item.kind === 'cron_failing'
+          && (item.name === cron.name || item.name === cron.cron_id))?.rollback;
+        if (rollback) console.log(rollbackLine(rollback));
       } catch (err) {
         const { code, message, extra } = platformErrorParts(err);
         printTypedCronError(code, message, opts.json, extra);

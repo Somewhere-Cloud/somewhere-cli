@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,8 +70,9 @@ const until = async (check, what, ms = 15_000) => {
   }
 };
 
-test('preview watch loop: oversize save refused with no patch and the last preview kept; shrink sends one patch with the held changes', { skip: process.platform === 'win32' }, async () => {
+test('preview watch loop: oversize save refused with no patch and the last preview kept; shrink sends one patch with the held changes', { skip: process.platform === 'win32' }, async t => {
   const base = mkdtempSync(join(tmpdir(), 'sw-preview-watch-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
   const app = join(base, 'app'), config = join(base, 'config');
   mkdirSync(join(app, 'public', 'data'), { recursive: true }); mkdirSync(config);
   writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_fixture', user: { email: 'dev@example.test', username: 'dev' } }));
@@ -89,7 +90,7 @@ test('preview watch loop: oversize save refused with no patch and the last previ
   let out = '';
   child.stdout.on('data', (v) => { out += v; }); child.stderr.on('data', (v) => { out += v; });
   try {
-    await until(() => /to preview/.test(out), 'the first preview sync');
+    await until(() => deploys.length > 0 && /Synced .+ to preview/.test(out), 'the first completed preview sync');
     assert.equal(deploys.length, 1, out);
     assert.ok(!Object.keys(deploys[0].binary_files ?? {}).some((k) => k.includes('huge')), 'ignored file not in the first sync');
     await new Promise((r) => setTimeout(r, 1500)); // watcher ready

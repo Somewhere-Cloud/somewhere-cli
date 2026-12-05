@@ -133,6 +133,7 @@ async function fakePlatform({ checkNoticeOverlap = false } = {}) {
           version: state.seq, release_id: state.active, active_release_id: state.active,
           preview_session_id: body.preview_session_id, preview_id: body.preview_id,
           files_promoted: 1, has_functions: false, preserved_functions: state.preserveOnPromote,
+          counts: { static: 1, binary: 0, functions: 0 }, url: 'https://loop.example.test',
         } });
       }
       if (url.pathname === '/v1/pricing') return json(res, { ok: true, data: { tiers: [] } });
@@ -284,9 +285,14 @@ test('promote of this folder\'s preview moves the folder base; the next preview 
   try {
     assert.equal((await run(['preview', '--once'], dir, env)).status, 0);
     const { preview_session_id: session, preview_id: previewId, files } = record(dir);
+    const before = platform.state.requests.length;
     const promoted = await run(['promote', session, previewId, '--yes'], dir, env);
     assert.equal(promoted.status, 0, promoted.all);
     assert.match(promoted.all, /This folder now starts from v2/);
+    assert.match(promoted.all, /Promoted v2 \(1 static file\)/);
+    assert.match(promoted.all, /Production at https:\/\/loop\.example\.test/);
+    const afterPromote = platform.state.requests.slice(before).map((request) => request.path);
+    assert.ok(!afterPromote.some((path) => path === '/mcp' || path.endsWith('/urls')), `no reads after the promote answer: ${afterPromote.join(', ')}`);
     const config = JSON.parse(readFileSync(join(dir, '.somewhere.json'), 'utf8'));
     assert.equal(config.source_base.release_id, 'rel_live_2');
     const base = JSON.parse(readFileSync(join(dir, '.somewhere', 'base-files.json'), 'utf8'));

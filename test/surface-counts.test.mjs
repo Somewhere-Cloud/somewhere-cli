@@ -9,7 +9,7 @@ import {
   formatUploadInventory,
 } from '../dist/lib/surface-counts.js';
 import { formatDeploySuccess } from '../dist/commands/deploy.js';
-import { promoteSurfaceFromCounts, promoteSurfaceFromResponse } from '../dist/commands/promote.js';
+import { promoteSurfaceFromCounts } from '../dist/commands/promote.js';
 
 // Parity finding #12 — one project, one number. `somewhere deploy`,
 // `somewhere preview` and `somewhere promote` used to describe the same tree
@@ -117,40 +117,12 @@ test('promote still names the functions when the platform only sends a boolean',
   );
 });
 
-test('promote response fixtures use an exact function count and safely fall back', () => {
-  const fixtures = [
-    {
-      name: 'new response',
-      response: { files_promoted: 3, functions_promoted: 2, has_functions: true },
-      expected: '3 static files + 2 functions',
-    },
-    {
-      name: 'older response',
-      response: { files_promoted: 3, has_functions: true },
-      expected: '3 static files + functions',
-    },
-    {
-      name: 'malformed count',
-      response: { files_promoted: 3, functions_promoted: { count: 2 }, has_functions: true },
-      expected: '3 static files + functions',
-    },
-  ];
-
-  for (const fixture of fixtures) {
-    assert.equal(
-      formatPublishSurface(promoteSurfaceFromResponse(fixture.response)),
-      fixture.expected,
-      fixture.name,
-    );
-  }
-});
-
 test('promote prints from the answer\'s own counts, the listing\'s split, when it sends them', () => {
   assert.equal(
     formatPublishSurface(promoteSurfaceFromCounts({ counts: { static: 3, binary: 2, functions: 1 } })),
     '5 static files + 1 function',
   );
-  // An older platform's answer has no counts: the caller falls back to the listing.
+  // An answer without them is incomplete, never a reason to read again.
   assert.equal(promoteSurfaceFromCounts({}), null);
   assert.equal(promoteSurfaceFromCounts({ counts: { static: 3 } }), null);
 });

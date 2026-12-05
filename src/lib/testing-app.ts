@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 import { ApiClient } from './client.js';
 import { describeCallError } from './form-accounts.js';
 import { loadProjectConfig } from './config.js';
@@ -8,8 +9,9 @@ import { previewControl, previewCredentialFor, productionControl, readPreviewTar
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
 import { loadTestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
+import { testingToken } from './claim-handoff.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
-import { managedFileSession, UserSession } from './test-session.js';
+import { managedFileSession, UserSession, type ManagedUserSession } from './test-session.js';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
@@ -26,7 +28,7 @@ export interface TestActor extends Caller {
   email: string;
   /** App roles granted before users() returned. */
   roles: string[];
-  session: UserSession;
+  session: ManagedUserSession;
 }
 
 /** users() by name: `users('owner', 'member')`, or with roles: `users({ agent: { roles: ['staff'] }, customer: {} })`. */
@@ -78,24 +80,27 @@ export interface TestApp {
   cleanup(): Promise<void>;
 }
 
-/** Open the linked deployment or this folder's exact saved preview. */
+/** Open the linked deployment or this folder's exact saved preview (`preview: true`, or SOMEWHERE_TEST_PREVIEW=1). */
 /** `playwright`: where Playwright is installed when it is not in this folder, e.g. '/opt/tools/node_modules/playwright'
  *  (or the module itself). Only app.page() uses it. */
 export async function openTestApp(options: { preview?: boolean; projectDir?: string; playwright?: string | object } = {}): Promise<TestApp> {
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
   if (!projectId) throw new Error(`No linked Somewhere app in ${root} (no .somewhere.json): run the test from the folder you deploy from, or pass projectDir.` + unlinkedFolderHint());
-  const setup = options.preview
+  const preview = options.preview ?? process.env[TEST_PREVIEW_ENV] === '1';
+  const setup = preview
     ? previewCredentialFor(root, projectId)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
-  const client = tool ? undefined : new ApiClient(testingDeveloperToken(), projectId);
+  const client = tool ? undefined : new ApiClient(await testingToken(testingDeveloperToken), projectId);
   const target = tool && setup
     ? await readPreviewTarget(tool, projectId, setup.previewSessionId)
     : await loadTestTarget(client!, projectId);
   const control = tool ? previewControl(tool, target) : undefined;
   const inbox = control ?? productionControl(client!, target, { liveInboxOnly: true });
   const origin = target.origin;
+  // One line before any check, so a run never leaves doubt about which app it tested.
+  console.log(control ? `Testing the preview at ${origin} (production is not touched).` : `Testing the live app at ${origin}.`);
   // Both origins come from the linked project's routes. Preview adds one -dev suffix.
   const hostLabel = new URL(origin).hostname.split('.')[0];
   const subdomain = control ? hostLabel.replace(/-dev$/, '') : hostLabel;
@@ -122,7 +127,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const results = new Results();
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
-    const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
+    const actor = { name, id, email, roles, session: managedFileSession(session, root, id), ...callerOf(session, () => { routeWrites++; }) };
     // On kit users, expectRefused records PASS or FAIL like every other check, instead of passing silently.
     const refusedAs = session.expectRefused.bind(session) as (...args: unknown[]) => Promise<void>;
     (session as unknown as { expectRefused: (...args: unknown[]) => Promise<void> }).expectRefused = async (...args: unknown[]) => {
@@ -132,7 +137,6 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       catch (error) { results.check(`refused: ${name} ${what}${op}`, false, error); }
     };
     actors.add(actor);
-    managedFileSession(session, root, id);
     return actor;
   };
   const onCleanup = (label: string, action: () => Promise<void>) => {

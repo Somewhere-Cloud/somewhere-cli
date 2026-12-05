@@ -136,3 +136,11 @@ test('nothing declared, a legacy project, or a named plane: the dump as before, 
     assert.deepEqual(r.requests, requests, label);
   }
 });
+
+test('the summary counts in the singular for one table and one row', async () => {
+  const one = await dump([], { rawTables: 1, managedTables: 0, manifest: 'none' });
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stderr, /\b1 table, 1 row\b/);
+  const two = await dump([], { rawTables: 2, managedTables: 0, manifest: 'none' });
+  assert.match(two.stderr, /\b2 tables, 2 rows\b/);
+});

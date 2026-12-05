@@ -221,12 +221,10 @@ export function registerProject(program: Command) {
     .option('--confirm-code <code>', 'Confirm deletion using the confirmation_code returned by the first call')
     .option('--undo', 'Restore a project you deleted within the last 30 days. It comes back offline; deploy it again to put it online.')
     .option('--json', 'Print the deletion result as JSON')
-    .addOption(new Option('--yes').hideHelp())
     .addOption(new Option('--force').hideHelp())
-    .action(async (nameOrId: string, opts: { confirmCode?: string; undo?: boolean; json?: boolean; yes?: boolean; force?: boolean }) => {
-      const unsupported = opts.yes ? '--yes' : opts.force ? '--force' : undefined;
-      if (unsupported) {
-        const message = `Unknown option '${unsupported}'. Run ${cliInvocation()} project delete <id-or-address> to get a code, then repeat with --confirm-code <code>.`;
+    .action(async (nameOrId: string, opts: { confirmCode?: string; undo?: boolean; json?: boolean; force?: boolean }) => {
+      if (opts.force) {
+        const message = `Unknown option '--force'. Run ${cliInvocation()} project delete <id-or-address> to get a code, then repeat with --confirm-code <code>.`;
         if (opts.json) printJsonError('UNKNOWN_OPTION', message);
         else error(message);
         process.exit(1);

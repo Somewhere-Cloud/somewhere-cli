@@ -16,11 +16,23 @@ if (mode === '--check') assertBehaviorParity(raw, readFileSync(join(import.meta.
 const sha256 = createHash('sha256').update(text).digest('hex');
 const dest = join(import.meta.dirname, '..', 'src/lib/vendor');
 const manifest = JSON.stringify({ sha256 }, null, 2) + '\n';
+// Project only the names from the platform's public API reference. Unknown
+// commands can suggest a public tool without sending the typo to a server.
+const publicTools = JSON.parse(readFileSync(join(root, 'docs/mcp-api-reference/tools.json'), 'utf8'));
+const publicToolNames = [...new Set(publicTools.map(({ name }) => name))].sort();
+if (!publicToolNames.length || publicToolNames.some(name => typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(name))) {
+  throw new Error('The public MCP API reference has invalid tool names.');
+}
+const namesPath = join(dest, 'public-tool-names.generated.ts');
+const namesText = '// Generated from the platform public MCP API reference by scripts/vendor-repro-guidance.mjs.\n'
+  + `export const PUBLIC_TOOL_NAMES: ReadonlySet<string> = new Set(${JSON.stringify(publicToolNames, null, 2)});\n`;
 if (mode === '--check') {
+  if (readFileSync(namesPath, 'utf8') !== namesText) throw new Error('Public tool names are stale; re-vendor them.');
   if (readFileSync(join(dest, 'repro-guidance.ts'), 'utf8') !== text) throw new Error('src/lib/vendor/repro-guidance.ts differs from the platform source; re-vendor it.');
   const pinned = JSON.parse(readFileSync(join(dest, 'REPRO-GUIDANCE-VENDOR.json'), 'utf8'));
   if (Object.keys(pinned).join() !== 'sha256' || pinned.sha256 !== sha256) throw new Error('REPRO-GUIDANCE-VENDOR.json sha256 is stale; re-vendor it.');
 } else {
+  writeFileSync(namesPath, namesText);
   writeFileSync(join(dest, 'repro-guidance.ts'), text);
   writeFileSync(join(dest, 'REPRO-GUIDANCE-VENDOR.json'), manifest);
 }

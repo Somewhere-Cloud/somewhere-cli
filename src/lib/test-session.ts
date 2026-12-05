@@ -1,15 +1,29 @@
 import { assertRefused, type RefusalClient } from './test-refusal.js';
 import { localFilesContract } from './declared-data.js';
-import { filesScope, transferTestFile, type FilesRequest, type UploadLink } from './test-files.js';
+import { filesScope, transferTestFile, uploadedFileAddress, type FilesRequest, type UploadLink } from './test-files.js';
 import { ApiClient } from './client.js';
-import { getToken, loadProjectConfig } from './config.js';
+import { loadProjectConfig } from './config.js';
+import { testingToken } from './claim-handoff.js';
 import { fixtureTestTarget, type TestTarget } from './test-target.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, testAccessNeedsRefresh, tokenTimes, type PlaywrightStorageState } from './test-identities.js';
 
-const managedFiles = new WeakMap<UserSession, { root: string; userId: string; contract?: ReturnType<typeof localFilesContract> }>();
+const managedFiles = Symbol('managed files');
+type FileSessionState = {
+  root: string;
+  userId: string;
+  contract?: { digest: string; singleRequestMaxBytes: number };
+};
 
-export function managedFileSession(session: UserSession, root: string, userId: string): void {
-  managedFiles.set(session, { root, userId });
+export interface ManagedUserSession extends UserSession {
+  /** Exercise the declared file door as a managed test user. */
+  files(collection: string, request: FilesRequest): Promise<Response>;
+}
+
+export function managedFileSession(session: UserSession, root: string, userId: string): ManagedUserSession {
+  const state: FileSessionState = { root, userId };
+  return Object.assign(session, {
+    files: (collection: string, request: FilesRequest) => session[managedFiles](state, collection, request),
+  });
 }
 
 function sessionSubject(token: string | undefined): unknown {
@@ -121,10 +135,7 @@ export class UserSession {
     });
     await assertRefused(adapt(this), target, request, control && adapt(control));
   }
-  /** Exercise the declared file door as a managed test user. */
-  async files(collection: string, request: FilesRequest): Promise<Response> {
-    const fixture = managedFiles.get(this);
-    if (!fixture) throw new Error('Choose a session created by openTestApp().users() or signInWithLink().');
+  async [managedFiles](fixture: FileSessionState, collection: string, request: FilesRequest): Promise<Response> {
     await this.ensureFresh();
     if (sessionSubject(this.cookies.get(ACCESS_COOKIE)) !== fixture.userId) {
       throw new Error('This session no longer belongs to its managed test user.');
@@ -149,12 +160,15 @@ export class UserSession {
         const minted = await post('upload', { ...filesScope(request), name, size: file.size, content_type: type });
         if (!minted.ok) return minted;
         const { data: link } = await minted.json() as { data: UploadLink };
+        const address = uploadedFileAddress(link, collection, url(link.id));
         const uploaded = await transferTestFile(link, file, type, singleRequestMaxBytes);
         if (!uploaded.ok) return uploaded;
         const { data } = await uploaded.json() as { data: { size_bytes: number; content_type: string; version: number } };
         return Response.json({ ok: true, data: {
           id: link.id, name: link.name ?? name, size: data.size_bytes,
-          content_type: data.content_type, version: data.version, url: url(link.id),
+          // A public collection's file: the address a signed-out visitor loads, as the platform answers it.
+          // A private collection's (public_url null): the signed-in door.
+          content_type: data.content_type, version: data.version, url: address,
         } }, { status: uploaded.status });
       }
     }
@@ -183,7 +197,7 @@ export class UserSession {
     if (!this.target) {
       const projectId = loadProjectConfig()?.project_id;
       if (!projectId) throw new Error('Use the ' + helper + ' helper from a linked project folder.');
-      this.target = fixtureTestTarget(new ApiClient(process.env.SW_TEST_TARGET ? null : getToken()), projectId);
+      this.target = (process.env.SW_TEST_TARGET ? Promise.resolve(null) : testingToken()).then((token) => fixtureTestTarget(new ApiClient(token), projectId));
     }
     const target = await this.target;
     if (target.origin !== this.origin) throw new Error('This session belongs to a different app than the linked test target.');

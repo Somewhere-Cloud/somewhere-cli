@@ -233,7 +233,7 @@ test('lint reports independent findings and exits nonzero when the schema preven
   assert.equal(text.status, 2, text.stdout + text.stderr);
   assert.match(text.stdout, /warning somewhere\/index-route/);
   assert.match(text.stdout, /warning somewhere\/schema-declaration/);
-  assert.equal(text.stdout.match(/Not checked: somewhere\/request-ownership/g)?.length, 1);
+  assert.equal(text.stdout.match(/Not checked until db\/schema.ts has no errors: whether a server write lets the caller choose whose row it is \(somewhere\/request-ownership\)/g)?.length, 1);
   const json = run('--json');
   assert.equal(json.status, 2, json.stdout + json.stderr);
   const report = JSON.parse(json.stdout);

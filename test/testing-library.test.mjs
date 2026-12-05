@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertNoLeak, UserSession, waitForApp } from '../dist/testing.js';
+import { assertNoLeak, createUser, signIn, UserSession, waitForApp } from '../dist/testing.js';
 
 test('direct sessions and Playwright use cookies for the linked origin only', async (t) => {
   const session = new UserSession('https://fixture.test', { storageState: {
@@ -16,6 +16,19 @@ test('direct sessions and Playwright use cookies for the linked origin only', as
   assert.equal((await session.storageState()).cookies[0].value, 'fixture');
   await assert.rejects(session.request('https://outside.test'), /app origin/);
   assert.equal(mock.mock.callCount(), 1);
+});
+
+test('password sign-in and signup return sessions without managed file methods', async (t) => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.ok(['/api/auth/login', '/api/auth/signup'].includes(url.pathname));
+    return Response.json({ cookie_session: true });
+  });
+  const origin = 'https://fixture.test';
+  const sessions = [new UserSession(origin), await signIn(origin, 'owner@fixture.invalid', 'fixture-password'), await createUser(origin)];
+  for (const session of sessions) {
+    assert.equal('files' in session, false);
+    assert.equal(typeof session.request, 'function');
+  }
 });
 
 test('marker checks name the response without quoting it', async () => {

@@ -1,4 +1,4 @@
-export { UserSession, signIn, createUser, expectStatus, expectRefusal, type DataRequest, type GroupsOperation } from './lib/test-session.js';
+export { UserSession, signIn, createUser, expectStatus, expectRefusal, type DataRequest, type GroupsOperation, type ManagedUserSession } from './lib/test-session.js';
 
 // Structurally compatible with Playwright without loading its browser.
 interface ReadyLocator {

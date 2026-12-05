@@ -1,3 +1,4 @@
+import { RECENT_FAILURE_DELAY_NOTE } from '../lib/recent-failure-delay.js';
 import { cliInvocation } from '../lib/cli-invocation.js';
 import { runtimeRefusalMessage } from '../lib/runtime-refusals.js';
 import { Command } from 'commander';
@@ -7,6 +8,7 @@ import { dim, error, red, table, teal, timeAgo, yellow } from '../lib/output.js'
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { terminalSafe } from '../lib/terminal-text.js';
+import { readAttentionItems, rollbackLine } from '../lib/needs-attention.js';
 
 interface ErrorRow {
   endpoint?: string | null;
@@ -75,6 +77,8 @@ export function registerErrors(program: Command) {
       const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
       const limit = Math.min(parseInt(String(opts.limit), 10) || 20, 100);
 
+      // Read beside the rows: whether the live release is the likely cause is the platform's call (status's list).
+      const attention = opts.json ? null : readAttentionItems(client, projectId);
       let rows: ErrorRow[];
       try {
         const result = await client.call<{ errors: ErrorRow[] }>(
@@ -119,7 +123,7 @@ export function registerErrors(program: Command) {
           console.log(dim(`  No exceptions in the returned error rows. (${refusals} request${refusals === 1 ? '' : 's'} your app refused on purpose — drop --exceptions to see them.)`));
           return;
         }
-        console.log(dim('  No error rows returned for this recent window.'));
+        console.log(dim(`  No error rows returned for this recent window. ${RECENT_FAILURE_DELAY_NOTE}`));
         return;
       }
 
@@ -146,6 +150,8 @@ export function registerErrors(program: Command) {
         ? `, ${platformDiagnostics} platform diagnostic${platformDiagnostics === 1 ? '' : 's'}` : '';
       console.log(dim(`\n  Returned rows: ${counts}${diagnosticCount} — ${teal(`${cliInvocation()} logs --level error`)} for full detail.`));
       if (disconnected) console.log(dim(`  ${disconnectedNotice}`));
+      const rollback = (await attention)?.find((item) => item.kind === 'function_errors')?.rollback;
+      if (rollback) console.log(`  ${rollbackLine(terminalSafe(rollback))}`);
     });
 }
 

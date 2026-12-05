@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -71,6 +72,22 @@ test('installed declared types: the check runs and passes', async () => {
   const result = await start(['typecheck'], p).done;
   assert.equal(result.status, 0, result.out);
   assert.equal(existsSync(join(p.base, 'npm-called')), false);
+});
+
+test('default typecheck uses only the local deploy TypeScript pass', { skip: process.platform === 'win32' }, async () => {
+  const p = project({
+    'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, types: [] }, include: ['index.ts'] }),
+    'index.ts': 'const rows = []; rows.push({ id: 1 }); console.log(rows);',
+  });
+  const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+  const bin = join(p.dir, 'node_modules/.bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'tsc'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(compiler)} "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(p.bin, 'npx'), `#!/bin/sh\ntouch "${join(p.base, 'npx-called')}"\nexit 1\n`, { mode: 0o755 });
+  const result = await start(['typecheck', '--json'], p).done;
+  assert.equal(result.status, 0, result.out);
+  assert.equal(JSON.parse(result.stdout).ok, true);
+  assert.equal(existsSync(join(p.base, 'npx-called')), false);
 });
 
 // A project compiler that answers --showConfig (so the CLI writes its temporary

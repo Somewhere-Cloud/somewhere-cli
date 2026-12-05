@@ -2,7 +2,7 @@ import { DEPLOY_CHECK_TYPESCRIPT_VERSION } from '../dist/lib/deploy-check.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -221,6 +221,27 @@ test('parseTscOutput names the 100-row rule when a list limit is out of range', 
   assert.doesNotMatch(auth[0].message, /data list|Browser list/);
   assert.match(auth[0].message, /Did you mean to write 'emails'/);
 
+});
+
+test('schema diagnostics put the parser line in the location and name the file once', async () => {
+  const dir = fixture({
+    'db/schema.ts': [
+      "import { schema, table, owner } from 'somewhere/db';",
+      '',
+      'export default schema({',
+      '  notes: table({ id: mystery() }, { scope: owner() }),',
+      '});',
+    ].join('\n'),
+  });
+  const result = await runTypecheck(dir);
+  assert.equal(result.ok, false);
+  const [error] = result.errors;
+  assert.equal(error.file, 'db/schema.ts');
+  assert.equal(error.line, 4);
+  assert.equal(error.code, 'SCHEMA_DECLARATION_INVALID');
+  assert.match(error.message, /unknown column type "mystery"/);
+  assert.ok(!error.message.includes('db/schema.ts'));
+  assert.equal(result.raw.split('db/schema.ts').length, 2);
 });
 
 test('runTypecheck keeps a missing relative import: the deploy is missing that file too', async () => {
@@ -452,4 +473,48 @@ test('the deploy project cache is reused and changed source is still checked', {
   const changed = await check();
   assert.equal(changed.ok, false);
   assert.ok(changed.errors.some(error => error.code === 'TS2322'));
+});
+
+test('the deploy check skips tsc only while nothing it reads changed since it last passed', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = fixture({ 'src/main.ts': 'export const answer: number = 42;\n', 'README.md': 'one\n' });
+  const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+  const bin = join(dir, 'node_modules', '.bin');
+  const runs = join(dir, 'tsc-runs');
+  mkdirSync(bin, { recursive: true });
+  // Counts only the check itself, not the --showConfig read every deploy check makes.
+  writeFileSync(join(bin, 'tsc'), `#!/bin/sh\ncase "$*" in *--showConfig*) ;; *) echo run >> ${JSON.stringify(runs)} ;; esac\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(compiler)} "$@"\n`, { mode: 0o755 });
+  const stderr = [];
+  t.mock.method(process.stderr, 'write', (chunk) => { stderr.push(String(chunk)); return true; });
+  const count = () => existsSync(runs) ? readFileSync(runs, 'utf8').split('\n').filter(Boolean).length : 0;
+  const check = async () => (await runTypecheck(dir, { deploy: true })).ok;
+
+  assert.equal(await check(), true);
+  assert.equal(count(), 1);
+  assert.equal(await check(), true, 'unchanged: the recorded pass stands');
+  assert.equal(count(), 1);
+  assert.ok(stderr.some(line => line.includes('types were not checked again')), 'and says so');
+  writeFileSync(join(dir, 'README.md'), 'two\n');
+  assert.equal(await check(), true, 'a file the check does not read');
+  assert.equal(count(), 1);
+
+  writeFileSync(join(dir, 'src/main.ts'), 'export const answer: number = "changed";\n');
+  assert.equal(await check(), false, 'a checked file changed: tsc runs and fails');
+  assert.equal(count(), 2);
+  assert.equal(await check(), false, 'a failure is never remembered');
+  assert.equal(count(), 3);
+  writeFileSync(join(dir, 'src/main.ts'), 'export const answer: number = 42;\n');
+  assert.equal(await check(), true);
+  assert.equal(count(), 4);
+
+  writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, module: 'esnext', types: [] }, include: ['**/*.ts'] }));
+  assert.equal(await check(), true, 'the config changed');
+  assert.equal(count(), 5);
+  writeFileSync(join(dir, 'package-lock.json'), '{"lockfileVersion":3}');
+  assert.equal(await check(), true, 'the dependency lock changed');
+  assert.equal(count(), 6);
+  writeFileSync(join(dir, 'src/extra.ts'), 'export const more = 1;\n');
+  assert.equal(await check(), true, 'a new checked file');
+  assert.equal(count(), 7);
+  assert.equal((await runTypecheck(dir, {})).ok, true, 'the full project check never uses the record');
+  assert.equal(count(), 8);
 });

@@ -85,7 +85,7 @@ test('schema refusal shows independent lint findings and names the skipped check
   assert.equal(text.status, 1);
   assert.match(text.stderr, /Unknown schema helper/);
   assert.match(text.stdout, /warning somewhere\/index-route: Duplicate route/);
-  assert.match(text.stdout, /Not checked: somewhere\/request-ownership/);
+  assert.match(text.stdout, /Not checked until db\/schema.ts has no errors: .*somewhere\/request-ownership/);
   assert.match(text.stdout, /Platform compilation was skipped/);
   assert.doesNotMatch(text.stdout, /warning somewhere\/schema-declaration/);
   const json = await run(['deploy-check', '--project', 'proj_fixture', '--json']);

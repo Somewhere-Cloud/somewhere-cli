@@ -197,3 +197,10 @@ test('every suggested command is a real command with real flags', { skip: proces
     }
   }
 });
+
+test('a deploy of a project with a test script names npm test first', () => {
+  for (const ctx of [
+    { stage: 'deploy', projectLinked: true, liveUrl: 'https://app.somewhere.site', temporary: false, testScript: true },
+    { stage: 'deploy', projectLinked: true, liveUrl: 'https://temp-fresh.somewhere.site', temporary: true, testScript: true },
+  ]) assert.equal(commandsOf(nextActions(ctx))[0], 'npm test');
+});

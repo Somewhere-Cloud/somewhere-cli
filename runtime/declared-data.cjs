@@ -987,9 +987,10 @@ interface SomewhereAppRoleGrant {
 interface SomewhereGroupInvitation {
   invite: { id: string; email: string; status: 'pending'; redirect_uri: string; expires_at: number; created_at: number };
   group: { group_id: string; role: SomewhereGroupRole };
-  /** What THIS call sent. not_sent: the address already had this pending
+  /** What happened to this call's email. captured: stored in the test inbox.
+   *  not_sent: the address already had this pending
    *  invitation; it is returned as is and no second email goes out. */
-  delivery: 'sent' | 'pending' | 'not_sent';
+  delivery: 'sent' | 'pending' | 'captured' | 'not_sent';
   /** With not_sent: what is known about the invitation's one email.
    *  sent/queued: the provider took it. unknown: it may have gone out.
    *  starting: a send may still begin. not_sent: no email went out.
@@ -1174,20 +1175,23 @@ type SomewhereDbTable = [keyof SomewhereDeclaredTables] extends [never] ? string
 type __SomewhereDeclared<T extends string, K extends string, Fallback> = T extends keyof SomewhereDeclaredTables
   ? K extends keyof SomewhereDeclaredTables[T] ? SomewhereDeclaredTables[T][K] : Fallback
   : Fallback;
+// The row a read or write returns: the declared columns. A platform column
+// (name starting _sw_, such as a shared() table's _sw_author_id) is in the row
+// only when the read names it in columns.
 type SomewhereDbRow<T extends string> = __SomewhereDeclared<T, 'row', Record<string, unknown>>;
-type SomewhereDbColumn<T extends string> = Extract<keyof SomewhereDbRow<T>, string>;
+type SomewhereDbNamedRow<T extends string> = __SomewhereDeclared<T, 'named', Record<string, unknown>>;
+type SomewhereDbColumn<T extends string> = Extract<keyof SomewhereDbNamedRow<T>, string>;
 type SomewhereDbRelations<T extends string> = __SomewhereDeclared<T, 'relations', Record<string, unknown>>;
 type SomewhereDbRelationName<T extends string> = Extract<keyof SomewhereDbRelations<T>, string>;
 // A column list narrows the rows to those columns; each included relation adds
-// its related rows under its name. An empty list selects all columns, just as
-// the structured query does when columns is omitted.
-type __SomewhereDbSelectedColumns<T extends string, C> = [C] extends [readonly []]
-  ? keyof SomewhereDbRow<T>
-  : Extract<C extends readonly (infer K)[] ? K : never, keyof SomewhereDbRow<T>>;
+// its related rows under its name. An empty or omitted list returns the
+// declared columns, just as the structured query does.
 type SomewhereDbReadRow<T extends string, C extends readonly string[], I> = T extends keyof SomewhereDeclaredTables
   ? (string extends C[number]
-      ? Partial<SomewhereDbRow<T>>
-      : Pick<SomewhereDbRow<T>, __SomewhereDbSelectedColumns<T, C>>)
+      ? Partial<SomewhereDbNamedRow<T>>
+      : [C] extends [readonly []]
+        ? SomewhereDbRow<T>
+        : Pick<SomewhereDbNamedRow<T>, Extract<C[number], keyof SomewhereDbNamedRow<T>>>)
     & Pick<SomewhereDbRelations<T>, Extract<I extends readonly (infer K)[] ? K : never, keyof SomewhereDbRelations<T>>>
   : Record<string, unknown>;
 type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I> = Omit<SomewhereDbReadOptions, 'columns' | 'include'> & {
@@ -1244,7 +1248,7 @@ interface SomewhereRawBatchResult {
 interface SomewhereServerDb {
   query(sql: string, params?: readonly unknown[]): Promise<SomewhereDbResult>;
   batch(statements: readonly SomewhereRawDbStatement[]): Promise<SomewhereRawBatchResult[]>;
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly SomewhereDbColumn<T>[], const I extends readonly SomewhereDbRelationName<T>[] = []>(
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options?: SomewhereDbReadOptionsFor<T, C, I> | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count(table: SomewhereDbTable, options?: SomewhereDbCountOptions | null): Promise<{ data: number; error: null }>;
   // Server authority names row identity (owner column or shared authorship) explicitly on insert.
@@ -1264,9 +1268,9 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
   /** For an array declared separately, use satisfies readonly SomewhereDbCallerWriteIntent[]. */
   tx(intents: readonly SomewhereDbCallerWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
   // can: true (signed-in callers only; never with asServer): each row also carries the row hints.
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly SomewhereDbColumn<T>[], const I extends readonly SomewhereDbRelationName<T>[] = []>(
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options: SomewhereDbReadOptionsFor<T, C, I> & { can: true; asServer?: never; ownerOnly?: true }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly SomewhereDbColumn<T>[], const I extends readonly SomewhereDbRelationName<T>[] = []>(
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereCallerReadScope & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count(table: SomewhereDbTable, options?: (SomewhereDbCountOptions & SomewhereCallerReadScope) | null): Promise<{ data: number; error: null }>;
   delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemove | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
@@ -1353,7 +1357,7 @@ type SomewhereDbGroupBy<T extends string> = SomewhereDbAggregateOptionsFor<T>['g
 // A literal list names the keys present in each row. Dynamic arrays can
 // select any subset, so their rows retain the generic scalar index type.
 type __SomewhereDbGroupColumn<T extends string, K extends string> = K extends SomewhereDbColumn<T>
-  ? Pick<SomewhereDbRow<T>, K>
+  ? Pick<SomewhereDbNamedRow<T>, K>
   : unknown;
 type __SomewhereDbGroupColumns<T extends string, G> = G extends readonly [infer K extends string, ...infer Rest]
   ? __SomewhereDbGroupColumn<T, K> & __SomewhereDbGroupColumns<T, Rest>
@@ -2503,7 +2507,8 @@ interface SomewhereSearchManagedHit {
   score: number;
   source: { path: string; page: number | null; locator: string; url: string };
 }
-interface SomewhereSearchManagedQueryResult { query: string; results: SomewhereSearchManagedHit[]; status?: "preparing"; message?: string }
+// status "indexing": a file added in the last few minutes may not be found yet.
+interface SomewhereSearchManagedQueryResult { query: string; results: SomewhereSearchManagedHit[]; status?: "empty" | "indexing"; message?: string }
 interface SomewhereSearchIndexInfo { name: string; item_count: number; created_at: string }
 interface SomewhereSearchItem { id: string; content: string; metadata?: Readonly<Record<string, unknown>> | null }
 interface SomewhereSearchUpsertOptions { index: string; items: readonly SomewhereSearchItem[] }
@@ -2526,7 +2531,7 @@ interface SomewhereSearchHit {
   signals?: { semantic?: number; lexical?: number };
 }
 interface SomewhereSearchQueryResult {
-  status?: "preparing";
+  status?: "empty";
   message?: string;
   results: SomewhereSearchHit[];
   page: { offset: number; limit: number; total: number; has_more: boolean };
@@ -4141,7 +4146,7 @@ declare module 'somewhere:runtime-endpoint' {
         if (owner && !columns.some((column) => column.n === owner)) columns.push({ n: owner, t: "text", optional: false, identity: true, type: "string" });
         const declared = columns.filter((column) => !column.identity);
         const relations = (table.relations || []).filter((relation) => Object.prototype.hasOwnProperty.call(schema, relation.table)).map((relation) => key(relation.name) + ": SomewhereDeclaredTables[" + key(relation.table) + "]['row']" + (relation.kind === "belongsTo" ? " | null" : "[]"));
-        return "  " + key(name) + ": {\n    row: " + shape(columns.map((column) => field(column, false))) + ";\n    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
+        return "  " + key(name) + ": {\n    row: " + shape(columns.filter((column) => !column.n.startsWith("_sw_")).map((column) => field(column, false))) + ";\n    named: " + shape(columns.map((column) => field(column, false))) + ";\n    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
       });
       return "interface SomewhereDeclaredTables {\n" + entries.join("") + "}\n";
     }
@@ -4649,8 +4654,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 65,
-      digest: "6a668c66f142a645fb3685a0d9b21ae71bef81baf1e49e8996534a3a1b1d50ea"
+      version: 68,
+      digest: "35d2da3bfb7eb33b74d8b52651da98543f641158450da5936f515294bc1d00a9"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -7432,6 +7437,10 @@ var MAX_INDEX_COLUMNS = 8;
 var MAX_NAME_LENGTH = 64;
 var MAX_SOURCE_BYTES = 256 * 1024;
 var DEFAULT_OWNER_COLUMN = "user_id";
+function formerOwnerColumnAdvice(column, opts) {
+  const declaration = opts.nullable ? `${column}: text({ nullable: true })` : `${column}: text()`;
+  return `declare ${declaration}${opts.nullable ? "" : ", required as owner() made it"}${opts.clientCreate && !opts.nullable ? `, and list "${column}" in client.create or create the rows from server code` : ""}`;
+}
 var MEMBER_OPERATIONS = ["read", "create", "update", "delete"];
 var SchemaTsError = class extends Error {
 };
@@ -8466,12 +8475,13 @@ function readTable(r, rawName, nameLine) {
   }
   const known = new Set(columns.map((c) => c.name));
   if (managedOwner) known.add(managedOwner.column);
+  const notDeclared = (colName) => `names "${colName}", which is not one of its declared columns.${!managedOwner && colName === DEFAULT_OWNER_COLUMN ? ` "${colName}" is the column owner() supplies, and this table's rule has no owner(). A table that stops using owner() keeps its owner column "${colName}" as an ordinary column: ${formerOwnerColumnAdvice(colName, { nullable: false, clientCreate: clientInput?.create !== void 0 && clientInput.create !== false })}.` : ""}`;
   const indexes = [];
   for (const entry of indexEntries ?? []) {
     for (const colName of entry.columns) {
       if (!known.has(colName)) {
         throw new SchemaTsError(
-          `line ${entry.line}: index on table "${rawName}" names "${colName}", which is not one of its declared columns.`
+          `line ${entry.line}: index on table "${rawName}" ${notDeclared(colName)}`
         );
       }
     }
@@ -8482,7 +8492,7 @@ function readTable(r, rawName, nameLine) {
     for (const colName of entry.columns) {
       if (!known.has(colName)) {
         throw new SchemaTsError(
-          `line ${entry.line}: a "unique" entry on table "${rawName}" names "${colName}", which is not one of its declared columns.`
+          `line ${entry.line}: a "unique" entry on table "${rawName}" ${notDeclared(colName)}`
         );
       }
     }
@@ -8724,7 +8734,7 @@ function extractSchemaTs(source, options = {}) {
     };
   } catch (err) {
     if (err instanceof SchemaTsError) {
-      return { ok: false, errors: [`db/schema.ts could not be read: ${err.message}`] };
+      return { ok: false, errors: [`db/schema.ts${/^line \d+:/.test(err.message) ? " " : ": "}${err.message}`] };
     }
     throw err;
   }
@@ -8793,10 +8803,13 @@ function schemaAuthorityFromSource(files, options = {}) {
   if (source === void 0) return void 0;
   const parsed = extractSchemaTs(source, options);
   if (!parsed.ok) throw new Error(`Invalid db/schema.ts: ${parsed.errors.join(" ")}`);
+  return schemaAuthorityFromDeclaration(parsed.declaration);
+}
+function schemaAuthorityFromDeclaration(declaration) {
   const schema = {};
   const intents = {};
   const scopes = {};
-  for (const table of parsed.declaration.tables) {
+  for (const table of declaration.tables) {
     const baked = bakedTableSchemaFromDeclared(JSON.stringify(canonicalTableShape(table)));
     if (!baked) throw new Error(`Could not derive the client contract for declared table "${table.name}".`);
     declareEntry(schema, table.name, baked);
@@ -8804,8 +8817,8 @@ function schemaAuthorityFromSource(files, options = {}) {
     const ownerColumn = declaredOwnerColumn(table.scope);
     if (declaredScopeIntent(table.scope) === "scoped" && ownerColumn) declareEntry(scopes, table.name, ownerColumn);
   }
-  bakeIntakePermissions(schema, Object.fromEntries(parsed.declaration.tables.map((table) => [table.name, JSON.stringify(canonicalTableShape(table))])), intents, scopes);
-  return { schema, intents, scopes, ...parsed.declaration.groupsClient?.length ? { groupsClient: parsed.declaration.groupsClient } : {} };
+  bakeIntakePermissions(schema, Object.fromEntries(declaration.tables.map((table) => [table.name, JSON.stringify(canonicalTableShape(table))])), intents, scopes);
+  return { schema, intents, scopes, ...declaration.groupsClient?.length ? { groupsClient: declaration.groupsClient } : {} };
 }
 function declaredFilesFromSource(files) {
   const source = files["db/schema.ts"];

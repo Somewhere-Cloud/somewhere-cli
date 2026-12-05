@@ -120,9 +120,10 @@ test('invitation options and automatic-completion outcomes follow the CLI writer
     if (sent.error === null) {
       const role: SomewhereGroupRole = sent.data.group.role;
       const status: 'pending' = sent.data.invite.status;
-      const delivery: 'sent' | 'pending' | 'not_sent' = sent.data.delivery;
+      const delivery: 'sent' | 'pending' | 'captured' | 'not_sent' = sent.data.delivery;
+      const captured: typeof sent.data.delivery = 'captured';
       const expiry: number = sent.data.invite.expires_at;
-      void [role, status, delivery, expiry];
+      void [role, status, delivery, captured, expiry];
     }
     await sw.groups.invite(req, 'crew', { email: 'other@example.invalid', role: 'member', redirect_uri: '/join' });
     const revoked = await sw.groups.revokeInvitation(req, 'invite');

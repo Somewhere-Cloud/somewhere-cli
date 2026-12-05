@@ -4,7 +4,8 @@ import type { APIRequestContext, APIResponse, BrowserContext, Locator, Page, Tes
 import { fixtureTestTarget } from './test-target.js';
 import { ApiClient } from './client.js';
 import { assertRefused, type RefusalClient } from './test-refusal.js';
-import { getToken, loadProjectConfig } from './config.js';
+import { loadProjectConfig } from './config.js';
+import { testingToken } from './claim-handoff.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, buildStorageState, createTestIdentities, expiryOf, messagesAfter, testAccessNeedsRefresh, type IssuedIdentity, type InboxMessage } from './test-identities.js';
 import { diagnostics, rememberSecrets, scrub, scrubTestErrors, describeError, timed, titled } from './test-diagnostics.js';
 import { mark as timelineMark, markProcessStart, span, trackPage } from './test-timeline.js';
@@ -126,7 +127,7 @@ function runner() {
       const linked = loadProjectConfig()?.project_id;
       if (!linked) throw new Error('Run somewhere test from a linked project folder.');
       const projectId: string = linked;
-      const client = new ApiClient(getToken());
+      const client = new ApiClient(await testingToken());
       const target = await timed(info, 'target snapshot', () => fixtureTestTarget(client, projectId));
       const { origin, host } = target;
       diagnostics(info).release = target.releaseId;
@@ -208,7 +209,7 @@ function runner() {
     anonymous: async ({ browser, _preview }, use, info) => {
       const projectId = loadProjectConfig()?.project_id;
       if (!projectId) throw new Error('Run from a linked project folder.');
-      const target = _preview ? _preview.target : await timed(info, 'target snapshot', () => fixtureTestTarget(new ApiClient(getToken()), projectId));
+      const target = _preview ? _preview.target : await timed(info, 'target snapshot', async () => fixtureTestTarget(new ApiClient(await testingToken()), projectId));
       const { origin } = target;
       diagnostics(info).release = target.releaseId;
       const context = await browser.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin } });
@@ -443,7 +444,7 @@ export async function data(client: APIRequestContext, table: string, request: Da
   if (!projectId) throw new Error('Use the data helper from a linked project folder.');
   let target = contextTargets.get(client);
   if (!target || target.projectId !== projectId) {
-    const load = fixtureTestTarget(new ApiClient(process.env.SW_TEST_TARGET ? null : getToken()), projectId).catch((error) => {
+    const load = (process.env.SW_TEST_TARGET ? Promise.resolve(null) : testingToken()).then((token) => fixtureTestTarget(new ApiClient(token), projectId)).catch((error) => {
       if (contextTargets.get(client)?.load === load) contextTargets.delete(client);
       throw error;
     });

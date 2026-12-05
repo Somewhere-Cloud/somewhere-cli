@@ -21,6 +21,7 @@ import {
   refusalContradictsProduction,
   type ActivePointer,
 } from '../lib/promote-outcome.js';
+import { formatReleasePrevious, type ReleasePrevious } from '../lib/release-previous.js';
 import { formatErrorReference } from '../lib/client.js';
 import {
   countFromResponse,
@@ -77,7 +78,7 @@ async function readActivePointer(client: ApiClient, projectId: string): Promise<
 }
 
 interface PromoteResult {
-  previous?: { version: number; rollback_available: boolean; message: string };
+  previous?: ReleasePrevious;
   version: number;
   files_promoted: number;
   /** Sent by newer platform versions; absent ones only carry has_functions. */
@@ -91,6 +92,8 @@ interface PromoteResult {
   data_note?: unknown;
   promoted_draft_id?: string;
   preview_session_id?: string;
+  /** What the promotion changed in the production database ("Database schema: …") and anything else to know. */
+  warnings?: unknown;
   preview_id?: string;
   active_release_id?: string;
   release_id?: string;
@@ -244,7 +247,7 @@ export function registerPromote(program: Command) {
           process.exit(1);
         }
         success(`Promoted v${r.version} (${formatPublishSurface(surface)})`);
-        if (r.previous) info(r.previous.message);
+        if (r.previous) info(formatReleasePrevious(r.previous, deployStateEntry ? undefined : projectId));
         // Name the preview session this version was promoted from, when known.
         const fromDraft = draftId ?? r.promoted_draft_id;
         if (fromDraft) info(dim(`Promoted from preview session ${teal(fromDraft)}`));
@@ -255,6 +258,10 @@ export function registerPromote(program: Command) {
         const removed = r.removed_functions ?? [];
         if (removed.length > 0) {
           warn(`Removed ${removed.length} production function(s) the preview did not include: ${removed.join(', ')}.`);
+        }
+        // The same schema lines deploy and preview print, now about production.
+        for (const line of Array.isArray(r.warnings) ? r.warnings : []) {
+          if (typeof line === 'string') (line.startsWith('Database schema: ') ? info : warn)(line);
         }
         // The app moved; the data did not. Said here, unprompted, because the
         // alternative is a developer discovering it by opening an empty

@@ -576,6 +576,21 @@ export class CliApiError extends Error {
   }
 }
 
+/** Translate the platform's agent guidance at the CLI refusal boundary. */
+export function cliRefusalGuidance(text: string): string {
+  const cli = cliInvocation();
+  return text
+    .replace(/docs\(\{\s*topic:\s*['"]([a-z0-9_.-]+)['"](?:,\s*section:\s*['"]([a-z0-9_.-]+)['"])?\s*\}\)/gi,
+      (_call, topic: string, section?: string) => `\`${cli} docs ${topic}${section ? ` --section ${section}` : ''}\``)
+    .replace(/support_ticket\(\{\s*message(?:\s*:\s*['"]\.\.\.['"])?\s*\}\)/g,
+      () => `\`${cli} call support_ticket '{"message":"Describe the problem"}'\``)
+    .replace(/support_ticket\(\{\s*ticket_id\s*\}\)/g,
+      () => `\`${cli} call support_ticket '{"ticket_id":"<ticket_id>"}'\``)
+    .replace(/feedback\(\{\s*project_id,\s*message\s*\}\)/g,
+      () => `\`${cli} feedback submit "Describe the problem" --project "project-id"\``)
+    .replace(/ \(or advisor\(\{ question \}\) over MCP\)/g, '');
+}
+
 /** Decode a platform refusal without assuming the success body of this route is JSON. */
 export function responseRefusal(
   status: number,
@@ -607,7 +622,7 @@ export function responseRefusal(
   };
   const { ok: _ok, error: rawCode, message: rawMessage, data, hint, retry, retry_after_ms, ...extra } = errBody;
   const error = typeof rawCode === 'string' && rawCode ? rawCode : undefined;
-  const message = typeof rawMessage === 'string' ? rawMessage : undefined;
+  const message = typeof rawMessage === 'string' ? cliRefusalGuidance(rawMessage) : undefined;
   const extraData = Object.keys(extra).length > 0 ? extra : undefined;
   // `retry` is the platform's own verdict and it is a TOP-LEVEL field
   // (worker errorResponse `opts.retry`), not part of `data`. It used to fall
@@ -640,7 +655,7 @@ export function responseRefusal(
       : message ?? 'Unknown error'),
     status,
     data ?? extraData,
-    typeof hint === 'string' ? hint : undefined,
+    typeof hint === 'string' ? cliRefusalGuidance(hint) : undefined,
     meta,
   );
 }

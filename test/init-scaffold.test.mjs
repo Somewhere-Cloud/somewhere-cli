@@ -174,8 +174,9 @@ test('minimal starter is a typed page, auth handler and test without sample data
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
   assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
   assert.match(agents, /After every deploy the platform runs its own smoke check/);
-  assert.match(agents, /use `openTestApp\(\{ preview: true \}\)` in `tests\/starter\.mjs`, and run `npm test`/);
-  assert.match(agents, /If you already use Playwright specs, run those with `somewhere test --preview`/);
+  // One way to test a preview: somewhere test --preview runs the starter's script too.
+  assert.match(agents, /test it with `somewhere test --preview`: it runs `tests\/starter\.mjs` and any Playwright specs against the preview/);
+  assert.doesNotMatch(agents, /preview: true/);
   assert.match(agents, /app\.refuse\(\[outsider, app\.signedOut\]/);
   assert.match(agents, /preserve edits when a late response arrives/);
   assert.doesNotMatch(agents, /tests\/app-check\.mjs|openAppTest|@playwright\/test/);

@@ -1818,7 +1818,9 @@ export function formatVerifyOutput(
     ? formatVerifyJourneyReport(report, path) : formatVerifyReport(report, path);
   try {
     const path = save(report);
-    return [...format(path), 'Set SOMEWHERE_CONFIG_DIR to change the default report location.', `Full report and screenshot links: ${path}`];
+    // The hint is for someone who has not chosen a location; once SOMEWHERE_CONFIG_DIR is set it says nothing new.
+    const hint = process.env.SOMEWHERE_CONFIG_DIR ? [] : ['Set SOMEWHERE_CONFIG_DIR to change the default report location.'];
+    return [...format(path), ...hint, `Full report and screenshot links: ${path}`];
   } catch {
     return ['Could not save the verification report; full screenshot links are shown below.', ...format()];
   }

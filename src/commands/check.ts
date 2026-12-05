@@ -10,6 +10,7 @@ import { collectFiles, formatBytes, sensitiveReferenceRefusal, type CollectedFil
 import { shellQuote } from '../lib/next-actions.js';
 import { printExcludedFiles, printSensitiveFiles } from './deploy.js';
 import { printSourceLint } from './lint.js';
+import { plural } from '../lib/plural.js';
 import type { SourceLintSnapshot } from '../lib/source-lint.js';
 import { MISSING_TSCONFIG_GUIDANCE } from './typecheck.js';
 import { announceNpxTypeScriptFetch, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
@@ -143,6 +144,11 @@ export function formatCheckRunResult(r: CheckRunResult): string[] {
   }
 
   const status = response.status;
+  // The run carries no signed-in user, so a route that needs one stops at its sign-in check.
+  if (status === 401) {
+    lines.push(yellow(`401: this route needs a signed-in user, and deploy-check --run sends none, so the handler did not run. Prove it as a signed-in test user in tests/starter.mjs (npm test after a deploy, or ${cliInvocation()} test --preview).`));
+    return lines;
+  }
   const color = status >= 500 ? red : status >= 400 ? yellow : green;
   lines.push(`${color(String(status || '—'))} ${dim(r.duration_ms !== undefined ? `${r.duration_ms}ms` : '')}`.trimEnd());
   lines.push(response.body);
@@ -164,7 +170,7 @@ export function checkRunExitCode(r: CheckRunResult): number {
  * clean compile says nothing about requests or user journeys. */
 export function formatCompileOnlySuccess(totalFiles: number, totalBytes: number, projectId: string): string[] {
   return [
-    `Platform compile passed. ${dim(`(${totalFiles} files, ${formatBytes(totalBytes)})`)}`,
+    `Platform compile passed. ${dim(`(${plural(totalFiles, 'file')}, ${formatBytes(totalBytes)})`)}`,
     dim('Runtime behavior, auth, data access, and user flows were not exercised.'),
     dim(`Unsure about a platform contract? Run \`${cliInvocation()} advisor "<question>"\`.`),
     `Next: deploy, run your app’s own tests with \`npm test\`, then read the platform checks with \`${cliInvocation()} test\`.`,
@@ -282,7 +288,7 @@ function reportLocalPreflight(result: LocalPreflightResult): void {
   const label = { source: 'Source intake', typecheck: 'TypeScript', platform_compile: 'Platform compile' };
   for (const step of result.checks) {
     const detail = step.name === 'source' && step.status === 'passed'
-      ? dim(` (${step.files} files, ${formatBytes(step.bytes ?? 0)})`)
+      ? dim(` (${plural(step.files ?? 0, 'file')}, ${formatBytes(step.bytes ?? 0)})`)
       : '';
     console.log(`  ${label[step.name]}: ${mark[step.status]}${detail}`);
     if (step.reason && step.status !== 'passed') info(dim(`    ${step.reason}`));
@@ -373,7 +379,7 @@ export function registerCheck(program: Command) {
         : ora(
           isRun
             ? `Checking handler ${opts.run} (server-side)...`
-            : `Dry-compiling ${totalFiles} files on the platform...`,
+            : `Dry-compiling ${plural(totalFiles, 'file')} on the platform...`,
         ).start();
 
       try {

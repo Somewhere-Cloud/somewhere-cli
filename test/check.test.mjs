@@ -320,3 +320,10 @@ test('deploy-check without a project runs locally, needs no login, and never cal
 });
 
 test.after(() => server.close());
+
+test('formatCheckRunResult: a route that needs sign-in is one line, not a bare 401', () => {
+  const lines = formatCheckRunResult({ response: { status: 401, headers: {}, body: '{"error":"UNAUTHORIZED"}' }, duration_ms: 0 });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /needs a signed-in user/);
+  assert.doesNotMatch(lines[0], /0ms/);
+});

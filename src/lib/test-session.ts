@@ -154,7 +154,8 @@ export class UserSession {
         const { data } = await uploaded.json() as { data: { size_bytes: number; content_type: string; version: number } };
         return Response.json({ ok: true, data: {
           id: link.id, name: link.name ?? name, size: data.size_bytes,
-          content_type: data.content_type, version: data.version, url: url(link.id),
+          // A public collection's file: the address a signed-out visitor loads, as the platform answers it.
+          content_type: data.content_type, version: data.version, url: link.public_url ?? url(link.id),
         } }, { status: uploaded.status });
       }
     }

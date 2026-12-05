@@ -21,6 +21,8 @@ export interface UploadLink {
   name?: string;
   url: string;
   multipart_url: string;
+  /** Present for a public collection: /storage and the encoded stored path. */
+  public_url?: string;
 }
 
 interface MultipartTransfer {

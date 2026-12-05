@@ -813,7 +813,7 @@ export function registerDeploy(program: Command) {
       const payloadBytes = [...sizes.values()].reduce((total, bytes) => total + bytes, 0);
       const limitBytes = MAX_INLINE_DEPLOY_BYTES;
       if (payloadBytes > limitBytes) {
-        const message = `This deploy contains ${(payloadBytes / 1024 ** 2).toFixed(1)} MiB of files. The inline limit is 20 MiB per deploy. Move large assets to file storage before deploying.`;
+        const message = `This deploy contains ${(payloadBytes / 1024 ** 2).toFixed(1)} MiB of files. The inline limit is ${limitBytes / 1024 ** 2} MiB per deploy. Move large assets to file storage before deploying.`;
         if (opts.json) printJsonError('DEPLOY_TOO_LARGE', message, { payload_bytes: payloadBytes, limit_bytes: limitBytes });
         else error(message);
         process.exit(1);

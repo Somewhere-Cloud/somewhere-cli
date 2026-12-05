@@ -18,6 +18,7 @@ import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
 import { API_BASE_URL } from './client.js';
 import { platformContractVerdict, type ContractVerdict } from './platform-contract.js';
 import { prepareDeclaredData, type LocalDeclaredData } from './declared-data.js';
+import { classifyKey, collectFiles, MAX_INLINE_DEPLOY_BYTES } from './files.js';
 import { CLI_VERSION } from './version.js';
 
 export interface TypeError {
@@ -426,7 +427,7 @@ export function deployTypecheckExclusions(projectDir: string): string[] {
  */
 export function runTypecheck(
   projectDir: string,
-  options: { installTypePackages?: TypePackageInstaller | false; apiBase?: string; deploy?: boolean } = {},
+  options: { installTypePackages?: TypePackageInstaller | false; apiBase?: string; deploy?: boolean; publishedFiles?: readonly string[] } = {},
 ): Promise<TypecheckResult> {
   // Contract drift is advisory; code diagnostics determine success.
   const contract = platformContractVerdict(options.apiBase ?? API_BASE_URL);
@@ -453,7 +454,7 @@ export function runTypecheck(
     ensureDeclaredTypePackages(projectDir, options.installTypePackages);
   }
   const { command, args, via } = resolveTsc(projectDir);
-  return runTypecheckWith(projectDir, command, args, via, declaredData, options.deploy === true).then(withContract);
+  return runTypecheckWith(projectDir, command, args, via, declaredData, options.deploy === true, options.publishedFiles).then(withContract);
 }
 
 /** Announce, on stderr so JSON on stdout is untouched, that TypeScript is
@@ -476,6 +477,7 @@ async function runTypecheckWith(
   via: TscInvocation['via'],
   declaredData: LocalDeclaredData | undefined,
   deploy: boolean,
+  publishedFiles: readonly string[] | undefined,
 ): Promise<TypecheckResult> {
   // --pretty false → stable, parseable one-line diagnostics regardless of TTY.
   const fullArgs = typecheckArgs(args);
@@ -487,7 +489,7 @@ async function runTypecheckWith(
   // no input it reads has changed since, the verdict is already known.
   const cache = deploy && via === 'project' ? join(projectDir, 'node_modules', '.cache', 'somewhere') : undefined;
   let passKey: string | undefined;
-  if (cache || declaredData || foreignDirectories.length || viteTypes.length) {
+  if (deploy || declaredData) {
     // TypeScript resolves JSONC, inherited configs and explicit files itself.
     // For deploy, check the app and its functions and leave provider folders out.
     const config = await runBounded(command, [...args, '--project', SCAFFOLD_TSCONFIG_FILENAME, '--showConfig'], projectDir);
@@ -497,12 +499,23 @@ async function runTypecheckWith(
         ...(config.error ? { spawnError: config.error.message } : {}) };
     }
     try {
-      const parsed = JSON.parse(config.stdout) as { files?: unknown };
+      const parsed = JSON.parse(config.stdout) as {
+        files?: unknown;
+        compilerOptions?: { allowJs?: boolean; checkJs?: boolean };
+      };
       if (!Array.isArray(parsed.files) || !parsed.files.every((file): file is string => typeof file === 'string')) {
         throw new Error('TypeScript did not return the project file list.');
       }
+      // The project's include list often covers src only. Add the functions
+      // the deploy actually uploads, using their original paths for diagnostics.
+      const allowJs = parsed.compilerOptions?.allowJs ?? parsed.compilerOptions?.checkJs;
+      const script = allowJs ? /\.(?:[cm]?[jt]s|[jt]sx)$/i : /\.(?:[cm]?ts|tsx)$/i;
+      const available = deploy
+        ? publishedFiles ?? collectFiles(projectDir, { readBinary: false, inlineFileLimitBytes: MAX_INLINE_DEPLOY_BYTES }).published
+        : [];
+      const functions = available.filter(file => script.test(file) && classifyKey(file).kind === 'function');
       const files = [...new Set([
-        ...parsed.files.filter(file => !foreignDirectories.some(dir => file.replaceAll('\\', '/').replace(/^\.\//, '').startsWith(dir))),
+        ...[...parsed.files, ...functions].filter(file => !foreignDirectories.some(dir => file.replaceAll('\\', '/').replace(/^\.\//, '').startsWith(dir))),
         ...viteTypes,
         ...(declaredData ? [relative(projectDir, declaredData.declarationPath)] : []),
         ...(declaredData?.filesDeclarationPath ? [relative(projectDir, declaredData.filesDeclarationPath)] : []),
@@ -515,7 +528,7 @@ async function runTypecheckWith(
           return { ok: true, errors: [], via, raw: '' };
         }
       }
-      if (declaredData || foreignDirectories.length || viteTypes.length) {
+      if (declaredData || foreignDirectories.length || viteTypes.length || functions.length) {
         overlay = join(projectDir, `.__somewhere_typecheck_${randomUUID()}.json`);
         writeFileSync(overlay, JSON.stringify({ extends: './' + SCAFFOLD_TSCONFIG_FILENAME, files, include: [], exclude: [] }));
         fullArgs[args.length + 1] = relative(projectDir, overlay);

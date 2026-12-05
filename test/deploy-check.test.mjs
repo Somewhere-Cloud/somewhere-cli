@@ -197,7 +197,7 @@ test('default typecheck checks uploaded routes outside tsconfig include and pres
   };
   const clean = check();
   assert.equal(clean.status, 0, JSON.stringify(clean.body));
-  assert.equal(clean.body.typescript, DEPLOY_CHECK_TYPESCRIPT_VERSION);
+  assert.equal(clean.body.via, 'npx');
   writeFileSync(join(dir, 'api/slots.ts'), route.replace('columns: []', "columns: ['id']"));
   const failed = check();
   assert.equal(failed.status, 1, JSON.stringify(failed.body));

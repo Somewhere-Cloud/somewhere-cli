@@ -33,7 +33,10 @@ test('agent resolves auth, and private-data keeps its notes table beside the age
     const tables = declaredData.declaredTablesFromFiles({ 'db/schema.ts': schema });
     for (const table of ['tasks', 'proposals']) {
       // The owner column is platform-managed: present on rows, absent from browser/caller inserts.
-      assert.match(tables, new RegExp(`"${table}": \\{\\n    row: \\{[^}]*"user_id": string \\};\\n    insert: \\{(?![^}]*user_id)`), `${features}: ${table} is owner()`);
+      const shape = new RegExp(`^  "${table}": \\{\\n((?:    [^\\n]*\\n)+)  \\};`, 'm').exec(tables)?.[1];
+      assert.ok(shape, `${features}: ${table} declaration exists`);
+      assert.match(shape, /^    row: \{[^}]*"user_id": string(?=[; }])/m, `${features}: ${table} rows include the owner`);
+      assert.match(shape, /^    insert: \{(?![^}]*"user_id")[^}]*\};$/m, `${features}: ${table} caller inserts omit the owner`);
     }
     assert.equal(/"notes":/.test(tables), features.includes('private-data'));
     assert.match(schema, /tool_call_id: text\(\{ unique: true \}\)/);

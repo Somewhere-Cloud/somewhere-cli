@@ -870,7 +870,7 @@ export function registerDeploy(program: Command) {
         process.stderr.write(`Still checking types before upload after ${formatDeployElapsed(performance.now() - typecheckStartedAt)}...\n`);
       }, deployHeartbeatMs()).unref() : undefined;
       const typecheck = checkingTypes
-        ? runTypecheck(targetDir, { deploy: true }).then(value => ({ value }), (error: unknown) => ({ error }))
+        ? runTypecheck(targetDir, { deploy: true, publishedFiles: collected.published }).then(value => ({ value }), (error: unknown) => ({ error }))
           .finally(() => {
             clearInterval(typecheckHeartbeat);
             typecheckMs = performance.now() - typecheckStartedAt;

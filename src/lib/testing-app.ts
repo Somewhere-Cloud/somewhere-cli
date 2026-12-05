@@ -18,6 +18,7 @@ import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { DataRequest, GroupsOperation } from './test-session.js';
 import { rememberSecrets, scrub } from './test-diagnostics.js';
+import { CODE_WAIT_MS, newestCode } from './test-inbox-code.js';
 import { CliApiError } from './client.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
@@ -71,7 +72,12 @@ export interface TestApp {
    *  failed, else 0. Calling it again retries only what is still unconfirmed. */
   done(): Promise<void>;
   inboxAddress(name?: string): string;
+  /** The messages to this test-inbox address that have arrived, waiting about 3 s for a new one. It does not wait
+   *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
+  /** The newest verification code mailed to this test-inbox address, waiting up to 25 s for one. It only reads the
+   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. */
+  verificationCode(email: string): Promise<string>;
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
@@ -124,6 +130,15 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   let lostCreates = 0;
   let routeWrites = 0;
   const open = () => { if (closed) throw new Error('This test app has already been cleaned up.'); };
+  // A test-inbox address of this app, and the time after which its mail is new to this test.
+  const inboxRecipient = (email: string) => {
+    const address = email.trim().toLowerCase();
+    const [local, domain, extra] = address.split('@');
+    if (!local || /\s/.test(local) || domain !== inboxDomain || extra !== undefined) {
+      throw new Error(`Use an address at ${inboxDomain} for this app’s test inbox.`);
+    }
+    return { address, since: managedRecipients.get(address)?.since ?? freshRecipients.get(address) ?? 0 };
+  };
   const results = new Results();
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
@@ -366,12 +381,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
     async testInbox(email) {
       open();
-      const address = email.trim().toLowerCase();
-      const [local, domain, extra] = address.split('@');
-      if (!local || /\s/.test(local) || domain !== inboxDomain || extra !== undefined) {
-        throw new Error(`Use an address at ${inboxDomain} for this app’s test inbox.`);
-      }
-      const since = managedRecipients.get(address)?.since ?? freshRecipients.get(address) ?? 0;
+      const { address, since } = inboxRecipient(email);
       const messages = await inbox.inbox(address, { since, ms: 3_000 });
       open();
       return messages.filter(message => Date.parse(message.created_at) > since).map(message => {
@@ -388,6 +398,14 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         }
         return { ...message, links: [...links] };
       });
+    },
+    async verificationCode(email) {
+      open();
+      const { address, since } = inboxRecipient(email);
+      const code = await newestCode((after, ms) => inbox.inbox(address, { since: after, ms }), message => Date.parse(message.created_at) > since, since,
+        () => `verificationCode: no verification code reached ${address} within ${CODE_WAIT_MS / 1000} s. Check that the app sent its verification email to this address.`);
+      open();
+      return code;
     },
     async signInWithLink(url) {
       open();

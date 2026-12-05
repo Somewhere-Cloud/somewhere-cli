@@ -9,7 +9,7 @@ import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MA
 import { loadTestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
-import { managedFileSession, UserSession } from './test-session.js';
+import { managedFileSession, UserSession, type ManagedUserSession } from './test-session.js';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
@@ -26,7 +26,7 @@ export interface TestActor extends Caller {
   email: string;
   /** App roles granted before users() returned. */
   roles: string[];
-  session: UserSession;
+  session: ManagedUserSession;
 }
 
 /** users() by name: `users('owner', 'member')`, or with roles: `users({ agent: { roles: ['staff'] }, customer: {} })`. */
@@ -122,7 +122,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const results = new Results();
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
-    const actor = { name, id, email, roles, session, ...callerOf(session, () => { routeWrites++; }) };
+    const actor = { name, id, email, roles, session: managedFileSession(session, root, id), ...callerOf(session, () => { routeWrites++; }) };
     // On kit users, expectRefused records PASS or FAIL like every other check, instead of passing silently.
     const refusedAs = session.expectRefused.bind(session) as (...args: unknown[]) => Promise<void>;
     (session as unknown as { expectRefused: (...args: unknown[]) => Promise<void> }).expectRefused = async (...args: unknown[]) => {
@@ -132,7 +132,6 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       catch (error) { results.check(`refused: ${name} ${what}${op}`, false, error); }
     };
     actors.add(actor);
-    managedFileSession(session, root, id);
     return actor;
   };
   const onCleanup = (label: string, action: () => Promise<void>) => {

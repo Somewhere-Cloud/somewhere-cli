@@ -6,7 +6,7 @@ import chokidar from 'chokidar';
 import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ora from '../lib/spinner.js';
-import { announceDeployCheckFetch, deployCheckTsc, runDeployCheck, type DeployCheckResult } from '../lib/deploy-check.js';
+import { announceDeployCheckFetch, runDeployCheck, type DeployCheckResult } from '../lib/deploy-check.js';
 import { IGNORE } from '../lib/files.js';
 import { AGENT_HOSTS, isAgentHost, runAgentHook } from '../lib/agent-hooks.js';
 import { bold, dim, error, info, printJson, red, success, teal, warn } from '../lib/output.js';
@@ -22,8 +22,8 @@ export function registerTypecheck(program: Command) {
   program
     .command('typecheck [dir]')
     .description(
-      'Run the same project TypeScript check as deploy, then check the files that will be uploaded. '
-        + 'Install the project dependencies first. Use --project or --deploy to run just one check.',
+      'Run the same local TypeScript check as deploy. Install project dependencies first. '
+        + 'Use --project to check the whole project, or --deploy for the platform reference check on deployable files.',
     )
     .option('--json', 'Print typecheck and platform source findings as JSON')
     .option('--deploy', 'Only run the platform reference check on deployable files')
@@ -71,61 +71,41 @@ export function registerTypecheck(program: Command) {
         process.exit(result.ok ? 0 : 1);
       }
 
-      if (opts.project && !existsSync(join(dir, 'tsconfig.json'))) {
+      if (!existsSync(join(dir, 'tsconfig.json'))) {
+        const message = opts.project ? MISSING_TSCONFIG_GUIDANCE
+          : `${MISSING_TSCONFIG_GUIDANCE} To run the platform reference check without a tsconfig, use \`${cliInvocation()} typecheck --deploy\`.`;
         if (opts.json) {
           printJson({
             ok: false,
             errors: [],
             via: typecheckCompilerSource(dir),
             raw: '',
-            spawnError: MISSING_TSCONFIG_GUIDANCE,
+            spawnError: message,
           });
           process.exit(1);
         }
-        error(MISSING_TSCONFIG_GUIDANCE);
+        error(message);
         process.exit(1);
       }
 
       // Read-only: a project whose dependencies are missing is
       // not checked (tsc would report the missing tree as code errors), and the
       // command never installs them itself.
-      const deployVia = deployCheckTsc(dir).command === process.execPath ? 'project' : 'npx';
-      const notInstalled = (via: TypecheckResult['via']): TypecheckResult | null => {
-        const missing = missingProjectDependencies(dir);
-        return missing.length
-          ? { ok: false, errors: [], via, raw: '', spawnError: missingTypecheckDependenciesMessage() }
-          : null;
-      };
       // Fetching TypeScript with npx is a network step: say so (on stderr)
       // right before a check that will fetch it.
       let announced = false;
       const check = async () => {
-        const checkProject = opts.project || existsSync(join(dir, 'tsconfig.json'));
-        const projectVia = checkProject ? typecheckCompilerSource(dir) : undefined;
-        const refused = notInstalled(projectVia ?? deployVia);
+        const projectVia = typecheckCompilerSource(dir);
+        const refused: TypecheckResult | null = missingProjectDependencies(dir).length
+          ? { ok: false, errors: [], via: projectVia, raw: '', spawnError: missingTypecheckDependenciesMessage() }
+          : null;
         if (!refused && !announced && projectVia === 'npx') {
           announced = true;
           announceNpxTypeScriptFetch(TYPECHECK_TYPESCRIPT_VERSION);
         }
         const spinner = opts.json || refused || opts.watch ? null
-          : ora(checkProject ? 'Checking project types...' : 'Checking deployable files...').start();
-        // The project check uses the project's compiler and options. The reference
-        // check uses the deploy compiler and a different set of inputs.
-        const [projectResult, checkedDeploy] = await Promise.all([
-          !refused && checkProject
-            ? runTypecheck(dir, { deploy: !opts.project })
-            : undefined,
-          !refused && !opts.project ? runDeployCheck(dir, announceDeployFetch) : undefined,
-        ]);
-        const deployResult = projectResult?.ok === false ? undefined : checkedDeploy;
-        const result: TypecheckResult & { typescript?: string } = deployResult ? {
-          ok: deployResult.ok,
-          errors: deployResult.findings,
-          via: deployVia,
-          raw: deployResult.error ?? '',
-          spawnError: deployResult.error,
-          typescript: deployResult.typescript,
-        } : refused ?? projectResult!;
+          : ora('Checking project types...').start();
+        const result = refused ?? await runTypecheck(dir, { deploy: !opts.project });
         spinner?.stop();
         const sourceLint = await lintProject(dir).then(report => ({
           ...report,
@@ -146,8 +126,7 @@ export function registerTypecheck(program: Command) {
           printJson({ ...result, contract: publicContractVerdict(result.contract), sourceLint: lintOutput });
         }
         else {
-          if (deployResult) reportDeployCheck(deployResult, 'Typecheck');
-          else reportTypecheck(result);
+          reportTypecheck(result);
           if ('error' in sourceLint) warn(`Source lint failed: ${sourceLint.error}`);
           else printLintFindings(sourceLint);
           if (refusedFilters) error(`${refusedFilters} data filter${refusedFilters === 1 ? '' : 's'} the platform refuses live (somewhere/data-filter above).`);

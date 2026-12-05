@@ -319,7 +319,7 @@ export function formatStaleBaseExplanation(
     '',
     'Next steps:',
     `  Run \`${cliInvocation()} pull\` to bring the latest deployed source into this directory, review it, then deploy again.`,
-    `  Run \`${cliInvocation()} deploy --force\` to overwrite those remote changes intentionally.`,
+    `  Run \`${cliInvocation()} deploy --force --yes\` to overwrite those remote changes intentionally.`,
   ].filter((line): line is string => line !== null).join('\n');
 }
 
@@ -415,7 +415,7 @@ export function formatStaleReleaseBaseExplanation(
     own
       ? `Next step: run \`${cliInvocation()} pull\` to bring this folder to live (local-only files are kept), or \`${cliInvocation()} restore ${d.base_version ?? '<version>'}\` to make ${folder} live again.`
       : `Next step: run \`${cliInvocation()} pull\`. It brings the published files up to live, keeps your edits to other files, and stops if you both changed the same file so you can reconcile it. Then deploy again.`,
-    `Use \`${cliInvocation()} deploy --force\` only to replace live source in the selected scope with this folder, which can overwrite or remove someone else’s changes.`,
+    `Use \`${cliInvocation()} deploy --force --yes\` only to replace live source in the selected scope with this folder, which can overwrite or remove someone else’s changes.`,
   ].filter((line): line is string => line !== null).join('\n');
 }
 
@@ -433,7 +433,7 @@ export function formatAmbiguousRetryStaleExplanation(transportFailure: string): 
     '',
     'Next steps:',
     `  Check the live release before deploying again: run \`${cliInvocation()} pull\` into a separate folder (or open the dashboard) and compare it with your changes.`,
-    `  If your changes are live, you are done. If they are not, deploy again from the pulled source, or run \`${cliInvocation()} deploy --force\` to replace the live release intentionally.`,
+    `  If your changes are live, you are done. If they are not, deploy again from the pulled source, or run \`${cliInvocation()} deploy --force --yes\` to replace the live release intentionally.`,
   ].join('\n');
 }
 
@@ -497,7 +497,7 @@ export function formatBaseRequiredExplanation(): string {
     '',
     'Next steps:',
     `  Run \`${cliInvocation()} pull\` to start from the current version, re-apply your changes, then deploy again.`,
-    `  Run \`${cliInvocation()} deploy --force\` to replace the current version with this folder intentionally.`,
+    `  Run \`${cliInvocation()} deploy --force --yes\` to replace the current version with this folder intentionally.`,
   ].join('\n');
 }
 
@@ -1307,11 +1307,7 @@ export function registerDeploy(program: Command) {
         inventory.static_files.sort((a, b) => a.localeCompare(b));
       }
 
-      if (spinner) {
-        spinner.text = opts.dryRun
-          ? `Checking ${totalFiles} files...`
-          : `Deploying ${totalFiles} files...`;
-      }
+      if (spinner) spinner.text = checkingTypes ? 'Checking types...' : 'Preparing files...';
 
       // The platform answered the deploy (or dry run); a later failure is not
       // a refused deploy, so it never gets the relink advice below.
@@ -1422,6 +1418,9 @@ export function registerDeploy(program: Command) {
             return;
           }
           warn('Proceeding with type errors (--allow-type-errors).');
+        }
+        if (spinner) {
+          spinner.text = opts.dryRun ? `Checking ${totalFiles} files...` : `Deploying ${totalFiles} files...`;
         }
         if (opts.dryRun) {
           if (!opts.json) {

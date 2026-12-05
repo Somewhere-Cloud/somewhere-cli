@@ -51,6 +51,19 @@ function linkedDir() {
   return dir;
 }
 
+test('db migrate names the shell command for the migration tool', async () => {
+  const HOME = home();
+  const cwd = linkedDir();
+  const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
+  const args = ['db', 'migrate', 'CREATE TABLE fixture (id INTEGER PRIMARY KEY)'];
+  const plain = await run(args, { cwd, env, stdin: '' });
+  assert.equal(plain.status, 1);
+  assert.match(plain.stderr, /somewhere call db_migrate '\{"sql":"CREATE TABLE raw_items/);
+  const json = await run([...args, '--json'], { cwd, env, stdin: '' });
+  assert.equal(json.status, 1);
+  assert.match(json.stdout + json.stderr, /somewhere call db_migrate/);
+});
+
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');

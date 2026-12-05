@@ -248,7 +248,7 @@ test('stale-base refusal copy names files, source, time, and next steps', () => 
     '',
     'Next steps:',
     '  Run `somewhere pull` to bring the latest deployed source into this directory, review it, then deploy again.',
-    '  Run `somewhere deploy --force` to overwrite those remote changes intentionally.',
+    '  Run `somewhere deploy --force --yes` to overwrite those remote changes intentionally.',
   ].join('\n'));
 });
 
@@ -639,7 +639,7 @@ test('409 STALE_BASE renders a refusal instead of falling through to a generic e
       /This project changed since your last deploy from this machine — 2 files edited via the dashboard editor 2 hours ago: index\.html, about\.html\. Your deploy was NOT applied\./,
     );
     assert.match(result.stderr, /Run `somewhere pull`/);
-    assert.match(result.stderr, /Run `somewhere deploy --force`/);
+    assert.match(result.stderr, /Run `somewhere deploy --force --yes`/);
     assert.doesNotMatch(result.stderr, /\[STALE_BASE/);
   });
 });

@@ -79,7 +79,9 @@ const UNKNOWN_COMMAND_HINTS = new Map([
 
 function unknownCommandHint(message: string, rootCommand: string | undefined): string {
   const unknown = /^error: unknown command '([^']+)'/.exec(message)?.[1] ?? undefined;
-  const usage = unknown && unknown === rootCommand ? UNKNOWN_COMMAND_HINTS.get(unknown) : undefined;
+  const usage = rootCommand === 'db' && unknown === 'migrate'
+    ? `call db_migrate '{"sql":"CREATE TABLE raw_items (id INTEGER PRIMARY KEY)"}'`
+    : unknown && unknown === rootCommand ? UNKNOWN_COMMAND_HINTS.get(unknown) : undefined;
   return usage ? `${message.trimEnd()}\nRun \`${cliInvocation()} ${usage}\`.\n` : message;
 }
 

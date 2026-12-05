@@ -337,7 +337,8 @@ export function registerPreview(program: Command) {
         + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
         + 'built-in teams work with the preview\'s own users (invitations are captured). '
         + `Test it with \`${cliInvocation()} test --preview\`: it runs your tests/*.mjs scripts (the starter's tests/starter.mjs) and Playwright specs against the preview. `
-        + 'Schedules, rooms and AI run on the live app '
+        + 'Schedules, rooms, saved AI conversations and AI user memory run on the live app; other AI calls run in the preview '
+        + 'and count toward the same monthly AI cap '
         + `(${cliInvocation()} docs dev-environments lists what runs in production). `
         + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '
         + 'The plans that include it are listed at https://somewhere.cloud/pricing; '

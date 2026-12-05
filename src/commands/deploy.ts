@@ -2280,13 +2280,12 @@ async function callDeployWithRetry<T>(
       // connection that never opened sent nothing.
       transportFailure = outcomeUnknown(err) ? (err as CliApiError).code : null;
       const waitMs = retryWaitMs(err);
-      if (!opts.json) {
-        opts.spinner?.stop();
-        warn(
-          `${opts.dryRun ? 'Deploy check' : 'Deploy'} ${retryReason(err)} after ${formatDeployElapsed(Date.now() - startedAt)}; retrying once${waitMs ? ` in ${Math.round(waitMs / 1000)}s` : ''}.`,
-        );
-        opts.spinner?.start(`${opts.baseText} (retry 2/2)`);
-      }
+      const reference = err instanceof CliApiError ? formatErrorReference(err.meta) : null;
+      if (!opts.json) opts.spinner?.stop();
+      warn(
+        `${opts.dryRun ? 'Deploy check' : 'Deploy'} ${retryReason(err)} after ${formatDeployElapsed(Date.now() - startedAt)}; retrying once${waitMs ? ` in ${Math.round(waitMs / 1000)}s` : ''}.${reference ? ` Reference: ${reference}.` : ''}`,
+      );
+      if (!opts.json) opts.spinner?.start(`${opts.baseText} (retry 2/2)`);
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       if (!opts.dryRun) body.deploy_attempt_id = crypto.randomUUID();
       attempt++;
@@ -2398,9 +2397,8 @@ function retryReason(err: unknown): string {
   if (!(err instanceof CliApiError)) return 'failed';
   if (err.code === 'TIMEOUT') return 'timed out';
   if (err.code === 'SERVER_SLOW') return 'stalled waiting for the server';
-  if (err.code === 'NETWORK_ERROR') return 'lost the connection';
-  if (err.meta.retry === true) return `was refused with a retryable failure (${err.code})`;
-  return 'failed';
+  if (err.code === 'NETWORK_ERROR') return 'lost the connection (NETWORK_ERROR)';
+  return `was refused with a retryable failure (${err.code})`;
 }
 
 function startDeployHeartbeat(

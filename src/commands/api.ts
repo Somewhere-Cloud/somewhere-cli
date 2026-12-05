@@ -4,7 +4,7 @@ import { Command } from 'commander';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
-import { ApiClient, CliApiError, incompleteResponseFailure, LONG_CALL_TIMEOUT_MS, API_BASE_URL } from '../lib/client.js';
+import { ApiClient, CliApiError, cliRefusalGuidance, incompleteResponseFailure, LONG_CALL_TIMEOUT_MS, API_BASE_URL } from '../lib/client.js';
 import { getToken } from '../lib/config.js';
 import { operationLabel } from '../lib/repro-packet.js';
 import { error, noteFailure, platformErrorEnvelope, printJson, printSupportPacketRecovery } from '../lib/output.js';
@@ -152,7 +152,7 @@ export function registerApi(program: Command) {
           printJson({
             ok: false,
             error: payload.error ?? 'UNKNOWN',
-            message: payload.message ?? 'Unknown error',
+            message: cliRefusalGuidance(payload.message ?? 'Unknown error'),
             status: response.status,
           });
           capture(responseFailure(response.status, name => response.headers.get(name), payload));

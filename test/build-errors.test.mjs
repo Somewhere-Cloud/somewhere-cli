@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localCodeFrame, isBuildError, buildErrorSummary } from '../dist/lib/build-errors.js';
-import { CliApiError } from '../dist/lib/client.js';
+import { localCodeFrame, isBuildError, buildErrorSummary, renderBuildError } from '../dist/lib/build-errors.js';
+import { CliApiError, responseRefusal } from '../dist/lib/client.js';
+import { platformToolErrorFromText } from '../dist/lib/platform-tools.js';
 
 const SRC = ['const a = 1;', 'const b = 2;', 'const c = ;', 'const d = 4;', 'const e = 5;'].join('\n');
 
@@ -43,4 +44,34 @@ test('parseBundleErrorText extracts esbuild diagnostics', async () => {
   assert.equal(parsed.length, 2);
   assert.deepEqual(parsed[0], { file: 'src/App.tsx', line: 2, column: 19, message: 'Unexpected ";"' });
   assert.equal(parsed[1].file, 'src/other.ts');
+});
+
+test('build refusal prints CLI commands and the request reference', (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const warn = t.mock.method(console, 'error', () => {});
+  const hint = "Usage details: docs({ topic: 'deploy' }). Platform bug reports: support_ticket({ message }) returns a ticket_id, and support_ticket({ ticket_id }) returns its response.";
+  const body = { error: 'BUILD_ERROR', message: 'Build failed.', data: { file: 'api/broken.ts', line: 2, column: 28, error: 'Could not resolve a fixture import' }, hint };
+  const headers = { 'x-request-id': 'fixture-request-id', 'x-trace-id': 'fixture-trace-id' };
+  const refusal = responseRefusal(400, JSON.stringify(body), (name) => headers[name]);
+  assert.equal(renderBuildError(refusal, process.cwd()), true);
+  const output = [...log.mock.calls, ...warn.mock.calls].flatMap(call => call.arguments).join('\n');
+  assert.match(output, /somewhere docs deploy/);
+  assert.match(output, /somewhere call support_ticket/);
+  assert.match(output, /request fixture-request-id · trace fixture-trace-id/);
+  assert.doesNotMatch(output, /(?:docs|support_ticket)\(\{/);
+});
+
+test('generic REST and connector refusals both translate advice at the CLI boundary', () => {
+  const body = {
+    error: 'FORBIDDEN', message: "See docs({ topic: 'sw.auth', section: 'sign-in' }).",
+    hint: 'Platform bug reports: support_ticket({ message }). App feedback: feedback({ project_id, message }).',
+  };
+  const text = JSON.stringify(body);
+  const rest = responseRefusal(403, text, () => null);
+  const tool = platformToolErrorFromText('feedback', text);
+  assert.match(rest.message, /somewhere docs sw.auth --section sign-in/);
+  assert.match(tool.message, /somewhere docs sw.auth --section sign-in/);
+  assert.match(rest.hint, /somewhere call support_ticket/);
+  assert.match(rest.hint, /somewhere feedback submit/);
+  assert.equal(tool.hint, rest.hint);
 });

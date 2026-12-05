@@ -1,5 +1,5 @@
 import { CLI_PACKAGE_ROOT } from './package-root.js';
-import { createRequire } from 'node:module';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { genericLint, type GenericLintResult } from './generic-lint.js';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -32,6 +32,17 @@ export interface SourceLintSnapshot {
 interface SourceLintVendor {
   lintSourceSnapshot(files: Record<string, string>, functions: Record<string, string>): Promise<SourceLintSnapshot>;
 }
+interface DeployRefusalVendor {
+  /** The deploy's source-only refusals (platform static-release-refusal.ts), in the deploy's words. */
+  localSourceRefusal?(schemaSource: string | undefined, functions: Record<string, string>, written?: Record<string, string>): { code: string; message: string } | null;
+}
+/** A refusal `deploy` gives this source before it changes anything, found locally with the same rules. */
+export interface DeployRefusal {
+  code: string;
+  message: string;
+  file: string;
+  line: number;
+}
 export interface LocalLintResult extends SourceLintSnapshot {
   ok: boolean;
   duration_ms: number;
@@ -40,6 +51,10 @@ export interface LocalLintResult extends SourceLintSnapshot {
   generic: GenericLintResult;
   /** This CLI's consumer contract against the platform's last announced one. */
   contract: ContractVerdict;
+  /** What `deploy` would refuse from this source alone (live lists, private tables, bindings); null when nothing. */
+  deploy_refusal: DeployRefusal | null;
+  /** Why that pass did not run over this source, when it did not. */
+  deploy_refusal_skipped?: string;
 }
 
 /** Same collector as deploy, same rule source as the platform. No installs,
@@ -54,6 +69,7 @@ export async function lintProject(directory: string, options: { generic?: boolea
   const require = createRequire(CLI_PACKAGE_ROOT);
   const vendor = require('./runtime/source-lint.cjs') as SourceLintVendor;
   const report = await vendor.lintSourceSnapshot(collected.files, collected.functions);
+  const refusal = deployRefusal(require('./runtime/declared-data.cjs') as DeployRefusalVendor, collected.files['db/schema.ts'], collected.functions);
   const generic: GenericLintResult = options.generic ? genericLint(directory) : { status: 'not-requested', findings: [] };
   return {
     ...report,
@@ -65,7 +81,41 @@ export async function lintProject(directory: string, options: { generic?: boolea
     skipped: collected.skipped,
     generic,
     contract,
+    ...refusal,
   };
+}
+
+/**
+ * The deploy refuses some sources before it changes anything, from the source alone. Run that pass here with
+ * the platform's rules: functions as the deploy compiles them (types removed) and as written, so the refusal
+ * names the same file and line.
+ */
+function deployRefusal(vendor: DeployRefusalVendor, schemaSource: string | undefined, functions: Record<string, string>): Pick<LocalLintResult, 'deploy_refusal' | 'deploy_refusal_skipped'> {
+  if (!vendor.localSourceRefusal) return { deploy_refusal: null, deploy_refusal_skipped: 'this CLI\'s platform rules predate the deploy\'s source pass' };
+  if (schemaSource === undefined) return { deploy_refusal: null };
+  const compiled: Record<string, string> = {};
+  for (const [path, source] of Object.entries(functions)) {
+    if (!/\.ts$/i.test(path)) { compiled[path] = source; continue; }
+    // A file that does not parse is the type check's to report.
+    try { compiled[path] = quietly(() => stripTypeScriptTypes(source, { mode: 'transform' })); }
+    catch (failure) { return { deploy_refusal: null, deploy_refusal_skipped: `${path}: ${failure instanceof Error ? failure.message : String(failure)}` }; }
+  }
+  const refusal = vendor.localSourceRefusal(schemaSource, compiled, functions);
+  if (!refusal) return { deploy_refusal: null };
+  // The first place the refusal names (a refusal of several live lists names each, in order).
+  const at = / \(([^,()]+), line (\d+)\)/.exec(refusal.message);
+  return { deploy_refusal: { ...refusal, file: at?.[1] ?? 'db/schema.ts', line: at ? Number(at[2]) : 1 } };
+}
+
+/** Node marks its type stripper experimental and says so once on stderr; that note is not the user's to read. */
+function quietly<T>(run: () => T): T {
+  const emit = process.emitWarning;
+  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+    const kind = typeof rest[0] === 'string' ? rest[0] : (rest[0] as { type?: string } | undefined)?.type;
+    if (kind === 'ExperimentalWarning') return;
+    (emit as (...args: unknown[]) => void).call(process, warning, ...rest);
+  }) as typeof process.emitWarning;
+  try { return run(); } finally { process.emitWarning = emit; }
 }
 
 

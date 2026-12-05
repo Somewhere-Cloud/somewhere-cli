@@ -1,5 +1,5 @@
 {
-  "source_commit": "64a0abef8aa6eb9f4022f4a1903e2d8c23bec48a",
+  "source_commit": "f7f4c3fcd99dcaba5dae594d32928dcc024d2685",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",

@@ -7,6 +7,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -44,12 +46,14 @@ const COMBINATIONS = [
   ['magic-link,private-data', 'styled'],
 ];
 
-function tempDir(prefix = 'somewhere-init-features-') {
-  return mkdtempSync(join(tmpdir(), prefix));
+function tempDir(t, prefix = 'somewhere-init-features-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
-function generate(features, ui, appName = 'Fieldbook') {
-  const dir = tempDir();
+function generate(t, features, ui, appName = 'Fieldbook') {
+  const dir = tempDir(t);
   const selection = resolveInitSelection(features, ui);
   const result = writeInitScaffold(dir, createFeatureTemplate(selection, { appName }));
   return { dir, selection, result, read: (path) => readFileSync(join(dir, path), 'utf8') };
@@ -133,9 +137,9 @@ test('catalog is machine-readable and lists module files from the generator', ()
 
 // ------------------------------------------------------------ generated files
 
-test('every combination separates types, services, hooks, pages and presentational UI', () => {
+test('every combination separates types, services, hooks, pages and presentational UI', (t) => {
   for (const [features, ui] of COMBINATIONS) {
-    const { dir, result, read } = generate(features, ui);
+    const { dir, result, read } = generate(t, features, ui);
     const files = result.created;
     const label = `${features}/${ui}`;
     for (const path of [
@@ -179,9 +183,9 @@ test('every combination separates types, services, hooks, pages and presentation
   }
 });
 
-test('views take props only, and both UI modes share pages, hooks and view signatures', () => {
-  const styled = generate('auth,magic-link,private-data,agent', 'styled');
-  const plain = generate('auth,magic-link,private-data,agent', 'headless');
+test('views take props only, and both UI modes share pages, hooks and view signatures', (t) => {
+  const styled = generate(t, 'auth,magic-link,private-data,agent', 'styled');
+  const plain = generate(t, 'auth,magic-link,private-data,agent', 'headless');
   for (const path of styled.result.created.filter((p) => /^(src\/(pages|auth|data|services)\/|types\/|src\/App|src\/routes)/.test(p))) {
     assert.equal(plain.read(path), styled.read(path), `${path} is shared`);
   }
@@ -210,9 +214,9 @@ test('views take props only, and both UI modes share pages, hooks and view signa
   }
 });
 
-test('a submit always reaches the app: starter forms and kit controls never let the browser block it', () => {
+test('a submit always reaches the app: starter forms and kit controls never let the browser block it', (t) => {
   for (const [features, ui] of COMBINATIONS) {
-    const { result, read } = generate(features, ui);
+    const { result, read } = generate(t, features, ui);
     for (const path of result.created.filter((p) => p.endsWith('.tsx'))) {
       for (const [form] of read(path).matchAll(/<form\b(?:=>|[^>])*>/g)) assert.match(form, /\bnoValidate\b/, `${features}/${ui} ${path}: ${form}`);
     }
@@ -224,10 +228,10 @@ test('a submit always reaches the app: starter forms and kit controls never let 
   }
 });
 
-test('every auth starter routes /auth/magic before the gate; magic-link adds only the link form', () => {
+test('every auth starter routes /auth/magic before the gate; magic-link adds only the link form', (t) => {
   for (const ui of ['styled', 'headless']) {
-    const plain = generate('auth', ui);
-    const magic = generate('magic-link', ui);
+    const plain = generate(t, 'auth', ui);
+    const magic = generate(t, 'magic-link', ui);
     assert.deepEqual(magic.selection.modules, ['auth', 'magic-link']);
     for (const starter of [plain, magic]) {
       const app = starter.read('src/App.tsx');
@@ -266,9 +270,9 @@ test('every auth starter routes /auth/magic before the gate; magic-link adds onl
   }
 });
 
-test('social sign-in carries the provider to /auth/callback, so GitHub and Discord codes are exchanged with their own provider (reviewer B1)', () => {
+test('social sign-in carries the provider to /auth/callback, so GitHub and Discord codes are exchanged with their own provider (reviewer B1)', (t) => {
   for (const ui of ['styled', 'headless']) {
-    const starter = generate('auth', ui);
+    const starter = generate(t, 'auth', ui);
     const hook = starter.read('src/auth/useProviderSignIn.ts');
     assert.match(hook, /window\.location\.origin \+ '\/auth\/callback\?provider=' \+ provider/, `${ui}: the redirect URI names the provider`);
     const callback = starter.read('src/pages/AuthCallbackPage.tsx');
@@ -289,9 +293,9 @@ test('social sign-in carries the provider to /auth/callback, so GitHub and Disco
   }
 });
 
-test('index.html escapes the app name for text and for the description attribute', () => {
+test('index.html escapes the app name for text and for the description attribute', (t) => {
   for (const ui of ['styled', 'headless']) {
-    const starter = generate('auth', ui, 'Tom & Jerry <b>"quoted"</b>');
+    const starter = generate(t, 'auth', ui, 'Tom & Jerry <b>"quoted"</b>');
     const html = starter.read('index.html');
     assert.match(html, /<title>Tom &amp; Jerry &lt;b&gt;&quot;quoted&quot;&lt;\/b&gt;<\/title>/);
     assert.match(html, /<meta name="description" content="Tom &amp; Jerry &lt;b&gt;&quot;quoted&quot;&lt;\/b&gt;" \/>/);
@@ -300,9 +304,9 @@ test('index.html escapes the app name for text and for the description attribute
   }
 });
 
-test('every auth starter ships password reset: the sign-in link, both pages and both functions', () => {
+test('every auth starter ships password reset: the sign-in link, both pages and both functions', (t) => {
   for (const ui of ['styled', 'headless']) {
-    const starter = generate('auth', ui);
+    const starter = generate(t, 'auth', ui);
     assert.match(starter.read('src/ui/AuthCard.tsx'), /href="\/forgot-password">Forgot password\?</);
     assert.match(starter.read('api/forgot-password.ts'), /sw\.auth\.forgot\(\{ email: body\.email \}\)/);
     assert.match(starter.read('api/reset-password.ts'), /sw\.auth\.reset\(\{ token: body\.token, new_password: body\.new_password \}\)/);
@@ -316,9 +320,9 @@ test('every auth starter ships password reset: the sign-in link, both pages and 
   }
 });
 
-test('every auth starter verifies email through the packaged route, with no token in page code', () => {
+test('every auth starter verifies email through the packaged route, with no token in page code', (t) => {
   for (const ui of ['styled', 'headless']) {
-    const starter = generate('auth', ui);
+    const starter = generate(t, 'auth', ui);
     const hook = starter.read('src/auth/useEmailVerification.ts');
     assert.match(hook, /auth\.emailVerified\(\)/);
     assert.match(hook, /auth\.requestEmailVerification\(\)/);
@@ -333,8 +337,8 @@ test('every auth starter verifies email through the packaged route, with no toke
   assert.throws(() => resolveInitSelection('verify-email'), /Unknown --features verify-email/, 'verification is not a separate module');
 });
 
-test('the magic-link landing follows only a same-origin redirect_uri', async () => {
-  const { read } = generate('magic-link', 'styled');
+test('the magic-link landing follows only a same-origin redirect_uri', async (t) => {
+  const { read } = generate(t, 'magic-link', 'styled');
   const ts = createRequire(import.meta.url)('typescript');
   const source = read('src/auth/magic-link.ts');
   const fn = source.slice(source.indexOf('export function landingTarget'), source.indexOf('export function useMagicLinkLanding'));
@@ -350,8 +354,8 @@ test('the magic-link landing follows only a same-origin redirect_uri', async () 
   }
 });
 
-test('private-data schema compiles through the platform parser to an owner() table', () => {
-  const { read } = generate('private-data', 'styled');
+test('private-data schema compiles through the platform parser to an owner() table', (t) => {
+  const { read } = generate(t, 'private-data', 'styled');
   const schema = read('db/schema.ts');
   const client = declaredData.generateFromFiles({ 'db/schema.ts': schema });
   assert.ok(client, 'the schema declares client permissions');
@@ -366,8 +370,8 @@ test('private-data schema compiles through the platform parser to an owner() tab
   assert.doesNotMatch(schema, /publicRead: true|shared\(\)|serverOnly\(\)/);
 });
 
-test('notes service validates, reports zero-change updates and maps a vanished row', async () => {
-  const { dir } = generate('private-data', 'headless');
+test('notes service validates, reports zero-change updates and maps a vanished row', async (t) => {
+  const { dir } = generate(t, 'private-data', 'headless');
   const ts = (await import('typescript')).default;
   const calls = [];
   const rows = new Map([[1, { id: 1, title: 'Supplies', body: 'Rope' }]]);
@@ -443,17 +447,24 @@ test('notes service validates, reports zero-change updates and maps a vanished r
 // published SDK the starter pins. SOMEWHERE_TEST_SDK_TARBALL points it at a
 // local `npm pack` instead (an SDK change that is not published yet).
 const sdkTarball = process.env.SOMEWHERE_TEST_SDK_TARBALL;
-test('every combination typechecks against the SDK and the generated somewhere:data declaration', async () => {
+test('every combination typechecks against the SDK and the generated somewhere:data declaration', async (t) => {
+  const installs = new Map();
   for (const [features, ui] of COMBINATIONS) {
-    const { dir } = generate(features, ui);
+    const { dir } = generate(t, features, ui);
+    const pkgPath = join(dir, 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
     if (sdkTarball) {
-      const pkgPath = join(dir, 'package.json');
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
       pkg.dependencies['@somewhere-cloud/sdk'] = `file:${sdkTarball}`;
       writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
     }
+    // Keep each scaffold isolated, but reuse the real install for identical dependency manifests.
+    const manifest = JSON.stringify([pkg.dependencies, pkg.devDependencies]);
+    const nodeModules = join(dir, 'node_modules');
+    const installed = installs.get(manifest);
+    if (installed) symlinkSync(installed, nodeModules, 'junction');
     const result = await runTypecheck(dir, { installTypePackages: installStarterDependencies });
     assert.equal(result.ok, true, `${features}/${ui}\n${result.raw}`);
+    if (!installed && existsSync(nodeModules)) installs.set(manifest, nodeModules);
     // Runtime types are always generated; somewhere:data only with a schema.
     assert.equal(/declare module "somewhere:data"/.test(readFileSync(join(dir, 'src/__somewhere_data.d.ts'), 'utf8')), features.includes('private-data'));
 
@@ -493,8 +504,8 @@ await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
 const apiUrl = `http://127.0.0.1:${api.address().port}`;
 test.after(() => api.close());
 
-function cli(args, cwd, { signedIn = true } = {}) {
-  const configDir = tempDir('somewhere-init-features-config-');
+function cli(t, args, cwd, { signedIn = true } = {}) {
+  const configDir = tempDir(t, 'somewhere-init-features-config-');
   if (signedIn) writeFileSync(join(configDir, 'config.json'), JSON.stringify({ token: 'smt_fixture_not_real' }));
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cliBin, 'init', ...args], {
@@ -510,10 +521,10 @@ function cli(args, cwd, { signedIn = true } = {}) {
   });
 }
 
-test('--catalog --json needs no login, makes no request and writes nothing', async () => {
+test('--catalog --json needs no login, makes no request and writes nothing', async (t) => {
   requests = [];
-  const dir = tempDir();
-  const run = await cli(['--catalog', '--json'], dir, { signedIn: false });
+  const dir = tempDir(t);
+  const run = await cli(t, ['--catalog', '--json'], dir, { signedIn: false });
   assert.equal(run.status, 0, run.stderr);
   const catalog = JSON.parse(run.stdout);
   assert.deepEqual(catalog.modules.map((m) => m.id), ['auth', 'magic-link', 'private-data', 'agent']);
@@ -521,10 +532,10 @@ test('--catalog --json needs no login, makes no request and writes nothing', asy
   assert.deepEqual(requests, []);
 });
 
-test('--dry-run resolves requirements and prints the plan without login, requests or writes', async () => {
+test('--dry-run resolves requirements and prints the plan without login, requests or writes', async (t) => {
   requests = [];
-  const dir = tempDir();
-  const run = await cli(['--features', 'private-data', '--ui', 'headless', '--dry-run', '--json'], dir, { signedIn: false });
+  const dir = tempDir(t);
+  const run = await cli(t, ['--features', 'private-data', '--ui', 'headless', '--dry-run', '--json'], dir, { signedIn: false });
   assert.equal(run.status, 0, run.stderr);
   const plan = JSON.parse(run.stdout);
   assert.equal(plan.dry_run, true);
@@ -536,7 +547,7 @@ test('--dry-run resolves requirements and prints the plan without login, request
   assert.deepEqual(requests, []);
 });
 
-test('invalid and conflicting selections exit 2 before any request, even when signed in', async () => {
+test('invalid and conflicting selections exit 2 before any request, even when signed in', async (t) => {
   const cases = [
     [['--name', 'x', '--features', 'auth,payments'], /Unknown --features payments/],
     [['--name', 'x', '--features', 'auth', '--ui', 'fancy'], /Unknown --ui fancy/],
@@ -551,8 +562,8 @@ test('invalid and conflicting selections exit 2 before any request, even when si
   ];
   for (const [args, message] of cases) {
     requests = [];
-    const dir = tempDir();
-    const run = await cli([...args, '--json'], dir);
+    const dir = tempDir(t);
+    const run = await cli(t, [...args, '--json'], dir);
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stdout}${run.stderr}`);
     assert.match(run.stderr + run.stdout, message, args.join(' '));
     assert.deepEqual(readdirSync(dir), [], args.join(' '));
@@ -560,11 +571,11 @@ test('invalid and conflicting selections exit 2 before any request, even when si
   }
 });
 
-test('an occupied directory is refused before the project is created and left untouched', async () => {
+test('an occupied directory is refused before the project is created and left untouched', async (t) => {
   requests = [];
-  const dir = tempDir();
+  const dir = tempDir(t);
   writeFileSync(join(dir, 'notes.md'), 'mine\n');
-  const run = await cli(['--name', 'fixture-app', '--features', 'auth', '--json'], dir);
+  const run = await cli(t, ['--name', 'fixture-app', '--features', 'auth', '--json'], dir);
   assert.equal(run.status, 2);
   assert.match(run.stderr + run.stdout, /already has files[\s\S]*nothing was created/);
   assert.deepEqual(readdirSync(dir), ['notes.md']);
@@ -572,37 +583,37 @@ test('an occupied directory is refused before the project is created and left un
   assert.deepEqual(requests, []);
 
   // Control: a valid selection in an empty directory does reach project creation.
-  const empty = tempDir();
-  const valid = await cli(['--name', 'fixture-app', '--features', 'auth', '--json'], empty);
+  const empty = tempDir(t);
+  const valid = await cli(t, ['--name', 'fixture-app', '--features', 'auth', '--json'], empty);
   assert.equal(valid.status, 1);
   assert.deepEqual(requests, ['POST /projects']);
   assert.deepEqual(readdirSync(empty), [], 'a failed create writes no starter');
 });
 
-test('--name is the display name and --subdomain the address of the new project', async () => {
+test('--name is the display name and --subdomain the address of the new project', async (t) => {
   requests = [];
   bodies = [];
-  const run = await cli(['--name', 'Crew', '--subdomain', 'Crew-App', '--features', 'magic-link', '--json'], tempDir());
+  const run = await cli(t, ['--name', 'Crew', '--subdomain', 'Crew-App', '--features', 'magic-link', '--json'], tempDir(t));
   assert.equal(run.status, 1, 'the fixture API refuses the create');
   assert.deepEqual(requests, ['POST /projects']);
   assert.deepEqual(bodies, [{ name: 'Crew', subdomain: 'crew-app', cli_version: CLI_PACKAGE_VERSION }]);
 
   requests = [];
   bodies = [];
-  await cli(['--name', 'crew-race', '--features', 'auth', '--json'], tempDir());
+  await cli(t, ['--name', 'crew-race', '--features', 'auth', '--json'], tempDir(t));
   assert.deepEqual(bodies, [{ name: 'crew-race', subdomain: 'crew-race', cli_version: CLI_PACKAGE_VERSION }], 'without --subdomain it is derived from --name as before');
 
   requests = [];
-  const linked = await cli(['--link', '--project', 'x', '--subdomain', 'y', '--json'], tempDir());
+  const linked = await cli(t, ['--link', '--project', 'x', '--subdomain', 'y', '--json'], tempDir(t));
   assert.equal(linked.status, 1);
   assert.match(linked.stderr + linked.stdout, /--subdomain names a new project/);
   assert.deepEqual(requests, []);
 });
 
-test('MFA continuation is shared by password, magic-link and invitation landings without ticket state', async () => {
+test('MFA continuation is shared by password, magic-link and invitation landings without ticket state', async (t) => {
   const ts = (await import('typescript')).default;
   for (const [features, ui] of [['auth','styled'],['magic-link','headless']]) {
-    const starter = generate(features, ui);
+    const starter = generate(t, features, ui);
     assert.match(starter.read('src/pages/SignInPage.tsx'), /form\.mfa\.required/);
     assert.match(starter.read('src/pages/MagicLinkPage.tsx'), /landing\.status === 'mfa'/);
     assert.match(starter.read('src/auth/magic-link.ts'), /if \(!mfa\.capture\(reason\)\)/);
@@ -613,7 +624,7 @@ test('MFA continuation is shared by password, magic-link and invitation landings
   }
   // : the step asks for the emailed 6-digit code and can ask for a new one.
   for (const [features, ui] of [['auth','styled'],['magic-link','headless']]) {
-    const view = generate(features, ui).read('src/ui/MfaStep.tsx');
+    const view = generate(t, features, ui).read('src/ui/MfaStep.tsx');
     assert.match(view, /6-digit code from the email/);
     assert.match(view, /We emailed you a 6-digit sign-in code/);
     assert.match(view, /continuation\.resend\(\)/);
@@ -621,7 +632,7 @@ test('MFA continuation is shared by password, magic-link and invitation landings
     assert.match(view, /role="status"/);
     assert.doesNotMatch(view, /Authenticator|backup code/i);
   }
-  const starter = generate('auth','headless');
+  const starter = generate(t, 'auth','headless');
   let state = [], refs = [], cursor = 0, refCursor = 0, calls = [], resends = 0, done = 0, resendReply = null;
   const timers = [];
   class AuthError extends Error { constructor(code, message = code) { super(message); this.code = code; } }

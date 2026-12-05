@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomUUID, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -344,8 +344,14 @@ try {
 
 const PROD_RECORD = { project_id: PROJECT, email: 'sw-prod@example.com', id: 'prod-user-1', run: 'old-production-run', pid: 999999998, created_at: '2026-11-14T00:00:00.000Z' };
 let root, configDir, prodRecordPath;
+const fixtureDirs = [];
+function fixtureDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  fixtureDirs.push(dir);
+  return dir;
+}
 function makeProject(lightweight = false) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-preview-test-run-'));
+  const dir = fixtureDir('sw-preview-test-run-');
   writeFileSync(join(dir, '.somewhere.json'), JSON.stringify({ project_id: PROJECT, name: 'e5', subdomain: 'e5' }));
   mkdirSync(join(dir, '.somewhere'), { recursive: true });
   writeFileSync(join(dir, '.somewhere', 'preview.json'), JSON.stringify({ project_id: PROJECT, preview_session_id: DRAFT, preview_id: CANDIDATE, files: {}, saved_at: new Date().toISOString() }));
@@ -367,7 +373,7 @@ function makeProject(lightweight = false) {
   return dir;
 }
 function makeConfig({ credential = true } = {}) {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-preview-test-config-'));
+  const dir = fixtureDir('sw-preview-test-config-');
   // A developer sign-in is present: a preview run must not use it (any use is a production call above).
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'smt_production_developer_key', api_key: 'smt_production_developer_key' }), { mode: 0o600 });
   if (credential) {
@@ -426,7 +432,11 @@ before(async () => {
   root = makeProject();
   configDir = makeConfig();
 });
-after(() => { platform.close(); app.close(); });
+after(() => {
+  platform.close();
+  app.close();
+  for (const dir of fixtureDirs) rmSync(dir, { recursive: true, force: true });
+});
 
 test('somewhere test --preview runs the journey on the preview with its own credential only, cleans up by exact id and leaks nothing', { timeout: 300_000 }, async () => {
   reset();

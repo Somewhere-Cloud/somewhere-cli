@@ -1,6 +1,6 @@
 import { assertRefused, type RefusalClient } from './test-refusal.js';
 import { localFilesContract } from './declared-data.js';
-import { filesScope, transferTestFile, type FilesRequest, type UploadLink } from './test-files.js';
+import { filesScope, transferTestFile, uploadedFileAddress, type FilesRequest, type UploadLink } from './test-files.js';
 import { ApiClient } from './client.js';
 import { getToken, loadProjectConfig } from './config.js';
 import { fixtureTestTarget, type TestTarget } from './test-target.js';
@@ -149,12 +149,15 @@ export class UserSession {
         const minted = await post('upload', { ...filesScope(request), name, size: file.size, content_type: type });
         if (!minted.ok) return minted;
         const { data: link } = await minted.json() as { data: UploadLink };
+        const address = uploadedFileAddress(link, collection, url(link.id));
         const uploaded = await transferTestFile(link, file, type, singleRequestMaxBytes);
         if (!uploaded.ok) return uploaded;
         const { data } = await uploaded.json() as { data: { size_bytes: number; content_type: string; version: number } };
         return Response.json({ ok: true, data: {
           id: link.id, name: link.name ?? name, size: data.size_bytes,
-          content_type: data.content_type, version: data.version, url: url(link.id),
+          // A public collection's file: the address a signed-out visitor loads, as the platform answers it.
+          // A private collection's (public_url null): the signed-in door.
+          content_type: data.content_type, version: data.version, url: address,
         } }, { status: uploaded.status });
       }
     }

@@ -9,6 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INIT_AGENTS_MD } from '../dist/lib/init-agent-guide.js';
 import { assertInitCreated, starterInstallPath } from './starter-init-fixture.mjs';
+import { assertJsonFields } from './json-fields.mjs';
 
 const CLI_PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -136,6 +137,7 @@ test('deploy --json emits the deploy result and exact uploaded paths', async () 
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stdout), { ...deployData, uploaded: { static_files: ['index.html'], functions: [] } });
+    assertJsonFields('somewhere deploy --json', JSON.parse(result.stdout), deployData);
     assert.deepEqual(Object.keys(deployBody.files), ['index.html']);
     assert.equal(deployBody.project_id, 'proj_json_deploy');
     assert.doesNotMatch(result.stdout, /Live at/);

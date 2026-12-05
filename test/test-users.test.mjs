@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertJsonFields } from './json-fields.mjs';
 
 // tsks 668f0ce2 / b05cf814: `somewhere test-users` prepares preverified signed-in test users as
 // standard Playwright storageState files, reads a fresh verification code, and cleans up only
@@ -138,6 +139,7 @@ test('prepare overlaps the origin and access-map reads before creating users', a
   const { app, configDir } = fixture();
   const r = await run(['prepare', 'alice', '--json'], app, configDir);
   assert.equal(r.status, 0, r.out);
+  assertJsonFields('somewhere test-users prepare --json', JSON.parse(r.out));
   const routes = api.calls.map(c => [c.method, c.path]);
   const create = routes.findIndex(([method, path]) => method === 'POST' && path.endsWith('/auth/test-users'));
   assert.equal(create, 3);
@@ -194,6 +196,7 @@ test('inbox returns only mail newer than the checkpoint, and reveals the magic l
   assert.match(text.out, /verification_code: 424242/);
   assert.doesNotMatch(text.out, /NEWSECRET/);
   const json = JSON.parse((await run(['inbox', address, '--since', '2026-10-21T20:00:00Z', '--json'], app, configDir)).out);
+  assertJsonFields('somewhere test-users inbox --json', json);
   assert.equal(json.message.verification_code, '424242');
   assert.equal(json.message.magic_link_present, true);
   assert.equal(json.message.magic_link, undefined);
@@ -247,6 +250,7 @@ test('address gives a fresh test-domain mailbox and the time to read from, witho
   const { app, configDir } = fixture();
   const out = JSON.parse((await run(['address', '--name', 'invitee', '--json'], app, configDir)).out);
   assert.match(out.address, /^invitee-[0-9a-f]{12}@tu-app\.test\.somewhere\.site$/);
+  assertJsonFields('somewhere test-users address --json', out);
   assert.ok(Number.isInteger(out.since));
   assert.equal(out.since_iso, new Date(out.since).toISOString());
   assert.equal('checkpoint' in out, false);
@@ -261,6 +265,7 @@ test('cleanup deletes only the recorded ids, trusts their complete receipt and k
   const r = await run(['cleanup', '--json'], app, configDir);
   assert.equal(r.status, 0, r.out);
   const receipt = JSON.parse(r.out);
+  assertJsonFields('somewhere test-users cleanup --json', receipt);
   const delIndex = api.calls.findIndex(c => c.method === 'DELETE');
   const del = api.calls[delIndex];
   assert.equal(api.calls.slice(delIndex + 1).some(c => c.method === 'GET' && c.path.endsWith('/auth/test-users')), false);

@@ -11,13 +11,14 @@ import { cliInvocation } from './cli-invocation.js';
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, relative } from 'node:path';
 import { SCAFFOLD_TSCONFIG_FILENAME } from './scaffold.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
 import { API_BASE_URL } from './client.js';
 import { platformContractVerdict, type ContractVerdict } from './platform-contract.js';
 import { prepareDeclaredData, type LocalDeclaredData } from './declared-data.js';
+import { CLI_VERSION } from './version.js';
 
 export interface TypeError {
   file: string;
@@ -474,7 +475,11 @@ async function runTypecheckWith(
   const foreignDirectories = deploy ? deployTypecheckExclusions(projectDir) : [];
   const viteClient = 'node_modules/vite/client.d.ts';
   const viteTypes = deploy && existsSync(join(projectDir, viteClient)) ? [viteClient] : [];
-  if (declaredData || foreignDirectories.length || viteTypes.length) {
+  // The deploy check with the project's own tsc remembers its last pass: when
+  // no input it reads has changed since, the verdict is already known.
+  const cache = deploy && via === 'project' ? join(projectDir, 'node_modules', '.cache', 'somewhere') : undefined;
+  let passKey: string | undefined;
+  if (cache || declaredData || foreignDirectories.length || viteTypes.length) {
     // TypeScript resolves JSONC, inherited configs and explicit files itself.
     // For deploy, check the app and its functions and leave provider folders out.
     const config = await runBounded(command, [...args, '--project', SCAFFOLD_TSCONFIG_FILENAME, '--showConfig'], projectDir);
@@ -488,19 +493,25 @@ async function runTypecheckWith(
       if (!Array.isArray(parsed.files) || !parsed.files.every((file): file is string => typeof file === 'string')) {
         throw new Error('TypeScript did not return the project file list.');
       }
-      overlay = join(projectDir, `.__somewhere_typecheck_${randomUUID()}.json`);
-      writeFileSync(overlay, JSON.stringify({
-        extends: './' + SCAFFOLD_TSCONFIG_FILENAME,
-        files: [...new Set([
-          ...parsed.files.filter(file => !foreignDirectories.some(dir => file.replaceAll('\\', '/').replace(/^\.\//, '').startsWith(dir))),
-          ...viteTypes,
-          ...(declaredData ? [relative(projectDir, declaredData.declarationPath)] : []),
-          ...(declaredData?.filesDeclarationPath ? [relative(projectDir, declaredData.filesDeclarationPath)] : []),
-          ...(declaredData?.schemaPath ? [relative(projectDir, declaredData.schemaPath)] : []),
-        ])],
-        include: [], exclude: [],
-      }));
-      fullArgs[args.length + 1] = relative(projectDir, overlay);
+      const files = [...new Set([
+        ...parsed.files.filter(file => !foreignDirectories.some(dir => file.replaceAll('\\', '/').replace(/^\.\//, '').startsWith(dir))),
+        ...viteTypes,
+        ...(declaredData ? [relative(projectDir, declaredData.declarationPath)] : []),
+        ...(declaredData?.filesDeclarationPath ? [relative(projectDir, declaredData.filesDeclarationPath)] : []),
+        ...(declaredData?.schemaPath ? [relative(projectDir, declaredData.schemaPath)] : []),
+      ])];
+      if (cache) {
+        passKey = deployCheckInputKey(projectDir, config.stdout, files);
+        if (readDeployCheckPass(cache) === passKey) {
+          process.stderr.write('No file the type check reads changed since it last passed; types were not checked again.\n');
+          return { ok: true, errors: [], via, raw: '' };
+        }
+      }
+      if (declaredData || foreignDirectories.length || viteTypes.length) {
+        overlay = join(projectDir, `.__somewhere_typecheck_${randomUUID()}.json`);
+        writeFileSync(overlay, JSON.stringify({ extends: './' + SCAFFOLD_TSCONFIG_FILENAME, files, include: [], exclude: [] }));
+        fullArgs[args.length + 1] = relative(projectDir, overlay);
+      }
     } catch (error) {
       if (overlay) rmSync(overlay, { force: true });
       return { ok: false, errors: [], via, raw: error instanceof Error ? error.message : String(error) };
@@ -508,8 +519,7 @@ async function runTypecheckWith(
   }
   // TypeScript owns invalidation for source, config and dependency types. Use
   // its build info only for the shared deploy project check and installed tsc.
-  if (deploy && via === 'project') {
-    const cache = join(projectDir, 'node_modules', '.cache', 'somewhere');
+  if (cache) {
     try {
       mkdirSync(cache, { recursive: true });
       fullArgs.push('--incremental', '--tsBuildInfoFile', join(cache, 'deploy.tsbuildinfo'));
@@ -535,7 +545,40 @@ async function runTypecheckWith(
   // parsed NONE (a config/crash failure, not type errors), don't claim
   // "clean" — surface it via raw output so the user sees something's wrong.
   const unexplainedFailure = run.code !== 0 && allErrors.length === 0;
-  return { ok: errors.length === 0 && !unexplainedFailure, errors, via, raw: run.out };
+  const ok = errors.length === 0 && !unexplainedFailure;
+  if (cache && passKey) writeDeployCheckPass(cache, ok ? passKey : undefined);
+  return { ok, errors, via, raw: run.out };
+}
+
+const DEPLOY_CHECK_PASS = 'deploy-typecheck-pass';
+
+/** Everything the deploy check reads, as one hash: this CLI, the resolved
+ *  config TypeScript printed, each checked file, the installed compiler and
+ *  the dependency manifests (which pin the type packages under node_modules). */
+export function deployCheckInputKey(projectDir: string, resolvedConfig: string, files: readonly string[]): string {
+  const hash = createHash('sha256').update(`${CLI_VERSION}\0${resolvedConfig}\0`);
+  const read = (path: string) => {
+    hash.update(path).update('\0');
+    try { hash.update(readFileSync(join(projectDir, path))); } catch { hash.update('\u0001missing'); }
+    hash.update('\0');
+  };
+  for (const file of [...files].sort()) read(file);
+  for (const file of ['node_modules/typescript/package.json', 'package.json', 'package-lock.json']) read(file);
+  return hash.digest('hex');
+}
+
+function readDeployCheckPass(cache: string): string | undefined {
+  try { return readFileSync(join(cache, DEPLOY_CHECK_PASS), 'utf8').trim(); } catch { return undefined; }
+}
+
+/** Record the inputs of a passing check; any other verdict clears the record. */
+function writeDeployCheckPass(cache: string, key: string | undefined): void {
+  try {
+    if (key) writeFileSync(join(cache, DEPLOY_CHECK_PASS), key + '\n');
+    else rmSync(join(cache, DEPLOY_CHECK_PASS), { force: true });
+  } catch {
+    // A read-only dependency directory still supports a full check.
+  }
 }
 
 /** Where this module lives — used by tests that need the CLI package root. */

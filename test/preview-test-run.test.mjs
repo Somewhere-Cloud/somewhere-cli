@@ -464,6 +464,11 @@ test('a lightweight starter runs both browser test forms without installing a pr
   }
 });
 
+// Playwright writes an error context for a failed page assertion; the plain-page failure (a value check, expect().toBe)
+// gets only its screenshot (tsk_29795e9b). Each of the three failures on a page that shows a secret must have one.
+const SECRET_PAGE_FAILURES = [/fails-while-a-password-is-on-the-page\//, /fails-on-a-custom-fo/, /fails-inside-custom-/];
+const contextForEverySecretPage = (contexts) => SECRET_PAGE_FAILURES.every((name) => contexts.some((f) => name.test(f.name)));
+
 test('at the moment of failure: no artifact, report or output holds a secret, for the starter form and a custom form; a plain page is still photographed', { timeout: 300_000 }, async () => {
   reset();
   const watched = watchArtifacts(join(root, '.somewhere'));
@@ -474,7 +479,7 @@ test('at the moment of failure: no artifact, report or output holds a secret, fo
   assert.match(r.stdout, /toHaveText[\s\S]*Expected/, 'the failure still says which assertion failed and what it expected');
   assert.match(r.stdout, /signUp: fill and submit the sign-up form failed/, 'and in which helper step');
   const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4, 'Playwright wrote its error context for each failure (seen at write time)');
+  assert.ok(contextForEverySecretPage(contexts), 'Playwright wrote its error context for each failure on a page with a secret (seen at write time)');
   assert.ok(contexts.every((f) => !f.text.includes('# Page snapshot')), 'no page snapshot is ever written');
   assert.ok(contexts.some((f) => f.text.includes('[redacted]')), 'the quoted page text was scrubbed before the write');
   const pngs = files(join(root, '.somewhere', 'tests')).filter((path) => path.endsWith('.png'));
@@ -637,7 +642,7 @@ test('the production runner: at the moment of failure no artifact, report or out
   assert.match(r.stdout, /4 failed/);
   assert.ok(state.requests.some((l) => l === `GET /v1/projects/${PROJECT}/urls`), 'it ran as a production run');
   const contexts = watched.seen.filter((f) => f.name.endsWith('error-context.md'));
-  assert.ok(contexts.length >= 4 && contexts.every((f) => !f.text.includes('# Page snapshot')));
+  assert.ok(contextForEverySecretPage(contexts) && contexts.every((f) => !f.text.includes('# Page snapshot')));
   assert.deepEqual(leakedIn(watched.seen.map((f) => f.text)), [], 'no secret in any artifact at the moment it was written');
   assert.deepEqual(leaked(r.all), []);
 });

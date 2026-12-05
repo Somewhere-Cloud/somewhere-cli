@@ -59,3 +59,26 @@ export function formatLiveRefusalMessage(message: string, code: string): string 
     ? '' : ' Deploy a corrected version to replace it.';
   return `This version is live, but it failed its check and could not be switched back automatically: ${text}${nextStep}`;
 }
+
+/**
+ * A first deploy can go live while a service it needs is still being set up (today: the app's sign-in store). The
+ * platform answers 503 EXEC_CONTROL_PUBLICATION_PENDING with data.live true and data.publication 'pending', and the
+ * CLI confirms it for its retry window first. When the window ends still pending, the version is live and the rest
+ * finishes on its own: that is a success, not a failed check. data.pending ({ stage, reason }) names what is still
+ * finishing when the answer carries it; without it, or with another reason, the line is generic.
+ */
+export function publicationStillFinishing(err: unknown): { reason: string | null; pending: Record<string, unknown> | null } | null {
+  if (!(err instanceof CliApiError) || err.code !== 'EXEC_CONTROL_PUBLICATION_PENDING') return null;
+  const data = err.data;
+  if (!data || typeof data !== 'object' || data.live !== true || data.publication !== 'pending') return null;
+  const pending = data.pending && typeof data.pending === 'object' ? data.pending as Record<string, unknown> : null;
+  return { reason: typeof pending?.reason === 'string' && pending.reason ? pending.reason : null, pending };
+}
+
+/** The line for a live version whose setup is still finishing, worded by the platform's reason when it gave one. */
+export function formatPublicationStillFinishing(version: number | null, reason: string | null): string {
+  const live = version !== null ? `v${version} is live` : 'This version is live';
+  return reason === 'AUTH_STORE_READINESS_PENDING'
+    ? `${live}. Sign-in is still being set up and finishes on its own; nothing needs to be deployed again.`
+    : `${live}. It is still finishing setup, which completes on its own; nothing needs to be deployed again.`;
+}

@@ -8,6 +8,7 @@ import { previewControl, previewCredentialFor, productionControl, readPreviewTar
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
 import { loadTestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
+import { testingToken } from './claim-handoff.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
 import { managedFileSession, UserSession } from './test-session.js';
 import { createRequire } from 'node:module';
@@ -89,7 +90,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     ? previewCredentialFor(root, projectId)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
-  const client = tool ? undefined : new ApiClient(testingDeveloperToken(), projectId);
+  const client = tool ? undefined : new ApiClient(await testingToken(testingDeveloperToken), projectId);
   const target = tool && setup
     ? await readPreviewTarget(tool, projectId, setup.previewSessionId)
     : await loadTestTarget(client!, projectId);

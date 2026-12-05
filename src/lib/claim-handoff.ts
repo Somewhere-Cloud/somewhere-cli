@@ -1,7 +1,7 @@
 import { cliInvocation } from './cli-invocation.js';
 import { createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import type { ClaimAppAccess, ClaimCliHandoff, ClaimCliHandoffAck, CliConfig } from '../types.js';
-import { loadConfig, saveConfig, temporaryConfigExpired } from './config.js';
+import { getToken, loadConfig, saveConfig, temporaryConfigExpired } from './config.js';
 import { getDeviceKeyName } from './device.js';
 import { describeThisDevice } from './device-login.js';
 import { API_BASE_URL, type ApiClient } from './client.js';
@@ -173,6 +173,19 @@ function dropExpiredHandoff(token: string, state: ClaimCliHandoff): void {
   ) return;
   const { claim_handoff: _expired, ...rest } = current;
   saveConfig(rest as CliConfig);
+}
+
+let testingRecovery: Promise<void> | undefined;
+
+/** The credential the testing library calls with. The library reads the stored session outside a CLI command, so
+ *  it first recovers a claimed app's credential the way every command does (tsk_4d01dbaa); once per process. */
+export async function testingToken(read: () => string = getToken): Promise<string> {
+  testingRecovery ??= recoverClaimHandoff().then((recovery) => {
+    if (recovery.kind === 'manual') throw new Error(recovery.message);
+    if ('message' in recovery && recovery.message) console.error(recovery.message);
+  });
+  await testingRecovery;
+  return read();
 }
 
 export async function recoverClaimHandoff(): Promise<ClaimHandoffRecovery> {

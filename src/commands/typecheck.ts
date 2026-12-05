@@ -113,7 +113,8 @@ export function registerTypecheck(program: Command) {
           // failed typecheck and leave independent lint findings visible.
           findings: report.findings.filter(finding => finding.rule !== 'somewhere/schema-declaration'
             || !result.errors.some(error => error.code === 'SCHEMA_DECLARATION_INVALID'
-              && error.file === finding.file && error.message.includes(finding.message))),
+              && error.file === finding.file
+              && (error.message.includes(finding.message) || result.raw.includes(finding.message)))),
         })).catch((failure: unknown) => ({
           ok: false as const,
           error: failure instanceof Error ? failure.message : String(failure),

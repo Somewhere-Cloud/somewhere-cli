@@ -28,7 +28,9 @@ export const IGNORE = new Set([
 
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB per file
 export const MAX_DEPLOY_BLOB_BYTES = 25 * 1024 * 1024;
-export const MAX_INLINE_DEPLOY_BYTES = 20 * 1024 * 1024;
+/** The platform's inline deploy limit (RELEASE_DEPLOY_PAYLOAD_LIMIT_BYTES in the platform worker's
+ *  utils/deploy-payload-limit.ts): above it, deploy sends static files by hash. */
+export const MAX_INLINE_DEPLOY_BYTES = 8 * 1024 * 1024;
 
 export const BINARY_EXTS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.avif',
@@ -592,7 +594,7 @@ function escapeRegExp(ch: string): string {
  *  are how a large local file stays out. */
 export function oversizeRefusal(collected: Pick<CollectedFiles, 'oversize'>, limitBytes = MAX_FILE_SIZE): string | null {
   if (collected.oversize.length === 0) return null;
-  const limit = limitBytes === MAX_INLINE_DEPLOY_BYTES ? '20 MiB inline deploy' : `${formatBytes(limitBytes)} per-file`;
+  const limit = limitBytes === MAX_INLINE_DEPLOY_BYTES ? `${MAX_INLINE_DEPLOY_BYTES / 1024 ** 2} MiB inline deploy` : `${formatBytes(limitBytes)} per-file`;
   return [
     `Nothing was sent. ${collected.oversize.length === 1 ? 'This file is' : 'These files are'} over the ${limit} limit and would be left out, which removes any copy already live:`,
     ...collected.oversize.map((entry) => `  ${entry.path} (${formatBytes(entry.bytes)})`),

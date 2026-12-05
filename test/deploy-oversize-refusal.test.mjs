@@ -62,7 +62,7 @@ for (const args of [['deploy'], ['deploy', '--dry-run'], ['deploy', '--force', '
     const result = await run(args, project({ 'public/big.bin': Buffer.alloc(26 * 1024 * 1024, 1) }));
     assert.equal(result.status, 1, result.out);
     assert.match(result.out, /public\/big\.bin/);
-    assert.match(result.out, args.includes('--dry-run') ? /20 MiB inline deploy limit/ : /25 MiB static file limit/);
+    assert.match(result.out, args.includes('--dry-run') ? /8 MiB inline deploy limit/ : /25 MiB static file limit/);
     assert.match(result.out, /file storage/);
     assert.deepEqual(requests, []);
   });
@@ -111,14 +111,14 @@ test('a 39 MiB tree of individually allowed files is refused before any request'
   assert.equal(result.status, 1, result.out);
   const output = JSON.parse(result.stdout);
   assert.equal(output.error, 'DEPLOY_TOO_LARGE');
-  assert.equal(output.limit_bytes, 20 * 1024 * 1024);
-  assert.match(output.message, /39\.0 MiB.*20 MiB/);
+  assert.equal(output.limit_bytes, 8 * 1024 * 1024);
+  assert.match(output.message, /39\.0 MiB.*8 MiB/);
   assert.deepEqual(requests, []);
 });
 
-test('worker-stripped README selected via --include does not inflate the 20 MiB precheck', async () => {
+test('worker-stripped README selected via --include does not inflate the 8 MiB precheck', async () => {
   requests.length = 0;
-  const files = Object.fromEntries(Array.from({ length: 19 }, (_, i) => [
+  const files = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [
     `public/fixture-${i}.bin`, Buffer.alloc(1024 * 1024, 65),
   ]));
   const result = await run(['deploy', '--dry-run', '--include', 'README.md', '--json'], project({

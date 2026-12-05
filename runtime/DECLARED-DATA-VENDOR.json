@@ -1,5 +1,5 @@
 {
-  "source_commit": "04ce989bf1d81f619ed7d613de532994f0183fbb",
+  "source_commit": "d7aa4ed09a71d803b323234baf8d3d6021be230e",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -32,6 +32,8 @@
     "worker/node_modules/entities/dist/internal/decode-shared.js": "51a2120afeae660916954be58f323c718b0415b78e9719c0b0279f49f3cc0d96",
     "worker/node_modules/entities/dist/internal/encode-shared.js": "75c6c0864c91132410350743dfb61ce3bd645cb4aee70961015af6ae70b59ec3",
     "worker/src/lib/platform-mailboxes.ts": "c64262a7ee2feeb0135e6fa7badb895bb1f3f0af4f9ec787e574963872c61589",
+    "worker/src/runtime/live-group-chain.ts": "9341d0b5da152dca4e21850eddb0895bbfd55bc194e201afb2860f6d80d428e6",
+    "worker/src/services/database/managed-release-schema.ts": "ca4b431f8f74e3dbf13b3d36030e6ab5f9250325b658dbd79a2607a84e766f0a",
     "worker/src/services/jobs/limits.ts": "2d0d73de8752ad4fb84d281bac6c3049bb34a7d0b08c7cda76634c19c303c529",
     "worker/src/utils/alert-audit.ts": "318ce8cd45954f50a77bf0782efa4cc433016e923431e3a4042d2294f31610f8",
     "worker/src/utils/alert-streak.ts": "cc15ff03920821cb4b2c6758fdd29508b24b29f258287e977c23a8ae28c14cbd",
@@ -74,9 +76,12 @@
     "worker/src/utils/project-deletion-commit.ts": "aefb86dbd45def3813af200bee8732e4b4bdf20a781cf8dfe36516855cf87620",
     "worker/src/utils/public-urls.ts": "44e455118f85c111316f6d8346d61e736ffcd1971c4539ea146100084aa6f21e",
     "worker/src/utils/reference-check-inputs.ts": "5ce10ee8feb59a7f31878243a6a4899d41f4e60e7af0687399693aeab7914b9a",
+    "worker/src/utils/release/live-list-rules.ts": "18c954e3510a9623fba3b8ea59aa5916d1e3bbea75eee4e637d85518bc170145",
+    "worker/src/utils/release/live-view-manifest.ts": "0876f48cead4da360f6e92b5e76f5c03375a356d7e8669b626da61c132def20c",
+    "worker/src/utils/release/static-release-refusal.ts": "fd442274a0d664c14d2f81f46db47ca49ef22ec64fb4cd4cd339a2d49ff71401",
     "worker/src/utils/telegram-attempt-receipts.ts": "a9ba55ae71f63ada44a105f1ceae04b0491bda0d6e77e5762db2dbecdd2981dd",
     "worker/src/utils/telegram.ts": "9aaaa2597c366da1eeee9e2252e9b73e611ea97ed9558f7e07e694d9b393f053",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "53e2bf8fed0559531b6e0a04db53349f1b2028c9c58140f8756046be09b50284"
+  "sha256": "048839f15f94a9efe35166500028ad01b51d756eac87a55aed2989b085e29779"
 }

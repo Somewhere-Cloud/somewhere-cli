@@ -240,3 +240,40 @@ test('lint reports independent findings and exits nonzero when the schema preven
   assert.equal(report.ok, false);
   assert.equal(report.coverage.request_ownership, 'skipped');
 });
+
+// `somewhere typecheck` refuses what deploy refuses from the source alone, with the platform's own pass
+// (localSourceRefusal in the vendored declared-data bundle) and in its words: functions with their types removed, as
+// the deploy compiles them, and as written for the line.
+const LIVE_SCHEMA = `import { id, owner, schema, table, text, timestamp } from 'somewhere/db';
+export default schema({ notes: table({ id: id(), title: text(), created_at: timestamp({ default: 'now' }) }, { scope: owner(), client: { read: ['id', 'title', 'created_at'], create: ['title'] } }) });`;
+const liveFn = (order, columns = `['id', 'title']`) => `import type { SomewhereRuntimeContext } from 'somewhere';
+interface Row { id: string }
+export default async function (_req: Request, sw: SomewhereRuntimeContext): Promise<Response> {
+  const rows = await sw.rooms.live('notes.recent', sw.db.from('notes', { columns: ${columns}, order: ${order}, limit: 20 }) as never);
+  return Response.json(rows as Row[]);
+}`;
+
+test('typecheck: a live list deploy refuses is refused locally, in the deploy\'s words', async () => {
+  const dir = project({ 'db/schema.ts': LIVE_SCHEMA }, { 'api/recent.ts': liveFn(`'created_at'`) });
+  const result = await lintProject(dir);
+  const expected = require('../runtime/declared-data.cjs').localSourceRefusal(LIVE_SCHEMA, {
+    'api/recent.ts': `export default async function (_req, sw) {\n  const rows = await sw.rooms.live('notes.recent', sw.db.from('notes', { columns: ['id', 'title'], order: 'created_at', limit: 20 }));\n  return Response.json(rows);\n}`,
+  });
+  assert.equal(expected.code, 'LIVE_VIEW_DECLARATION_INVALID');
+  assert.match(expected.message, /order must end with primary key id/);
+  assert.deepEqual(result.deploy_refusal, { code: expected.code, message: expected.message.replace('line 2', 'line 4'), file: 'api/recent.ts', line: 4 },
+    'the same refusal as over plain JavaScript, naming the line as written');
+  const run = spawnSync(process.execPath, [join(root, 'dist/index.js'), 'lint', dir, '--json'], {
+    encoding: 'utf8', env: { ...process.env, SOMEWHERE_CONFIG_DIR: join(dir, '.config'), SOMEWHERE_NO_NOTIFICATIONS: '1' }, timeout: 20_000,
+  });
+  assert.equal(JSON.parse(run.stdout).deploy_refusal?.code, 'LIVE_VIEW_DECLARATION_INVALID');
+  assert.doesNotMatch(run.stderr, /ExperimentalWarning|stripTypeScriptTypes/, 'Node\'s note about its type stripper stays out of the output');
+});
+
+test('typecheck: the deploy refusal pass is quiet on a valid list and without db/schema.ts, and says when it skips', async () => {
+  assert.equal((await lintProject(project({ 'db/schema.ts': LIVE_SCHEMA }, { 'api/recent.ts': liveFn(`[['created_at', 'desc'], ['id', 'desc']]`, `['id', 'title', 'created_at']`) }))).deploy_refusal, null);
+  assert.equal((await lintProject(project({}, { 'api/recent.ts': liveFn(`'created_at'`) }))).deploy_refusal, null, 'the deploy checks against the live schema');
+  const broken = await lintProject(project({ 'db/schema.ts': LIVE_SCHEMA }, { 'api/recent.ts': liveFn(`'created_at'`), 'api/broken.ts': 'export default async function (: Request) {' }));
+  assert.equal(broken.deploy_refusal, null, 'a file that does not parse is the type check\'s to report');
+  assert.match(broken.deploy_refusal_skipped ?? '', /^api\/broken\.ts: /);
+});

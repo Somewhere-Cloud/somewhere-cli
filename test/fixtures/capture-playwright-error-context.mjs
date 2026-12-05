@@ -8,5 +8,9 @@ fs.writeFile = async (file, data, ...options) => {
     const response = await fetch(endpoint, { method: 'POST', body: data });
     if (!response.ok) throw new Error('Fixture could not record the Playwright error context');
   }
-  return writeFile(file, data, ...options);
+  const result = await writeFile(file, data, ...options);
+  if (typeof file === 'string' && basename(file) === 'error-context.md' && process.env.SW_FIXTURE_INTERRUPT_AT_CONTEXT) {
+    await fetch(endpoint, { method: 'POST', headers: { 'X-Fixture-Context-Phase': 'written' } });
+  }
+  return result;
 };

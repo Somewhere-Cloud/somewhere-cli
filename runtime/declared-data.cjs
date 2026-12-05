@@ -4654,8 +4654,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 68,
-      digest: "35d2da3bfb7eb33b74d8b52651da98543f641158450da5936f515294bc1d00a9"
+      version: 69,
+      digest: "1ac08db8f722bd62b3a5fd0aa854e3460bdb8d3f0e9f6ea852f8023b8cfe5828"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -7506,7 +7506,7 @@ var MAX_SOURCE_BYTES = 256 * 1024;
 var DEFAULT_OWNER_COLUMN = "user_id";
 function formerOwnerColumnAdvice(column, opts) {
   const declaration = opts.nullable ? `${column}: text({ nullable: true })` : `${column}: text()`;
-  return `declare ${declaration}${opts.nullable ? "" : ", required as owner() made it"}${opts.clientCreate && !opts.nullable ? `, and list "${column}" in client.create or create the rows from server code` : ""}`;
+  return `declare ${declaration}${opts.nullable ? "" : ", required as owner() made it"}${opts.clientCreate && !opts.nullable ? `, and list "${column}" in client.create or create the rows from server code` : ""}${opts.nullable ? "" : "; every insert then supplies it, sw.db.insert in a function included"}`;
 }
 var MEMBER_OPERATIONS = ["read", "create", "update", "delete"];
 var SchemaTsError = class extends Error {

@@ -75,3 +75,22 @@ test('generic REST and connector refusals both translate advice at the CLI bound
   assert.match(rest.hint, /somewhere feedback submit/);
   assert.equal(tool.hint, rest.hint);
 });
+
+test('a build error prints what the platform said beyond the heading and frame (tsk_268a1696)', (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const warn = t.mock.method(console, 'error', () => {});
+  const frame = "> 1 | export { somewhereAuth as default } from '@somewhere-cloud/sdk/server';\n    |                                          ^";
+  const hint = '"@somewhere-cloud/sdk/server" could not be found: "@somewhere-cloud/sdk" is not listed in package.json. Add "@somewhere-cloud/sdk": "0.14.6" under dependencies in package.json, run npm install so package-lock.json matches, and deploy again.';
+  const message = `Build failed — api/auth/[...path].ts:1:42 — Could not resolve "@somewhere-cloud/sdk/server"\n\n${frame}\n\n(+1 more build error — see data.errors)\n\n${hint}\n\nThe build stops at this error; a deploy with it fixed can succeed. Nothing from this deploy is live.`;
+  const err = new CliApiError('BUILD_ERROR', message, 400, {
+    file: 'api/auth/[...path].ts', line: 1, column: 42, error: 'Could not resolve "@somewhere-cloud/sdk/server"', frame,
+    errors: [{ file: 'api/auth/[...path].ts', line: 1, column: 42, message: 'Could not resolve "@somewhere-cloud/sdk/server"' }, { file: 'api/b.ts', line: 1, message: 'other' }],
+  });
+  assert.equal(renderBuildError(err, process.cwd()), true);
+  // eslint-disable-next-line no-control-regex
+  const output = [...log.mock.calls, ...warn.mock.calls].flatMap(call => call.arguments).join('\n').replace(/\[[0-9;]*m/g, '');
+  assert.ok(output.includes(hint), output);
+  assert.ok(output.includes('Nothing from this deploy is live. [BUILD_ERROR, HTTP 400]'), output);
+  assert.equal(output.split('Build failed').length, 2, 'the heading is printed once');
+  assert.ok(!output.includes('more build error — see data.errors'), output);
+});

@@ -153,7 +153,11 @@ export function renderBuildError(err: CliApiError, baseDir: string): boolean {
 
   if (err.hint) info(dim(err.hint));
   if (err.code === 'BUILD_ERROR') {
-    info(dim(`Nothing from this deploy is live. Fix the error and redeploy. [BUILD_ERROR, HTTP ${err.statusCode}]`));
+    // What the platform said that the lines above do not already show: a what-to-do paragraph (such as the exact
+    // package.json line for a package that is not installed) and whether anything is live. Printed as written.
+    const said = platformParagraphs(err.message, data);
+    if (said.length === 0) said.push('Nothing from this deploy is live. Fix the error and redeploy.');
+    said.forEach((paragraph, i) => info(i === said.length - 1 ? `${paragraph} ${dim(`[BUILD_ERROR, HTTP ${err.statusCode}]`)}` : paragraph));
   } else {
     // Non-BUILD_ERROR codes (DEPLOY_BLANK_PAGE) carry context the frame
     // doesn't repeat — rollback state, false-alarm guidance. Keep it.
@@ -162,6 +166,14 @@ export function renderBuildError(err: CliApiError, baseDir: string): boolean {
   const reference = formatErrorReference(err.meta);
   if (reference) info(dim(reference));
   return true;
+}
+
+/** The platform's BUILD_ERROR message less what renderBuildError already printed from data: the "Build failed —"
+ *  heading, the code frame and the "(+N more build errors" line. Every other paragraph, in the platform's order. */
+function platformParagraphs(message: string, data: BuildErrorData): string[] {
+  const frame = typeof data.frame === 'string' ? data.frame.trim() : '';
+  return message.split(/\n{2,}/).map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph && !paragraph.startsWith('Build failed') && paragraph !== frame && !/^\(\+\d+ more build error/.test(paragraph));
 }
 
 /** Yellow single-line summary for watch-mode (somewhere dev) reuse. */

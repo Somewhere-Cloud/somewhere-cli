@@ -1188,10 +1188,12 @@ interface SomewhereDbRemove { where?: SomewhereDbWhere | null }
 // One closed-batch step per declared table, checked like the matching single call
 // (insert values, update set/increment). With no declared tables every name and
 // value stays accepted, as before. Insert and Set pick caller or server identity.
+// expect: 'changed' on an update or remove: if that step changes no row (none matched, or the caller may not
+// write the row), nothing in the transaction is written; 409 TX_EXPECTATION_FAILED names the step's index.
 type __SomewhereDbIntentFor<T extends string, Insert extends 'insert' | 'serverInsert', Set extends 'set' | 'serverSet'> =
   | { op: 'insert'; table: T; values: __SomewhereDeclared<T, Insert, SomewhereDbValues>; options?: (Insert extends 'insert' ? { onConflict?: SomewhereDbConflict<T> | null } : SomewhereDbPlainInsertOptions) | null }
-  | ({ op: 'update'; table: T } & SomewhereDbUpdateFor<T, Set>)
-  | { op: 'remove'; table: T; where?: SomewhereDbWhereFor<T> | null };
+  | ({ op: 'update'; table: T; expect?: 'changed' } & SomewhereDbUpdateFor<T, Set>)
+  | { op: 'remove'; table: T; where?: SomewhereDbWhereFor<T> | null; expect?: 'changed' };
 // sw.db.server.tx: server authority may name row identity (owner column, shared authorship).
 type SomewhereDbWriteIntent = { [T in SomewhereDbTable]: __SomewhereDbIntentFor<T, 'serverInsert', 'serverSet'> }[SomewhereDbTable];
 // sw.db.tx: the platform composes row identity from the verified user, as sw.db.insert does.
@@ -4695,8 +4697,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 71,
-      digest: "71ef565901070024b15525c06e2801a635adc5c3165a5c8d90bc48bae3ecdc7b"
+      version: 72,
+      digest: "95fc919a7978c9b95041a507c8507f15da1233597ddb1cbdcbfeffc68607d68f"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

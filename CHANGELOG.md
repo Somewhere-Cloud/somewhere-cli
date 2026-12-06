@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.211
+
+- Test users can send form data, text and binary request bodies.
+- Browser tests use a separate session for each test user created by the run. Test cleanup can remove empty teams those users created.
+- `somewhere errors` counts calls where the caller left separately from function exceptions.
+- `somewhere support packet` includes the latest CLI failure when the command used `--json`.
+- `somewhere typecheck` checks `sw.db.tx` steps with `expect: 'changed'` against the current platform rules.
+
 ## 0.38.210
 
 - Type checking catches filter column names that are missing from a declared table.

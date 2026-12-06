@@ -39,7 +39,7 @@ test('large deploy uploads missing files and small deploy keeps its request shap
         if (!enabled) {
           res.writeHead(403, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ ok: false, error: 'DEPLOY_BLOBS_DISABLED',
-            message: 'Large static uploads are unavailable. Deploy up to 20 MiB of inline files or serve large assets from file storage.' }));
+            message: 'Large static uploads are unavailable. Send the files inline in the deploy.' }));
         }
         const body = JSON.parse(bytes);
         assert.equal(body.project_id, projectId);
@@ -117,7 +117,7 @@ test('large deploy uploads missing files and small deploy keeps its request shap
     enabled = false;
     const off = await deploy(1);
     assert.match(off.stdout, /DEPLOY_BLOBS_DISABLED/);
-    assert.match(off.stdout, /20 MiB.*file storage/);
+    assert.match(off.stdout, /Large static uploads are unavailable/);
     assert.ok(!calls.includes('/v1/deploy'));
     enabled = true;
     await deploy();

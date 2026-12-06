@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.210
+
+- Type checking catches filter column names that are missing from a declared table.
+
 ## 0.38.209
 
 - The starter guide recommends `owner()` for personal rows and gives one instruction for searching the docs.

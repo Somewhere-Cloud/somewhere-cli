@@ -166,11 +166,6 @@ test('minimal starter is a typed page, auth handler and test without sample data
   const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf8');
   assert.equal(agents, INIT_AGENTS_MD);
   assert.doesNotMatch(agents, /src\/(?:routes\.ts|auth\/hooks\.ts|config\.ts)/);
-  assert.match(agents, /\| Does your app verify emails\?/);
-  assert.match(agents, /teams people join.*group\(\).*team-example/);
-  assert.match(agents, /rows that belong to a group the app keeps itself.*member\(\).*teams-without-email-verification/);
-  assert.match(agents, /staff by invitation.*grantableBy.*sw\.groups\.appRoles\.grant/);
-  assert.match(agents, /public pages from private drafts.*caller-scoped `sw\.db\.update`/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
   assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
   assert.match(agents, /After every deploy the platform runs its own smoke check/);

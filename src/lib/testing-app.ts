@@ -140,6 +140,15 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     }
     return { address, since: managedRecipients.get(address)?.since ?? freshRecipients.get(address) ?? 0 };
   };
+  // An account signed up at an address this run minted (inboxAddress()) is this run's to delete: the platform names it
+  // on its auth mail to that address. Only mail after the minting counts; any other address never yields an id.
+  const noteInvitees = (address: string, messages: readonly InboxMessage[]) => {
+    const minted = freshRecipients.get(address);
+    if (minted === undefined) return;
+    for (const message of messages) {
+      if (message.app_user_id && message.to.toLowerCase() === address && Date.parse(message.created_at) > minted) invitees.add(message.app_user_id);
+    }
+  };
   const results = new Results();
   const pages = new Pages(root, origin, options.playwright);
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
@@ -387,6 +396,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       open();
       const { address, since } = inboxRecipient(email);
       const messages = await inbox.inbox(address, { since, ms: 3_000 });
+      noteInvitees(address, messages);
       open();
       return messages.filter(message => Date.parse(message.created_at) > since).map(message => {
         const links = new Set<string>();
@@ -406,7 +416,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async verificationCode(email) {
       open();
       const { address, since } = inboxRecipient(email);
-      const code = await newestCode((after, ms) => inbox.inbox(address, { since: after, ms }), message => Date.parse(message.created_at) > since, since,
+      const read = async (after: number, ms: number) => { const messages = await inbox.inbox(address, { since: after, ms }); noteInvitees(address, messages); return messages; };
+      const code = await newestCode(read, message => Date.parse(message.created_at) > since, since,
         () => `verificationCode: no verification code reached ${address} within ${CODE_WAIT_MS / 1000} s. Check that the app sent its verification email to this address.`);
       open();
       return code;

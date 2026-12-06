@@ -237,6 +237,11 @@ export interface BoundedResult {
   stopIncomplete?: { pid: number };
 }
 
+/** Runs TypeScript with tsc command-line arguments in projectDir and answers as a tsc run would (exit code and
+ *  output), in place of spawning tsc. For tools that check many projects in one process, such as the
+ *  platform docs-example check; everything else about the check is unchanged. */
+export type TypecheckCompiler = (args: string[], projectDir: string) => Promise<BoundedResult>;
+
 /** How long a stopped child tree gets after TERM before KILL, and after KILL
  *  before the run is reported. */
 const STOP_GRACE_MS = 2_000;
@@ -427,7 +432,7 @@ export function deployTypecheckExclusions(projectDir: string): string[] {
  */
 export function runTypecheck(
   projectDir: string,
-  options: { installTypePackages?: TypePackageInstaller | false; apiBase?: string; deploy?: boolean; publishedFiles?: readonly string[] } = {},
+  options: { installTypePackages?: TypePackageInstaller | false; apiBase?: string; deploy?: boolean; publishedFiles?: readonly string[]; compiler?: TypecheckCompiler } = {},
 ): Promise<TypecheckResult> {
   // Contract drift is advisory; code diagnostics determine success.
   const contract = platformContractVerdict(options.apiBase ?? API_BASE_URL);
@@ -454,7 +459,7 @@ export function runTypecheck(
     ensureDeclaredTypePackages(projectDir, options.installTypePackages);
   }
   const { command, args, via } = resolveTsc(projectDir);
-  return runTypecheckWith(projectDir, command, args, via, declaredData, options.deploy === true, options.publishedFiles).then(withContract);
+  return runTypecheckWith(projectDir, command, args, via, declaredData, options.deploy === true, options.publishedFiles, options.compiler).then(withContract);
 }
 
 /** Announce, on stderr so JSON on stdout is untouched, that TypeScript is
@@ -478,7 +483,10 @@ async function runTypecheckWith(
   declaredData: LocalDeclaredData | undefined,
   deploy: boolean,
   publishedFiles: readonly string[] | undefined,
+  compiler: TypecheckCompiler | undefined,
 ): Promise<TypecheckResult> {
+  const tsc = (tscArgs: string[], options?: { onAbort?: () => void }) =>
+    compiler ? compiler(tscArgs, projectDir) : runBounded(command, [...args, ...tscArgs], projectDir, options);
   // --pretty false → stable, parseable one-line diagnostics regardless of TTY.
   const fullArgs = typecheckArgs(args);
   let overlay: string | undefined;
@@ -492,7 +500,7 @@ async function runTypecheckWith(
   if (deploy || declaredData) {
     // TypeScript resolves JSONC, inherited configs and explicit files itself.
     // For deploy, check the app and its functions and leave provider folders out.
-    const config = await runBounded(command, [...args, '--project', SCAFFOLD_TSCONFIG_FILENAME, '--showConfig'], projectDir);
+    const config = await tsc(['--project', SCAFFOLD_TSCONFIG_FILENAME, '--showConfig']);
     if (config.timedOut) return { ok: false, errors: [], via, raw: config.out, spawnError: timedOutMessage(via, config) };
     if (config.error || config.code !== 0) {
       return { ok: false, errors: [], via, raw: config.out,
@@ -550,7 +558,7 @@ async function runTypecheckWith(
   }
   const cleanup = () => { if (overlay) rmSync(overlay, { force: true }); };
 
-  const run = await runBounded(command, fullArgs, projectDir, { onAbort: cleanup });
+  const run = await tsc(fullArgs.slice(args.length), { onAbort: cleanup });
   cleanup();
   if (run.timedOut) return { ok: false, errors: [], via, raw: run.out, spawnError: timedOutMessage(via, run) };
   if (run.error) return { ok: false, errors: [], via, raw: run.out, spawnError: run.error.message };

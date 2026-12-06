@@ -73,7 +73,7 @@ export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups
         ? `${owner}, which ${teams.length === 1 ? 'has' : 'have'} members outside this run's sign-ups; the team and the account were left alone`
         // Invited users' cleanup never deletes a team (one may predate the run): that is the reason, not outside members.
         : `${owner}, and cleanup of invited users never deletes a team; the team and the account were left alone. Make another member an owner, or delete the team, then delete the account`);
-    } else out.kept.set(id, `${result.code ?? 'REFUSED'}: ${(result.message ?? '').slice(0, 200)}`);
+    } else out.kept.set(id, `${result.code ?? 'REFUSED'}: ${result.message ?? ''}`);
   }
   return out;
 }
@@ -98,7 +98,8 @@ export async function inBatches(ids: string[], call: (batch: string[]) => Promis
 
 /** What a failed call answered, for the record's line. */
 export function describeCallError(error: unknown): string {
-  return error instanceof CliApiError ? `HTTP ${error.statusCode ?? '?'} ${error.code}: ${error.message.slice(0, 200)}` : String(error).slice(0, 200);
+  // A platform message is never cut: its last sentence is usually the instruction (tsk_0ab1f415).
+  return error instanceof CliApiError ? `HTTP ${error.statusCode ?? '?'} ${error.code}: ${error.message}` : String(error).slice(0, 200);
 }
 
 export const RESERVED_DOMAINS_TEXT = 'example.com, example.org, example.net, or a name ending in .example or .test (for example qa.example)';

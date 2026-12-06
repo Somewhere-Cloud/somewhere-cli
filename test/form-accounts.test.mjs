@@ -3,7 +3,7 @@ import test from 'node:test';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir, readDeletionAnswer } from '../dist/lib/form-accounts.js';
+import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir, readDeletionAnswer, describeCallError } from '../dist/lib/form-accounts.js';
 import { CliApiError } from '../dist/lib/client.js';
 import { productionControl, previewControl, previewAccountsDir } from '../dist/lib/test-control.js';
 import { rememberSecrets, scrub } from '../dist/lib/test-diagnostics.js';
@@ -194,4 +194,13 @@ test('invitee cleanup asks for the teams they created only, and its kept reason 
   const why = readDeletionAnswer(['u1'], answer, 'they_created').kept.get('u1');
   assert.match(why, /only owner of the team "Newco" \(grp_1\), which cleanup does not delete \(only a team this run's invited users created, with no one else in it, goes with them\)/);
   assert.doesNotMatch(why, /members outside this run's sign-ups/);
+});
+
+test('a platform message reaches the reader whole: its last sentence is usually the instruction', () => {
+  const message = 'Nothing was deleted: this account is the only owner of the group "Owner team" (grp_f7fe6bd3c4394edf99d5d82510418359). '
+    + 'A group always keeps an owner. Make another member an owner of it, or delete the group, then delete the account.';
+  assert.ok(message.length > 200);
+  assert.equal(describeCallError(new CliApiError('LAST_OWNER', message, 409)), `HTTP 409 LAST_OWNER: ${message}`);
+  const kept = readDeletionAnswer(['u1'], { results: [{ id: 'u1', outcome: 'refused', code: 'LAST_OWNER', message }] }, false).kept.get('u1');
+  assert.equal(kept, `LAST_OWNER: ${message}`);
 });

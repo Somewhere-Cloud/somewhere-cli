@@ -205,6 +205,6 @@ export async function deletePreviewManagedUser(tool: ToolClient, id: string): Pr
   try { await tool.call('DELETE', `/preview-tools/users/${encodeURIComponent(id)}`); return null; }
   catch (error) {
     if (error instanceof CliApiError && error.statusCode === 404) return null;
-    return isDeadPreviewCredential(error) ? 'the preview is closed, promoted or expired, or its credential was revoked' : String(error instanceof Error ? error.message : error).slice(0, 200);
+    return isDeadPreviewCredential(error) ? 'the preview is closed, promoted or expired, or its credential was revoked' : error instanceof CliApiError ? error.message : String(error instanceof Error ? error.message : error).slice(0, 200);
   }
 }

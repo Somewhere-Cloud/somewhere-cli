@@ -86,7 +86,7 @@ export function describeCallError(error: unknown): string {
   return error instanceof CliApiError ? `HTTP ${error.statusCode ?? '?'} ${error.code}: ${error.message.slice(0, 200)}` : String(error).slice(0, 200);
 }
 
-export const RESERVED_DOMAINS_TEXT = 'example.com, example.org, example.net, or a name ending in .example or .test (for example staff.example)';
+export const RESERVED_DOMAINS_TEXT = 'example.com, example.org, example.net, or a name ending in .example or .test (for example qa.example)';
 export const DEFAULT_SIGNUP_DOMAIN = 'example.com';
 const EXACT = new Set(['example.com', 'example.org', 'example.net']);
 const SUFFIX_TLDS = new Set(['example', 'test']);

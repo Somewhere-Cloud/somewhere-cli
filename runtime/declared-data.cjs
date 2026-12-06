@@ -1191,7 +1191,7 @@ interface SomewhereDbRemove { where?: SomewhereDbWhere | null }
 type __SomewhereDbIntentFor<T extends string, Insert extends 'insert' | 'serverInsert', Set extends 'set' | 'serverSet'> =
   | { op: 'insert'; table: T; values: __SomewhereDeclared<T, Insert, SomewhereDbValues>; options?: (Insert extends 'insert' ? { onConflict?: SomewhereDbConflict<T> | null } : SomewhereDbPlainInsertOptions) | null }
   | ({ op: 'update'; table: T } & SomewhereDbUpdateFor<T, Set>)
-  | { op: 'remove'; table: T; where?: SomewhereDbWhere | null };
+  | { op: 'remove'; table: T; where?: SomewhereDbWhereFor<T> | null };
 // sw.db.server.tx: server authority may name row identity (owner column, shared authorship).
 type SomewhereDbWriteIntent = { [T in SomewhereDbTable]: __SomewhereDbIntentFor<T, 'serverInsert', 'serverSet'> }[SomewhereDbTable];
 // sw.db.tx: the platform composes row identity from the verified user, as sw.db.insert does.
@@ -1212,6 +1212,14 @@ type __SomewhereDeclared<T extends string, K extends string, Fallback> = T exten
 type SomewhereDbRow<T extends string> = __SomewhereDeclared<T, 'row', Record<string, unknown>>;
 type SomewhereDbNamedRow<T extends string> = __SomewhereDeclared<T, 'named', Record<string, unknown>>;
 type SomewhereDbColumn<T extends string> = Extract<keyof SomewhereDbNamedRow<T>, string>;
+// A where on a declared table names only its columns (declared, owner and platform columns), as the
+// runtime does: any other name is UNKNOWN_COLUMN there. With no declared tables any name stays accepted.
+type SomewhereDbWhereFor<T extends string> = T extends keyof SomewhereDeclaredTables
+  ? Readonly<{ $or?: readonly Readonly<{ [K in SomewhereDbColumn<T>]?: SomewhereDbCondition }>[] }
+    & { [K in SomewhereDbColumn<T>]?: SomewhereDbCondition | readonly SomewhereDbCondition[] }>
+  : SomewhereDbWhere;
+type SomewhereDbCountOptionsFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
+type SomewhereDbRemoveFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
 type SomewhereDbRelations<T extends string> = __SomewhereDeclared<T, 'relations', Record<string, unknown>>;
 type SomewhereDbRelationName<T extends string> = Extract<keyof SomewhereDbRelations<T>, string>;
 // A column list narrows the rows to those columns; each included relation adds
@@ -1225,7 +1233,8 @@ type SomewhereDbReadRow<T extends string, C extends readonly string[], I> = T ex
         : Pick<SomewhereDbNamedRow<T>, Extract<C[number], keyof SomewhereDbNamedRow<T>>>)
     & Pick<SomewhereDbRelations<T>, Extract<I extends readonly (infer K)[] ? K : never, keyof SomewhereDbRelations<T>>>
   : Record<string, unknown>;
-type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I> = Omit<SomewhereDbReadOptions, 'columns' | 'include'> & {
+type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I> = Omit<SomewhereDbReadOptions, 'where' | 'columns' | 'include'> & {
+  where?: SomewhereDbWhereFor<T> | null;
   columns?: C | null;
   include?: I | null;
 } & NoInfer<string extends C[number] ? unknown
@@ -1235,7 +1244,7 @@ type SomewhereDbIncrementFor<T extends string> = T extends keyof SomewhereDeclar
   : SomewhereDbIncrement;
 // A caller write never names row identity; server authority may ('serverSet').
 type SomewhereDbUpdateFor<T extends string, Set extends 'set' | 'serverSet'> = {
-  where?: SomewhereDbWhere | null;
+  where?: SomewhereDbWhereFor<T> | null;
 } & (
   | { set: __SomewhereDeclared<T, Set, SomewhereDbValues>; increment?: SomewhereDbIncrementFor<T> | null }
   | { set?: never; increment: SomewhereDbIncrementFor<T> }
@@ -1281,11 +1290,11 @@ interface SomewhereServerDb {
   batch(statements: readonly SomewhereRawDbStatement[]): Promise<SomewhereRawBatchResult[]>;
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options?: SomewhereDbReadOptionsFor<T, C, I> | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
-  count(table: SomewhereDbTable, options?: SomewhereDbCountOptions | null): Promise<{ data: number; error: null }>;
+  count<T extends SomewhereDbTable>(table: T, options?: SomewhereDbCountOptionsFor<T> | null): Promise<{ data: number; error: null }>;
   // Server authority names row identity (owner column or shared authorship) explicitly on insert.
   insert<T extends SomewhereDbTable>(table: T, values: __SomewhereDeclared<T, 'serverInsert', SomewhereDbValues>, options?: SomewhereDbPlainInsertOptions | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   update<T extends SomewhereDbTable>(table: T, spec: SomewhereDbUpdateFor<T, 'serverSet'>): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
-  remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemove | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
+  remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   // Closed atomic batch, 1-100 intents checked before execution. No callback,
   // reads, SQL, or caller-supplied authority. A lost acknowledgement can have
   // an unknown outcome; a rejection never promises rollback or safe replay.
@@ -1303,8 +1312,8 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
     table: T, options: SomewhereDbReadOptionsFor<T, C, I> & { can: true; asServer?: never; ownerOnly?: true }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereCallerReadScope & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
-  count(table: SomewhereDbTable, options?: (SomewhereDbCountOptions & SomewhereCallerReadScope) | null): Promise<{ data: number; error: null }>;
-  delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemove | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
+  count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereCallerReadScope) | null): Promise<{ data: number; error: null }>;
+  delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   readonly server: SomewhereServerDb;
 }
 interface SomewhereAuthUser {
@@ -1364,9 +1373,9 @@ type SomewhereDbHavingCondition = {
 type SomewhereDbAggregateMeasures = {
   count?: true | null; sum?: string | null; avg?: string | null; min?: string | null; max?: string | null;
 } & ({ count: true } | { sum: string } | { avg: string } | { min: string } | { max: string });
-type SomewhereDbAggregateOptions = SomewhereDbAggregateMeasures & {
+type SomewhereDbAggregateOptions<W = SomewhereDbWhere> = SomewhereDbAggregateMeasures & {
   groupBy?: readonly string[] | null;
-  where?: SomewhereDbWhere | null;
+  where?: W | null;
   has?: Readonly<Record<string, SomewhereDbWhere>> | null;
   // Keys are this call's result keys: count, sum_<col>, avg_<col>, min_<col>, max_<col>.
   having?: Readonly<Record<string, SomewhereDbHavingCondition | readonly SomewhereDbHavingCondition[]>> | null;
@@ -1377,7 +1386,7 @@ type SomewhereDbAggregateOptions = SomewhereDbAggregateMeasures & {
 // A declared table names only its own columns: sum/avg its numeric ones,
 // min/max/groupBy any but json/blob, and its rows hold scalars, as the browser
 // data client's aggregate does.
-type SomewhereDbAggregateOptionsFor<T extends string> = SomewhereDbAggregateOptions & {
+type SomewhereDbAggregateOptionsFor<T extends string> = SomewhereDbAggregateOptions<SomewhereDbWhereFor<T>> & {
   sum?: __SomewhereDeclared<T, 'numeric', string> | null;
   avg?: __SomewhereDeclared<T, 'numeric', string> | null;
   min?: __SomewhereDeclared<T, 'scalar', string> | null;
@@ -4686,8 +4695,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 70,
-      digest: "66e979bffeca45d60f2736b9d56de85fb07f23590401c22350b9f3b2802091b6"
+      version: 71,
+      digest: "71ef565901070024b15525c06e2801a635adc5c3165a5c8d90bc48bae3ecdc7b"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

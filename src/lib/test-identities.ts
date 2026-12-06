@@ -260,7 +260,11 @@ export function freshTestAddress(subdomain: string, prefix = 'signup'): string {
   return `${prefix}-${randomBytes(6).toString('hex')}@${subdomain}.test.somewhere.site`;
 }
 
-export interface InboxMessage { id: string; to: string; subject: string; verification_code: string | null; magic_link: string | null; created_at: string; text: string | null; html: string | null }
+export interface InboxMessage {
+  id: string; to: string; subject: string; verification_code: string | null; magic_link: string | null; created_at: string; text: string | null; html: string | null;
+  /** The app account the platform sent this auth message to (a sign-up's verification code); null for mail the app sent itself. */
+  app_user_id: string | null;
+}
 
 /** Messages for exactly `address` created after `since`, newest first. The server's `since` only
  *  drives the long-poll; the list is filtered here so a stale code is never returned. */
@@ -276,6 +280,7 @@ export function messagesAfter(messages: unknown, address: string, since: number)
       created_at: String(m.created_at ?? ''),
       text: typeof m.text === 'string' ? m.text : null,
       html: typeof m.html === 'string' ? m.html : null,
+      app_user_id: typeof m.app_user_id === 'string' && m.app_user_id ? m.app_user_id : null,
     }))
     .filter((m) => m.to.toLowerCase() === want && Date.parse(m.created_at) > since)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));

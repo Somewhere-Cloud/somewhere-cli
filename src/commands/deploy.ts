@@ -940,7 +940,7 @@ export function registerDeploy(program: Command) {
         if (!canReuse || !hasTarget) {
           const message = formatDryRunNeedsProjectExplanation();
           if (opts.json) printJsonError('DRY_RUN_NEEDS_PROJECT', message);
-          else console.error(message);
+          else { noteFailure({ name: 'CliError', code: 'DRY_RUN_NEEDS_PROJECT' }); console.error(message); }
           process.exit(1);
         }
       }

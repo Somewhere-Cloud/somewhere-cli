@@ -82,7 +82,8 @@ function fixture({ config, link } = {}) {
 // last-run.json (src/lib/last-run.ts): a local diagnostic, not auth or project
 // state. Everything else there (config.json, any temporary session) is compared.
 const snapshot = (dir) => Object.fromEntries(
-  readdirSync(dir).filter((name) => name !== 'last-run.json').sort()
+  // last-run.json and last-error.json are the CLI's own diagnostics (the refusal records itself), not login or project files.
+  readdirSync(dir).filter((name) => name !== 'last-run.json' && name !== 'last-error.json').sort()
     .map((name) => [name, readFileSync(join(dir, name), 'utf8')]),
 );
 

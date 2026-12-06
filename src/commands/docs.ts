@@ -373,13 +373,7 @@ export function renderDocsIndex(pages: PublicDocsPage[], groups: PublicDocsGroup
   const lines = ['Platform docs — no login needed.',
     `Run ${cliInvocation()} init --name my-app, then read generated AGENTS.md: call shapes and access patterns for a typical app; docs are for exceptions.`,
     '',
-    'Requirement | Declaration (complete examples in generated AGENTS.md)',
-    'Own rows | owner()',
-    'Team: owner invites members; members read/write; creator or team owner deletes | built-in groups: group() + sw.groups endpoints',
-    'Owner/staff record, staff-only child notes | owner() or appRole(); staff hand staff on with grantableBy; parent() thread; appRole() notes',
-    `Team example: ${cliInvocation()} docs sw.groups --section team-example`,
-    `Staff example: ${cliInvocation()} docs sw.groups --section staff-example`,
-    `Record/thread example: ${cliInvocation()} docs sw.db --section membership-and-parent-examples`,
+    `Access rules by what the app needs: ${cliInvocation()} docs architecture-patterns --section access-rules-by-what-the-app-needs`,
     '', 'Public topics:'];
   for (const block of blocks) {
     lines.push('', `${block.title}`);

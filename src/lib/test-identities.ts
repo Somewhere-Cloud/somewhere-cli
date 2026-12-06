@@ -25,7 +25,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { ApiClient } from './client.js';
+import { CliApiError, type ApiClient } from './client.js';
 
 export const TEST_STATE_DIR = join('.somewhere', 'test');
 export const TEST_STATE_GITIGNORE_LINE = '.somewhere/test/';
@@ -303,4 +303,19 @@ export function removeStateFiles(root: string, actors: ManifestActor[]): string[
     if (existsSync(path)) { rmSync(path, { force: true }); removed.push(actor.state_file); }
   }
   return removed;
+}
+
+/** A separate session for a test user this run made, as page storage state, so a page and the script's calls never
+ *  share one refresh token. null when the platform has no such call (it answers 404 without NOT_A_TEST_IDENTITY):
+ *  the caller then shares the session as before. Any other failure is thrown. */
+export async function pageSessionFor(client: Pick<ApiClient, 'call'>, projectId: string, origin: string, userId: string): Promise<PlaywrightStorageState | null> {
+  const receivedAt = Date.now();
+  let issued: IssuedIdentity;
+  try {
+    issued = await client.call<IssuedIdentity>('POST', '/auth/test-users/session', { project_id: projectId, user_id: userId });
+  } catch (error) {
+    if (error instanceof CliApiError && error.statusCode === 404 && error.code !== 'NOT_A_TEST_IDENTITY') return null;
+    throw error;
+  }
+  return buildStorageState(origin, new URL(origin).hostname, issued, expiryOf(issued, receivedAt));
 }

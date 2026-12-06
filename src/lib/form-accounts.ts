@@ -26,7 +26,7 @@ import { CliApiError } from './client.js';
 import { ensurePrivateDir, writePrivateFile } from './test-identities.js';
 
 /** The part of a test control the sweep needs (lib/test-control.ts). */
-export interface SweepControl { environment: 'production' | 'preview'; projectId: string; target: { previewSessionId?: string }; journalDir(root: string): string; deleteSignups(ids: string[], options?: { groups?: boolean }): Promise<SignupDeletion> }
+export interface SweepControl { environment: 'production' | 'preview'; projectId: string; target: { previewSessionId?: string }; journalDir(root: string): string; deleteSignups(ids: string[], options?: { groups?: SignupTeams }): Promise<SignupDeletion> }
 
 /**
  * What one cleanup did with each listed id. The runner
@@ -45,11 +45,18 @@ interface DeletionAnswer {
   results: { id: string; outcome: 'deleted' | 'not_found' | 'kept' | 'refused'; code?: string; message?: string; groups?: { id: string; name: string }[] }[];
   groups_deleted?: { id: string; name: string }[];
 }
+/** Which teams go with the deleted accounts: none, the teams only they belong to (true), or only the teams they created
+ *  and only they belong to ('they_created': a run's invited users, whose accounts the run made). */
+export type SignupTeams = boolean | 'they_created';
+/** The delete call's body option for that choice. */
+export function teamsOption(groups: SignupTeams): Record<string, boolean> {
+  return groups === 'they_created' ? { delete_groups_they_created: true } : { delete_groups_only_they_belong_to: groups };
+}
 const named = (teams: { id: string; name: string }[]) => teams.map((team) => `"${team.name}" (${team.id})`).join(', ');
 
 /** Read the platform's per-id answer. `groups`: whether the call asked to delete the teams only these accounts belong
  *  to; without it the platform keeps the only owner of any team, whoever else is in it, so the reason says so. */
-export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups = true): SignupDeletion {
+export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups: SignupTeams = true): SignupDeletion {
   const out: SignupDeletion = { done: [], kept: new Map(), dropped: new Map(), teamsDeleted: answer.groups_deleted ?? [] };
   const byId = new Map(answer.results.map((result) => [result.id, result]));
   for (const id of ids) {
@@ -59,7 +66,10 @@ export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups
     else if (result.outcome === 'kept') {
       const teams = result.groups ?? [];
       const owner = `it is the only owner of ${teams.length === 1 ? 'the team' : 'the teams'} ${named(teams)}`;
-      out.kept.set(id, groups
+      out.kept.set(id, groups === 'they_created'
+        // True on any platform: only a team this run's invited users created, with nobody else in it, goes with them.
+        ? `${owner}, which cleanup does not delete (only a team this run's invited users created, with no one else in it, goes with them); the team and the account were left alone. Make another member an owner, or delete the team, then delete the account`
+        : groups
         ? `${owner}, which ${teams.length === 1 ? 'has' : 'have'} members outside this run's sign-ups; the team and the account were left alone`
         // Invited users' cleanup never deletes a team (one may predate the run): that is the reason, not outside members.
         : `${owner}, and cleanup of invited users never deletes a team; the team and the account were left alone. Make another member an owner, or delete the team, then delete the account`);
@@ -165,10 +175,10 @@ export function forgetRecord(path: string): void { rmSync(path, { force: true })
 
 /** Delete the accounts this run created together, by exact id, with the developer delete, and (unless
  *  `groups: false`) the teams only they belong to. An id that is already gone counts as done. */
-export function deleteAccounts(client: ApiClient, projectId: string, ids: string[], { groups = true }: { groups?: boolean } = {}): Promise<SignupDeletion> {
+export function deleteAccounts(client: ApiClient, projectId: string, ids: string[], { groups = true }: { groups?: SignupTeams } = {}): Promise<SignupDeletion> {
   return inBatches(ids, async (batch) => {
     try {
-      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, delete_groups_only_they_belong_to: groups }, { project_id: projectId }), groups);
+      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, ...teamsOption(groups) }, { project_id: projectId }), groups);
     } catch (error) {
       return failedDeletion(batch, describeCallError(error));
     }

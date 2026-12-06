@@ -183,3 +183,15 @@ test('a kept owner is told the true reason: outside members when teams were bein
   assert.match(invitees, /only owner of the team "Newco" \(grp_1\), and cleanup of invited users never deletes a team/);
   assert.doesNotMatch(invitees, /members outside/);
 });
+
+// tsk_8d139268: invited users' cleanup takes the teams they created, with no one else in them, and says so truthfully.
+test('invitee cleanup asks for the teams they created only, and its kept reason is true on any platform', async () => {
+  const { teamsOption } = await import('../dist/lib/form-accounts.js');
+  assert.deepEqual(teamsOption('they_created'), { delete_groups_they_created: true });
+  assert.deepEqual(teamsOption(true), { delete_groups_only_they_belong_to: true });
+  assert.deepEqual(teamsOption(false), { delete_groups_only_they_belong_to: false });
+  const answer = { results: [{ id: 'u1', outcome: 'kept', groups: [{ id: 'grp_1', name: 'Newco' }] }] };
+  const why = readDeletionAnswer(['u1'], answer, 'they_created').kept.get('u1');
+  assert.match(why, /only owner of the team "Newco" \(grp_1\), which cleanup does not delete \(only a team this run's invited users created, with no one else in it, goes with them\)/);
+  assert.doesNotMatch(why, /members outside this run's sign-ups/);
+});

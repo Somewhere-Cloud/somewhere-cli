@@ -122,3 +122,22 @@ test('a test user sends FormData, Blob, binary and string bodies as they are, an
   assert.deepEqual([seen[4].type, seen[4].body], ['application/json', '{"title":"x"}']);
   assert.ok(seen.every((s) => s.origin === 'https://fixture.test'), 'every write carries the app Origin');
 });
+
+// tsk_59628232: a page opened as a test user this run made gets its own session, so the page's refresh never spends
+// the refresh token the script's own calls hold.
+test('a page gets its own session for a test user, falls back only where the platform has no such call', async () => {
+  const { pageSessionFor, REFRESH_COOKIE } = await import('../dist/lib/test-identities.js');
+  const { CliApiError } = await import('../dist/lib/client.js');
+  const calls = [];
+  const issued = { user: { id: 'u1', email: 't-x@app.test.somewhere.site' }, access_token: 'access-2', refresh_token: 'refresh-2', expires_in: 900, session_ttl_seconds: 3600 };
+  const ok = { call: async (...args) => { calls.push(args); return issued; } };
+  const state = await pageSessionFor(ok, 'proj', 'https://app.example.test', 'u1');
+  assert.deepEqual(calls, [['POST', '/auth/test-users/session', { project_id: 'proj', user_id: 'u1' }]]);
+  assert.equal(state.cookies.find((c) => c.name === REFRESH_COOKIE)?.value, 'refresh-2', 'the page holds the new refresh token');
+  const older = { call: async () => { throw new CliApiError('NOT_FOUND', 'No route', 404); } };
+  assert.equal(await pageSessionFor(older, 'proj', 'https://app.example.test', 'u1'), null, 'a platform without the call: share as before');
+  const refused = { call: async () => { throw new CliApiError('NOT_A_TEST_IDENTITY', 'No live test user of this project has that id.', 404); } };
+  await assert.rejects(pageSessionFor(refused, 'proj', 'https://app.example.test', 'u1'), /No live test user/);
+  const broken = { call: async () => { throw new CliApiError('INTERNAL_ERROR', 'boom', 500); } };
+  await assert.rejects(pageSessionFor(broken, 'proj', 'https://app.example.test', 'u1'), /boom/);
+});

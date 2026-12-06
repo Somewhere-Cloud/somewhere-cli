@@ -6,7 +6,7 @@ import { loadProjectConfig } from './config.js';
 import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
 import { previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
-import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
+import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, pageSessionFor, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
 import { loadTestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
 import { testingToken } from './claim-handoff.js';
@@ -259,6 +259,18 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   // Cleanup is retried, never assumed: each call works only on what is still unconfirmed, and what it cannot
   // confirm stays unconfirmed for the next call. Concurrent calls share one attempt.
   let attempt: Promise<string[]> | undefined;
+  // A test user this run made gets its own session for each page, so the page's refresh never spends the token the
+  // script's own calls hold. A platform without that call answers 404 with no such route: there the page shares the
+  // session as before. Other users (sign-ups, invitees) and preview runs share it too.
+  const pageState = async (user: TestActor): Promise<PlaywrightStorageState> => {
+    if (!client || !ids.has(user.id)) return user.session.storageState();
+    let state: PlaywrightStorageState | null;
+    try { state = await pageSessionFor(client, projectId, origin, user.id); }
+    catch (error) { throw new Error(scrub(`Could not open a page session for test user ${user.id}: ${describeCallError(error)}`)); }
+    if (!state) return user.session.storageState();
+    for (const cookie of state.cookies) rememberSecrets(cookie.value);
+    return state;
+  };
   const attemptCleanup = async (): Promise<string[]> => {
     signInLinks.clear();
     const remains: string[] = [];
@@ -267,9 +279,10 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch { remains.push(step.label); }
     }
     if (invitees.size) {
-      // Invitees are ordinary sign-ups: delete only the accounts, never a team, which may predate the run.
+      // Invitees are ordinary sign-ups this run made: only a team they created, with no one else in it, goes with
+      // them; a team that predates the run (someone else created it) never does.
       try {
-        const result = await inbox.deleteSignups([...invitees], { groups: false });
+        const result = await inbox.deleteSignups([...invitees], { groups: 'they_created' });
         for (const id of [...invitees]) if (!result.kept.has(id)) invitees.delete(id);
         for (const [id, why] of result.kept) remains.push(`invited test user ${id} (${why})`);
       } catch (error) { remains.push(`invited test users ${[...invitees].join(', ')} (${describeCallError(error)})`); }
@@ -375,7 +388,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async page(user, path = '/') {
       open();
       if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
-      return pages.open(user ? await user.session.storageState() : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
+      return pages.open(user ? await pageState(user) : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
     },
     async done() {
       let left: string | undefined;

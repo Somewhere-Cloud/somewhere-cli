@@ -19,7 +19,7 @@ import { loadPreviewCredential, previewToolClient, isDeadPreviewCredential } fro
 import { loadPreviewRecord } from './preview-record.js';
 import { liveReleaseId, loadTestTarget, type TestTarget } from './test-target.js';
 import { messagesAfter, type InboxMessage } from './test-identities.js';
-import { deleteAccounts, accountsDir, describeCallError, failedDeletion, inBatches, readDeletionAnswer, type SignupDeletion } from './form-accounts.js';
+import { deleteAccounts, accountsDir, describeCallError, failedDeletion, inBatches, readDeletionAnswer, teamsOption, type SignupDeletion, type SignupTeams } from './form-accounts.js';
 import { rememberSecrets } from './test-diagnostics.js';
 
 export interface ManagedUser { id: string; email: string; password: string }
@@ -31,7 +31,7 @@ export interface TestControl {
   inbox(address: string, wait?: { since: number; ms?: number }): Promise<InboxMessage[]>;
   /** Delete the accounts this run signed up through the app's form, together and by exact id, with
    *  the teams only they belong to (form-accounts.ts SignupDeletion). */
-  deleteSignups(ids: string[], options?: { groups?: boolean }): Promise<SignupDeletion>;
+  deleteSignups(ids: string[], options?: { groups?: SignupTeams }): Promise<SignupDeletion>;
   /** Where sign-up attempts are recorded for exact-id cleanup (separate per environment and preview). */
   journalDir(root: string): string;
   /** Make a browser context able to reach the target (preview: the run's pinned session). */
@@ -153,7 +153,7 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
     deleteSignups(ids, { groups = true } = {}) {
       return inBatches(ids, async (batch) => {
         try {
-          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, delete_groups_only_they_belong_to: groups }), groups);
+          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, ...teamsOption(groups) }), groups);
         } catch (error) {
           // A closed, promoted or expired preview took its accounts with it: nothing is left to delete,
           // and no later run can reach that preview, so the record is dropped, not retried for ever.

@@ -107,9 +107,7 @@ test('docs --list prints the grouped topic index', async () => {
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(requests, ['/docs-manifest.json'], 'the full manual (/docs.txt) is not fetched');
     assert.match(result.stdout.slice(0, 1100), /Run somewhere init --name my-app.*AGENTS\.md/);
-    assert.match(result.stdout.slice(0, 1100), /Own rows \| owner\(\)/);
-    assert.match(result.stdout.slice(0, 1100), /Team: owner invites members.*group\(\).*sw\.groups/);
-    assert.match(result.stdout.slice(0, 1100), /Owner\/staff record.*parent\(\)/);
+    assert.match(result.stdout, /^Access rules by what the app needs: somewhere docs architecture-patterns --section access-rules-by-what-the-app-needs$/m);
     assert.match(result.stdout, /Primitives\n {2}sw\.auth\s+Auth — sign-in for your users/);
     assert.match(result.stdout, /Open a section: {3}somewhere docs <topic> --section <id>/);
     assert.match(result.stdout, /Search all docs: {2}somewhere docs --search "<words>"/);

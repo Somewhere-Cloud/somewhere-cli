@@ -111,7 +111,8 @@ test('init on an empty directory writes the pack, links it for Claude, and pins 
   const agents = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
   assert.equal(agents, INIT_AGENTS_MD);
   const opening = agents.split('\n').slice(0, 12).join('\n');
-  assert.match(opening, /Does your app verify emails\?/);
+  assert.match(opening, /^## Build, deploy, test$/m);
+  assert.match(agents, /somewhere docs architecture-patterns --section access-rules-by-what-the-app-needs/);
   assert.match(agents, /Task-specific skills: `\.agents\/skills\/`/);
   assert.match(agents, /Ask before destructive or paid actions/);
   assert.doesNotMatch(agents, /Before your first Somewhere command/);

@@ -66,3 +66,50 @@ test('errors collapses recognized disconnects while preserving ambiguous outcome
     rmSync(config, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// tsk_8b5fd272: a caller that went away before the function answered is its own kind, not an exception, however the
+// platform files the row; it stays visible because whether the handler finished is unknown.
+test('errors names a caller that left before the answer, and does not count it as an exception', async () => {
+  const base = { endpoint: '/api/report', method: 'GET', status_code: 499, source: 'function', created_at: new Date().toISOString() };
+  const rows = [
+    { ...base, id: 'lost', kind: 'exception', error_code: 'FUNCTION_RESPONSE_LOST', error_message: 'FUNCTION_RESPONSE_LOST: The caller connection ended before the function responded. Its outcome is unknown.' },
+    { ...base, id: 'lostLegacy', kind: 'exception', error_code: 'HTTP_499', error_message: 'FUNCTION_RESPONSE_LOST: The caller connection ended before the function responded. Its outcome is unknown.' },
+    // The platform that names the kind (caller_left) sends the edge line's own explanation as the message.
+    { ...base, id: 'named', endpoint: 'unknown', kind: 'caller_left', error_code: 'FUNCTION_RESPONSE_LOST', error_message: 'CLIENT_DISCONNECTED: GET (route not matched yet) — the caller went away after 8200ms, before the function answered.' },
+    { ...base, id: 'crash', status_code: 500, kind: 'exception', error_code: 'FUNCTION_ERROR', error_message: 'TypeError: boom' },
+    // A handler that fails after the caller left is still a failure.
+    { ...base, id: 'leftThen500', status_code: 500, kind: 'exception', error_code: 'FUNCTION_ERROR', error_message: 'CLIENT_DISCONNECTED: GET /api/slow → 500 (9000ms) — the handler finished after the caller left' },
+  ];
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/deploy/status?project_id=fixture') return res.end(JSON.stringify({ ok: true, data: { needs_attention: { since: null, items: [] } } }));
+    res.end(JSON.stringify({ ok: true, data: { errors: rows } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const config = mkdtempSync(join(tmpdir(), 'sw-caller-left-config-'));
+  const dir = mkdtempSync(join(tmpdir(), 'sw-caller-left-app-'));
+  writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_fixture', user: { email: '', username: '' } }));
+  const cli = join(process.cwd(), 'dist/index.js');
+  const run = flags => new Promise(resolve => {
+    const child = spawn(process.execPath, [cli, 'errors', 'fixture', ...flags], { cwd: dir, env: { ...process.env, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1' } });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; }); child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
+  try {
+    let out = await run([]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal((out.stdout.match(/(?<!after the )caller left(?! before)/g) ?? []).length, 3, out.stdout);
+    assert.match(out.stdout, /whether the function finished its work is unknown/);
+    assert.match(out.stdout, /the caller went away after 8200ms, before the function answered/);
+    assert.match(out.stdout, /2 exceptions, 0 refused on purpose, 3 where the caller left before the answer/);
+    out = await run(['--exceptions']);
+    assert.doesNotMatch(out.stdout, /(?<!after the )caller left(?! before)/);
+    assert.match(out.stdout, /2 exceptions\b/);
+    out = await run(['--exceptions', '--json']);
+    assert.deepEqual(JSON.parse(out.stdout).map((r) => r.id), ['crash', 'leftThen500']);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    rmSync(config, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });
+  }
+});

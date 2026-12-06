@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.209
+
+- The starter guide recommends `owner()` for personal rows and gives one instruction for searching the docs.
+
 ## 0.38.208
 
 - Deploy build errors show the platform’s message.

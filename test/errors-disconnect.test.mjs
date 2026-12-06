@@ -74,7 +74,11 @@ test('errors names a caller that left before the answer, and does not count it a
   const rows = [
     { ...base, id: 'lost', kind: 'exception', error_code: 'FUNCTION_RESPONSE_LOST', error_message: 'FUNCTION_RESPONSE_LOST: The caller connection ended before the function responded. Its outcome is unknown.' },
     { ...base, id: 'lostLegacy', kind: 'exception', error_code: 'HTTP_499', error_message: 'FUNCTION_RESPONSE_LOST: The caller connection ended before the function responded. Its outcome is unknown.' },
+    // The platform that names the kind (caller_left) sends the edge line's own explanation as the message.
+    { ...base, id: 'named', endpoint: 'unknown', kind: 'caller_left', error_code: 'FUNCTION_RESPONSE_LOST', error_message: 'CLIENT_DISCONNECTED: GET (route not matched yet) — the caller went away after 8200ms, before the function answered.' },
     { ...base, id: 'crash', status_code: 500, kind: 'exception', error_code: 'FUNCTION_ERROR', error_message: 'TypeError: boom' },
+    // A handler that fails after the caller left is still a failure.
+    { ...base, id: 'leftThen500', status_code: 500, kind: 'exception', error_code: 'FUNCTION_ERROR', error_message: 'CLIENT_DISCONNECTED: GET /api/slow → 500 (9000ms) — the handler finished after the caller left' },
   ];
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
@@ -95,12 +99,15 @@ test('errors names a caller that left before the answer, and does not count it a
   try {
     let out = await run([]);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal((out.stdout.match(/caller left(?! before)/g) ?? []).length, 2, out.stdout);
+    assert.equal((out.stdout.match(/(?<!after the )caller left(?! before)/g) ?? []).length, 3, out.stdout);
     assert.match(out.stdout, /whether the function finished its work is unknown/);
-    assert.match(out.stdout, /1 exception, 0 refused on purpose, 2 where the caller left before the answer/);
+    assert.match(out.stdout, /the caller went away after 8200ms, before the function answered/);
+    assert.match(out.stdout, /2 exceptions, 0 refused on purpose, 3 where the caller left before the answer/);
     out = await run(['--exceptions']);
-    assert.doesNotMatch(out.stdout, /caller left/);
-    assert.match(out.stdout, /1 exception\b/);
+    assert.doesNotMatch(out.stdout, /(?<!after the )caller left(?! before)/);
+    assert.match(out.stdout, /2 exceptions\b/);
+    out = await run(['--exceptions', '--json']);
+    assert.deepEqual(JSON.parse(out.stdout).map((r) => r.id), ['crash', 'leftThen500']);
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(config, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });

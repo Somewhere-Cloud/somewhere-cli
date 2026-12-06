@@ -83,6 +83,10 @@ export interface TestApp {
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
   onCleanup(label: string, action: () => Promise<void>): void;
+  /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
+   *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
+   *  a row-bound job (one that reads a row when it runs) keeps its time. */
+  runJob(job: { scheduled: string }): Promise<Array<{ job_id: string }>>;
   runJob(job: TestJobTarget, options?: TestJobOptions): Promise<TestJob>;
   cleanup(): Promise<void>;
 }
@@ -296,6 +300,14 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     const remains = await (attempt ??= attemptCleanup().finally(() => { attempt = undefined; }));
     if (remains.length) throw new Error(`Could not confirm cleanup of ${remains.join(', ')}.`);
   };
+  // Scheduled jobs of one handler start now (POST /v1/jobs/run-now), for the app's own jobs and this run's test users' only.
+  const runScheduledNow = async (handler: string): Promise<Array<{ job_id: string }>> => {
+    if (control || !client) throw new Error('Scheduled jobs are run early in production only. In a preview, run the handler with its payload: app.runJob({ handler, payload }).');
+    if (typeof handler !== 'string' || !handler.startsWith('/') || new URL(handler, origin).origin !== origin) throw new Error('Choose a handler path in this app, such as /api/jobs/remind.');
+    const answer = await client.call<{ moved: string[]; row_bound: number }>('POST', '/jobs/run-now', { project_id: projectId, handler, user_ids: [...ids] });
+    if (answer.row_bound) console.log(`runJob: ${answer.row_bound} row-bound job(s) of ${handler} keep their time; a row-bound job cannot be run early.`);
+    return answer.moved.map((job_id) => ({ job_id }));
+  };
   const anonymous = new UserSession(origin, { target, storageState: emptyState });
   const signedOut = callerOf(anonymous, () => { routeWrites++; });
   Object.defineProperty(signedOut, 'session', {
@@ -439,8 +451,9 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       return marker;
     },
     onCleanup,
-    runJob(job, opts) {
+    runJob(job: TestJobTarget | { scheduled: string }, opts?: TestJobOptions): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
+      if ('scheduled' in job) return runScheduledNow(job.scheduled);
       return runTestJob(target, job, opts, setup?.credential);
     },
     cleanup,

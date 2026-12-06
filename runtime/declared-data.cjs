@@ -1087,6 +1087,37 @@ interface SomewhereRuntimeContext {
 });
 
 
+var require_endpoint_body_types = __commonJS({
+  "worker/containers/compile/endpoint-body-types.cjs"(exports2, module2) {
+    "use strict";
+    var ENDPOINT_BODY_TYPES = Object.freeze(["string", "email", "number", "integer", "boolean", "array", "object"]);
+    function endpointBodyTypeProblem(schema, types) {
+      if (schema === void 0 || schema === null) return null;
+      var hint = "Use " + types.map(function(t) {
+        return "'" + t + "'";
+      }).join(", ") + ", with a trailing ? for an optional field, or a nested object of these.";
+      var stack = [[schema, ""]];
+      while (stack.length) {
+        var item = stack.pop();
+        var node = item[0];
+        var path = item[1];
+        if (typeof node === "string") {
+          var type = node.slice(-1) === "?" ? node.slice(0, -1) : node;
+          if (types.indexOf(type) < 0) return 'sw.endpoint body field "' + (path || "body") + '": ' + JSON.stringify(node) + " is not a body type. " + hint;
+        } else if (node && typeof node === "object" && !Array.isArray(node)) {
+          var keys = Object.keys(node);
+          for (var i = keys.length - 1; i >= 0; i--) stack.push([node[keys[i]], path ? path + "." + keys[i] : keys[i]]);
+        } else {
+          return 'sw.endpoint body field "' + (path || "body") + '" must be a type name or a nested object. ' + hint;
+        }
+      }
+      return null;
+    }
+    module2.exports = { ENDPOINT_BODY_TYPES, endpointBodyTypeProblem };
+  }
+});
+
+
 var require_runtime_types = __commonJS({
   "worker/containers/compile/runtime-types.cjs"(exports2, module2) {
     "use strict";
@@ -4035,6 +4066,7 @@ interface WebSocket { accept(): void }
       return BASE_RUNTIME_CONTEXT_DECLARATION + groupsTypeDeclarations(roles);
     }
     var RUNTIME_CONTEXT_DECLARATION2 = runtimeContextDeclaration2({});
+    var { ENDPOINT_BODY_TYPES } = require_endpoint_body_types();
     var ENDPOINT_DECLARATION2 = `
 interface SomewhereEndpointUser {
   id: string;
@@ -4047,12 +4079,12 @@ interface SomewhereEndpointUser {
   appRoles?: string[];
   [key: string]: unknown;
 }
-type __SomewhereEndpointLeaf = 'string' | 'email' | 'number' | 'boolean' | 'array' | 'object';
+type __SomewhereEndpointLeaf = ${ENDPOINT_BODY_TYPES.map((type) => `'${type}'`).join(" | ")};
 interface SomewhereEndpointBodySchema {
   readonly [field: string]: __SomewhereEndpointLeaf | \`\${__SomewhereEndpointLeaf}?\` | SomewhereEndpointBodySchema;
 }
 type __SomewhereEndpointValue<T> =
-  T extends 'string' | 'email' ? string : T extends 'number' ? number : T extends 'boolean' ? boolean
+  T extends 'string' | 'email' ? string : T extends 'number' | 'integer' ? number : T extends 'boolean' ? boolean
     : T extends 'array' ? unknown[] : T extends 'object' ? Record<string, unknown> : never;
 type __SomewhereEndpointBody<S> = {
   -readonly [K in keyof S as S[K] extends \`\${string}?\` ? never : K]:
@@ -4654,8 +4686,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 69,
-      digest: "1ac08db8f722bd62b3a5fd0aa854e3460bdb8d3f0e9f6ea852f8023b8cfe5828"
+      version: 70,
+      digest: "66e979bffeca45d60f2736b9d56de85fb07f23590401c22350b9f3b2802091b6"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

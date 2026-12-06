@@ -260,6 +260,36 @@ test('a full cap says what to do, with this app’s own commands', async () => {
   } finally { await stub.close(); }
 });
 
+test('runJob({ scheduled }) makes this run\'s scheduled jobs due now: one call with the run\'s test users, the moved job IDs back', async () => {
+  let call;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/jobs/run-now' && req.method === 'POST') {
+      call = body;
+      return answer(200, { moved: ['job_0123456789abcdef'], count: 1, skipped_users: 0, row_bound: 2 }), true;
+    }
+    return false;
+  });
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { owner } = await app.users('owner');
+      const jobs = await app.runJob({ scheduled: '/api/jobs/remind' });
+      console.log('jobs', JSON.stringify(jobs), owner.id);
+      let refused = '';
+      try { await app.runJob({ scheduled: 'https://elsewhere.example/api/x' }); } catch (error) { refused = error.message; }
+      console.log('refused', refused);
+      await app.done();
+    `);
+    assert.equal(code, 0, out);
+    assert.match(out, /jobs \[\{"job_id":"job_0123456789abcdef"\}\] (\S+)/);
+    const ownerId = out.match(/jobs \S+ (\S+)/)[1];
+    assert.deepEqual(call, { project_id: PROJECT, handler: '/api/jobs/remind', user_ids: [ownerId] });
+    assert.match(out, /2 row-bound job\(s\) of \/api\/jobs\/remind keep their time/);
+    assert.match(out, /refused Choose a handler path in this app/);
+    assert.equal(stub.seen.filter(({ path }) => path === '/v1/jobs/run-now').length, 1);
+  } finally { await stub.close(); }
+});
+
 test('refuse() covers the data endpoint: an empty scoped read is the refusal, a contract mismatch never is, and a control proves there was something to refuse', async () => {
   const app = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;

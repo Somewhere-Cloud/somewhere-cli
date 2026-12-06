@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.207
+
+- Deploy sends static files by hash when the inline payload would exceed 8 MiB.
+
 ## 0.38.206
 
 - `somewhere typecheck` checks `db/schema.ts` with the platform's current rules.

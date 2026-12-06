@@ -46,7 +46,7 @@ async function resolveOrigin(target: Target, requested?: string) {
 function fail(opts: { json?: boolean }, cause: unknown, extra?: Record<string, unknown>): void {
   const code = cause instanceof CliApiError ? cause.code : (cause as { code?: string })?.code ?? 'TEST_USERS_FAILED';
   const message = cause instanceof Error ? cause.message : String(cause);
-  if (opts.json) printJsonError(code, message, extra);
+  if (opts.json) printJsonError(code, message, extra, cause);
   else error(`${message} [${code}]`, cause);
   process.exitCode = 1;
 }

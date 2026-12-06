@@ -888,6 +888,7 @@ export function registerDeploy(program: Command) {
         const message = opts.project
           ? formatExpiredTemporaryProjectExplanation(storedConfig.temp_expires_at)
           : `This temporary workspace expired on ${storedConfig.temp_expires_at}. ${formatLinkedProjectAccessRefusal(false, dir)}`;
+        noteFailure({ name: 'CliError', code: 'TEMPORARY_SESSION_EXPIRED' });
         if (opts.json) {
           printJson({ ok: false, error: 'TEMPORARY_SESSION_EXPIRED', message, temp_expires_at: storedConfig.temp_expires_at });
         } else {
@@ -1038,8 +1039,7 @@ export function registerDeploy(program: Command) {
             if (envelope?.code === 'INVALID_POW' || envelope?.code === 'POW_REQUIRED') {
               const message = `The temporary session check failed. Run \`${cliInvocation()} deploy\` to try again.`;
               if (opts.json) {
-                noteFailure(err);
-                printJsonError(envelope.code, message, envelope.extra);
+                printJsonError(envelope.code, message, envelope.extra, err);
               } else {
                 error(`${message}${status}`, err);
               }
@@ -1798,6 +1798,7 @@ export function registerDeploy(program: Command) {
                   : formatStaleReleaseBaseExplanation(readStaleReleaseDetails(err.data), false, ownActivationFor(deployStateEntry?.dir ?? targetDir, projectId)))
                 : formatStaleBaseExplanation(readStaleBaseDetails(err.data));
           const firstAttempt = err.code === 'STALE_RELEASE_BASE' ? deployRetriedAfterTransportFailure(err) : null;
+          noteFailure(err);
           if (opts.json) {
             printJson({ ok: false, error: err.code, message, ...(err.data ?? {}), ...(firstAttempt ? { first_attempt_outcome: 'unknown', first_attempt_failure: firstAttempt } : {}) });
           } else {
@@ -1810,6 +1811,7 @@ export function registerDeploy(program: Command) {
         if (!opts.dryRun && outcomeUnknown(err)) {
           const unknown = err as CliApiError;
           const message = formatUnknownDeployOutcomeExplanation(unknown, String(projectId), deployRequestStartedAt);
+          noteFailure(unknown);
           if (opts.json) {
             const reference = { ...(unknown.meta.requestId ? { request_id: unknown.meta.requestId } : {}), ...(unknown.meta.traceId ? { trace_id: unknown.meta.traceId } : {}) };
             printJson({ ok: false, error: unknown.code, deployment_outcome: 'unknown', message, project_id: projectId, request_started_at: deployRequestStartedAt, ...reference });
@@ -1822,7 +1824,7 @@ export function registerDeploy(program: Command) {
           process.exit(1);
         }
         if (err instanceof CliApiError && err.code === 'DEPLOY_UNVERIFIED') {
-          if (opts.json) printJsonError(err.code, err.message, err.data);
+          if (opts.json) printJsonError(err.code, err.message, err.data, err);
           else error(err.message);
           process.exit(1);
         }
@@ -1877,7 +1879,7 @@ export function registerDeploy(program: Command) {
               ...(version !== null ? { version } : {}),
               ...(liveUrl ? { url: liveUrl } : {}),
               base_recorded: Boolean(projectId),
-            });
+            }, err);
           } else {
             spinner?.fail(liveRefusalHeadline(err.code));
             error(`${message} ${dim(err.statusCode ? `[${err.code}, HTTP ${err.statusCode}]` : `[${err.code}]`)}`);
@@ -1901,7 +1903,7 @@ export function registerDeploy(program: Command) {
               linked_project_id: projectId,
               deployed: false,
               next_steps: [nextStep],
-            });
+            }, err);
           } else {
             error(message, undefined, err);
           }
@@ -1924,7 +1926,7 @@ export function registerDeploy(program: Command) {
           if (opts.json) {
             printJsonError(err.code, err.message, {
               ...(platformErrorEnvelope(err)?.extra ?? {}),
-            });
+            }, err);
           } else {
             error(
               `${err.message} ${dim(err.statusCode ? `[${err.code}, HTTP ${err.statusCode}]` : `[${err.code}]`)}`,

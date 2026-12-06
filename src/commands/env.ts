@@ -39,7 +39,7 @@ function reportEnvError(err: unknown, json: boolean): void {
   const platform = platformErrorEnvelope(err);
   if (platform?.code === 'TEMP_ACCOUNT_RESTRICTED') {
     const message = `Claim this app to manage environment variables. Run \`${cliInvocation()} claim\` to get the claim link.`;
-    if (json) printJsonError(platform.code, message, platform.extra);
+    if (json) printJsonError(platform.code, message, platform.extra, err);
     else error(message, err);
     return;
   }

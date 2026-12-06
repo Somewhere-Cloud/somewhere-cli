@@ -350,7 +350,7 @@ export function registerPromote(program: Command) {
           const envelope = platformErrorEnvelope(err);
           const liveMessage = formatLiveRefusalMessage(envelope?.message ?? err.message, err.code);
           if (opts.json) {
-            printJsonError(err.code, liveMessage, { ...(envelope?.extra ?? {}), live: true, deployment_outcome: 'live', release_id: live.releaseId });
+            printJsonError(err.code, liveMessage, { ...(envelope?.extra ?? {}), live: true, deployment_outcome: 'live', release_id: live.releaseId }, err);
             process.exit(1);
           }
           spinner?.fail(liveRefusalHeadline(err.code));
@@ -370,7 +370,7 @@ export function registerPromote(program: Command) {
         });
         if (opts.json) {
           if (err instanceof CliApiError) {
-            printJsonError(err.code, message, platformErrorEnvelope(err)?.extra);
+            printJsonError(err.code, message, platformErrorEnvelope(err)?.extra, err);
           } else {
             printJsonError('CLI_ERROR', message);
           }

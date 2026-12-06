@@ -81,8 +81,8 @@ export function error(msg: string, cause?: unknown, captureCause: unknown = caus
   if (jsonOutputMode) {
     if (jsonErrorWritten) return;
     const platform = platformErrorEnvelope(cause);
-    if (platform) printJsonError(platform.code, platform.message, platform.extra);
-    else printJsonError('CLI_ERROR', stripAnsi(msg));
+    if (platform) writeJsonError(platform.code, platform.message, platform.extra);
+    else writeJsonError('CLI_ERROR', stripAnsi(msg));
     return;
   }
   console.error(`${red('✗')} ${msg}`);
@@ -147,12 +147,23 @@ export function printJsonLine(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value ?? null)}\n`);
 }
 
+/**
+ * Print a --json failure and record it in last-error.json, as error() does in text mode. `cause` is the platform
+ * error behind it when there is one, so the record keeps its code and request id; without one the record is a
+ * CLI failure.
+ */
 export function printJsonError(
   errorCode: string,
   message: string,
   /** Envelope fields worth machine-reading — today the correlation ids. */
   extra?: Record<string, unknown>,
+  cause?: unknown,
 ): void {
+  noteFailure(cause ?? { name: 'CliError', code: errorCode });
+  writeJsonError(errorCode, message, extra);
+}
+
+function writeJsonError(errorCode: string, message: string, extra?: Record<string, unknown>): void {
   jsonErrorWritten = true;
   printJson({ ok: false, error: errorCode, message, ...(extra ?? {}) });
 }

@@ -36,7 +36,7 @@ import {
 } from '../lib/config.js';
 import { getDeviceId, getDeviceKeyName } from '../lib/device.js';
 import { formatNextActions, nextActions } from '../lib/next-actions.js';
-import { bold, dim, error, info, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
+import { bold, dim, error, info, noteFailure, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import { isRecord, resolveProjectRef } from '../lib/platform-command.js';
 
 const PASSWORD_EXPORT_REQUEST = "The app's owner can request bcrypt password hashes at migration@somewhere.cloud.";
@@ -391,6 +391,7 @@ export function registerAuth(program: Command) {
             ? ['WHOAMI_FAILED', `Could not fetch account details — token may be expired. Run: ${cliInvocation()} login`]
             : ['WHOAMI_UNAVAILABLE', `Could not check this login: ${err instanceof Error ? err.message : String(err)}. The stored login was not changed; run the command again once the platform answers.`];
         if (opts.json) {
+          noteFailure(err);
           printJson({ error: code, message: typed ? typed.message : message });
           process.exitCode = 1;
           return;
@@ -535,7 +536,7 @@ function appUserTarget(user: string): { email: string } | { user_id: string } {
 function failRoles(opts: { json?: boolean }, cause: unknown): void {
   const code = cause instanceof CliApiError ? cause.code : 'APP_ROLE_FAILED';
   const message = cause instanceof Error ? cause.message : String(cause);
-  if (opts.json) printJsonError(code, message);
+  if (opts.json) printJsonError(code, message, undefined, cause);
   else error(`${message} [${code}]`, cause);
   process.exitCode = 1;
 }

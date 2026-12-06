@@ -1,7 +1,7 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
 import { Command } from 'commander';
 import { loadConfig, temporaryConfigExpired, temporaryWorkspaceExpiryMessage } from '../lib/config.js';
-import { error, info, printJson, teal } from '../lib/output.js';
+import { error, info, printJson, printJsonError, teal } from '../lib/output.js';
 
 /** `somewhere claim`: the claim link of this computer's temporary workspace,
  *  for a signed-out person who deployed and wants to keep the app
@@ -17,7 +17,7 @@ export function registerClaim(program: Command) {
         const message = config?.token
           ? `This terminal has no temporary workspace to claim. Run \`${cliInvocation()} projects\` to see the apps it can access.`
           : `This terminal has no temporary workspace. If you deployed signed out from another terminal, run \`${cliInvocation()} claim\` there. Run \`${cliInvocation()} deploy\` here to start one.`;
-        if (opts.json) printJson({ ok: false, error: config?.token ? 'NOT_TEMPORARY' : 'NO_TEMPORARY_WORKSPACE', message });
+        if (opts.json) printJsonError(config?.token ? 'NOT_TEMPORARY' : 'NO_TEMPORARY_WORKSPACE', message);
         else error(message);
         process.exit(1);
       }

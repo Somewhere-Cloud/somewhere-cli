@@ -189,7 +189,7 @@ function reportError(err: unknown, json: boolean | undefined): void {
         ...platformErrorEnvelope(err)?.extra,
         // An agent reading --json must see "do not retry" without parsing prose.
         ...(uncertain ? { outcome: 'unknown', guidance: CREATE_RECONCILE_GUIDANCE } : {}),
-      });
+      }, err);
     } else {
       error(`${err.code}: ${err.message}`);
       if (err.hint) info(dim(err.hint));
@@ -252,7 +252,7 @@ function reportAmbiguousCreateOutcome(err: CliApiError, json: boolean | undefine
     'The create request did not return a usable result, so a Neon database may or may not have been created. ' +
     `The outcome is unknown, not failed. (${detail})`;
   if (json) {
-    printJsonError(err.code, message, { outcome: 'unknown', guidance: CREATE_RECONCILE_GUIDANCE });
+    printJsonError(err.code, message, { outcome: 'unknown', guidance: CREATE_RECONCILE_GUIDANCE }, err);
   } else {
     error(`${err.code}: ${message}`);
     for (const line of CREATE_RECONCILE_GUIDANCE) info(dim(line));

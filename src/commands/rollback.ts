@@ -148,7 +148,7 @@ export function registerRollback(program: Command) {
         const message = rollbackErrorMessage(err);
         if (opts.json) {
           if (err instanceof CliApiError) {
-            printJsonError(err.code, message, platformErrorEnvelope(err)?.extra);
+            printJsonError(err.code, message, platformErrorEnvelope(err)?.extra, err);
           } else {
             printJsonError('CLI_ERROR', message);
           }

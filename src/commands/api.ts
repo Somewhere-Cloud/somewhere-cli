@@ -7,7 +7,7 @@ import { extname, resolve } from 'node:path';
 import { ApiClient, CliApiError, cliRefusalGuidance, incompleteResponseFailure, LONG_CALL_TIMEOUT_MS, API_BASE_URL } from '../lib/client.js';
 import { getToken } from '../lib/config.js';
 import { operationLabel } from '../lib/repro-packet.js';
-import { error, noteFailure, platformErrorEnvelope, printJson, printSupportPacketRecovery } from '../lib/output.js';
+import { error, noteFailure, platformErrorEnvelope, printJson, printJsonError, printSupportPacketRecovery } from '../lib/output.js';
 
 interface ApiCommandOptions {
   data?: string;
@@ -191,7 +191,7 @@ export function registerApi(program: Command) {
         printJson(result);
       } catch (err) {
         if (err instanceof CliApiError && err.code === 'INVALID_RESPONSE' && err.statusCode >= 200 && err.statusCode < 300) {
-          printJson({ ok: false, error: 'INVALID_RESPONSE', message: notJsonMessage(err.statusCode), status: err.statusCode });
+          printJsonError('INVALID_RESPONSE', notJsonMessage(err.statusCode), { status: err.statusCode }, err);
           process.exit(1);
         }
         if (err instanceof Error && 'code' in err) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.38.208
+
+- Deploy build errors show the platform’s message.
+- `app.done()` cleans up test users created at test inbox addresses.
+- The starter guide uses examples that apply to any app.
+- Endpoint body schemas accept `'integer'` fields.
+- `app.runJob({ scheduled: handler })` runs scheduled jobs for a handler during a test.
+
 ## 0.38.207
 
 - Deploy sends static files by hash when the inline payload would exceed 8 MiB.

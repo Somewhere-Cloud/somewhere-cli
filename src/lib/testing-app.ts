@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 import { ApiClient } from './client.js';
-import { describeCallError } from './form-accounts.js';
+import { deleteRunTestUsers, describeCallError } from './form-accounts.js';
 import { loadProjectConfig } from './config.js';
 import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
@@ -295,21 +295,11 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       if (!ids.size && !remains.length) await control.close();
     } else if (ids.size) {
       try {
-        const requested = [...ids];
-        const receipt = await client!.call<{ deleted?: number; ids?: string[] }>(
-          'DELETE', '/auth/test-users', { project_id: projectId, ids: requested },
-        );
-        const confirmed = receipt?.ids;
-        if (receipt?.deleted === requested.length && Array.isArray(confirmed)
-          && confirmed.length === requested.length && requested.every(id => confirmed.includes(id))) {
-          for (const id of requested) ids.delete(id);
-        } else {
-          const { identities } = await client!.call<{ identities: Array<{ id: string }> }>(
-            'GET', '/auth/test-users', undefined, { project_id: projectId },
-          );
-          const left = new Set(identities.map(user => user.id));
-          for (const id of requested) if (left.has(id)) remains.push(`test user ${id}`); else ids.delete(id);
-        }
+        // An invited user kept above may still be in a team one of these test users owns: those owners stay, with
+        // the reason, and the run's other test users still go (deleteRunTestUsers).
+        const result = await deleteRunTestUsers(client!, projectId, [...ids], [...invitees]);
+        for (const id of result.deleted) ids.delete(id);
+        remains.push(...result.remains);
       } catch (error) {
         remains.push(`test users ${[...ids].join(', ')} (${describeCallError(error)})`);
       }

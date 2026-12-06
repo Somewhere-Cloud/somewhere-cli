@@ -236,3 +236,48 @@ export function describeSweep(result: SweepResult, when: string): string[] {
   if (result.unknownId.length) lines.push(`${when}: a sign-up was submitted but its account id was never returned, so it was not deleted (accounts are never deleted by address): ${result.unknownId.join(', ')}. If it exists, delete it from the project's users list.`);
   return lines;
 }
+
+/**
+ * Delete this run's test users in one batch (DELETE /v1/auth/test-users). The platform refuses the whole batch with
+ * 409 LAST_OWNER when one of them is the only owner of a team that keeps a member outside the batch (an invited user
+ * this run kept, or anyone else), and names those owners (`data.user_ids`) and each such team with its listed owners
+ * (`data.groups[].owners`). Then it asks once more without the named owners, so the run's other test users still go,
+ * and reports each held one with its team (tsk_24883189). No platform rule changes: this only deletes less.
+ */
+export async function deleteRunTestUsers(
+  client: Pick<ApiClient, 'call'>, projectId: string, requested: string[], keptInvitees: string[] = [],
+): Promise<{ deleted: string[]; remains: string[] }> {
+  const remains: string[] = [];
+  const once = async (batch: string[]) => {
+    const receipt = await client.call<{ deleted?: number; ids?: string[] }>('DELETE', '/auth/test-users', { project_id: projectId, ids: batch });
+    const confirmed = receipt?.ids;
+    if (receipt?.deleted === batch.length && Array.isArray(confirmed) && confirmed.length === batch.length && batch.every(id => confirmed.includes(id))) return batch;
+    const { identities } = await client.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId });
+    const left = new Set(identities.map(user => user.id));
+    for (const id of batch) if (left.has(id)) remains.push(`test user ${id}`);
+    return batch.filter(id => !left.has(id));
+  };
+  try {
+    return { deleted: await once(requested), remains };
+  } catch (error) {
+    const held = heldOwners(error, requested, keptInvitees);
+    if (!held) throw error;
+    for (const [id, why] of held) remains.push(`test user ${id} (${why})`);
+    const rest = requested.filter(id => !held.has(id));
+    return { deleted: rest.length ? await once(rest) : [], remains };
+  }
+}
+
+/** The test users a 409 LAST_OWNER refusal names, each with the true reason; null for any other answer. */
+function heldOwners(error: unknown, requested: string[], keptInvitees: string[]): Map<string, string> | null {
+  if (!(error instanceof CliApiError) || error.statusCode !== 409 || error.code !== 'LAST_OWNER') return null;
+  const ids = Array.isArray(error.data?.user_ids) ? (error.data.user_ids as unknown[]).map(String).filter(id => requested.includes(id)) : [];
+  if (!ids.length) return null;
+  const groups = Array.isArray(error.data?.groups) ? error.data.groups as { id?: unknown; name?: unknown; owners?: unknown }[] : [];
+  const also = keptInvitees.length ? `; this run kept the invited user${keptInvitees.length === 1 ? '' : 's'} ${keptInvitees.join(', ')}` : '';
+  return new Map(ids.map((id) => {
+    const teams = groups.filter(g => Array.isArray(g.owners) && g.owners.map(String).includes(id)).map(g => ({ id: String(g.id), name: String(g.name) }));
+    const which = teams.length ? `${teams.length === 1 ? 'the team' : 'the teams'} ${named(teams)}` : 'a team';
+    return [id, `it is the only owner of ${which}, which ${teams.length > 1 ? 'have' : 'has'} a member who is not one of this run's test users${also}; the team and the test user were left alone. Make another member an owner, or delete the team, then delete the test user`];
+  }));
+}

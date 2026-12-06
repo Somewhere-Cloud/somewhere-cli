@@ -10,6 +10,7 @@ import {
   dim,
   error,
   info,
+  noteFailure,
   platformErrorEnvelope,
   printJson,
   printJsonError,
@@ -315,6 +316,7 @@ export function registerProject(program: Command) {
 
         if (confirm !== projectName) {
           if (opts.json) {
+            noteFailure({ name: 'CliError', code: 'ABORTED' });
             printJson({ error: 'ABORTED', message: 'Name did not match. Aborted.' });
             process.exit(1);
           }
@@ -417,6 +419,7 @@ function confirmProjectDelete(client: ApiClient, projectId: string, code: string
 function renderDeleteError(err: unknown, json?: boolean): void {
   if (err instanceof CliApiError) {
     if (json) {
+      noteFailure(err);
       printJson({
         ok: false,
         error: err.code,
@@ -427,6 +430,8 @@ function renderDeleteError(err: unknown, json?: boolean): void {
     }
     error(
       `${err.message} ${dim(`[${err.code}${err.statusCode ? `, HTTP ${err.statusCode}` : ''}]`)}`,
+      undefined,
+      err,
     );
     return;
   }

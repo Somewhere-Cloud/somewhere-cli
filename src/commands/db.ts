@@ -74,7 +74,7 @@ async function backgroundExport(client: ApiClient, projectId: string, plane: str
   return true;
 }
 import { getToken, loadProjectConfig } from '../lib/config.js';
-import { dim, error, info, printJson, success, table, teal, yellow } from '../lib/output.js';
+import { dim, error, info, printJson, printJsonError, success, table, teal, yellow } from '../lib/output.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { plural } from '../lib/plural.js';
 
@@ -165,7 +165,7 @@ export function registerDb(program: Command) {
     .option('--json', 'Print the error as JSON')
     .action((_schemaPath: string | undefined, opts: { json?: boolean }) => {
       const message = `Schema changes ship with deploy: edit db/schema.ts, then run ${cliInvocation()} deploy from the app root with the complete app source (or create a preview). That release applies the schema. Nothing was changed.`;
-      if (opts.json) printJson({ ok: false, error: 'SCHEMA_APPLY_RETIRED', message });
+      if (opts.json) printJsonError('SCHEMA_APPLY_RETIRED', message);
       else error(`SCHEMA_APPLY_RETIRED: ${message}`);
       process.exitCode = 1;
     });

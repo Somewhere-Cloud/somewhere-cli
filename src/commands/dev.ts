@@ -408,7 +408,7 @@ export function registerPreview(program: Command) {
         console.log(dim('Each open preview holds a copy of production data until it is promoted, closed, or expires.'));
         console.log(dim(`Close one: ${cliInvocation()} preview close <preview_session_id>. Promote one: ${cliInvocation()} promote <preview_session_id> <preview_id>.`));
       } catch (err) {
-        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_LIST_FAILED', err instanceof Error ? err.message : String(err));
+        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_LIST_FAILED', err instanceof Error ? err.message : String(err), undefined, err);
         else error(err instanceof Error ? err.message : String(err), err);
         process.exitCode = 1;
       }
@@ -423,7 +423,7 @@ export function registerPreview(program: Command) {
     const message = isDeadPreviewCredential(err)
       ? `That preview is closed, promoted or expired, or its credential was revoked. Start or continue a preview with \`${cliInvocation()} preview\`.`
       : err instanceof Error ? err.message : String(err);
-    if (json) printJsonError(typedErrorCode(err) ?? fallbackCode, message);
+    if (json) printJsonError(typedErrorCode(err) ?? fallbackCode, message, undefined, err);
     else error(message, err);
     process.exitCode = 1;
   }
@@ -636,7 +636,7 @@ export function registerPreview(program: Command) {
         if (opts.json) printJson({ project_id: projectId, closed: results });
         if (failed) process.exitCode = 1;
       } catch (err) {
-        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_CLOSE_FAILED', err instanceof Error ? err.message : String(err));
+        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_CLOSE_FAILED', err instanceof Error ? err.message : String(err), undefined, err);
         else error(err instanceof Error ? err.message : String(err), err);
         process.exitCode = 1;
       }
@@ -675,7 +675,7 @@ export function registerPreview(program: Command) {
         printPreviewHandoff(handoff);
         console.log(dim(`   This link works once; run \`${cliInvocation()} preview link\` again for another.`));
       } catch (err) {
-        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_LINK_FAILED', err instanceof Error ? err.message : String(err));
+        if (opts.json) printJsonError(typedErrorCode(err) ?? 'PREVIEW_LINK_FAILED', err instanceof Error ? err.message : String(err), undefined, err);
         else error(err instanceof Error ? err.message : String(err), err);
         process.exitCode = 1;
       }

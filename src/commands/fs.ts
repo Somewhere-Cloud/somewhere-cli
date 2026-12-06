@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { Command } from 'commander';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
-import { error, platformErrorEnvelope, printJson, success, table } from '../lib/output.js';
+import { error, noteFailure, platformErrorEnvelope, printJson, success, table } from '../lib/output.js';
 
 interface FsCommandOptions {
   project?: string;
@@ -277,6 +277,7 @@ function fail(reason: unknown, json?: boolean): never {
     ? reason
     : new CliApiError('CLI_ERROR', reason instanceof Error ? reason.message : String(reason), 0);
   if (json) {
+    noteFailure(err);
     printJson({ ok: false, error: err.code, message: err.message, status: err.statusCode, ...(platformErrorEnvelope(err)?.extra ?? {}) });
   } else {
     error(err.message, err);

@@ -95,7 +95,7 @@ export function reportBrowserRefusal(text: string, err: unknown, opts: { json?: 
       printJsonError(envelope.code, envelope.message, {
         ...(safe.statusCode > 0 ? { status: safe.statusCode } : {}),
         ...envelope.extra,
-      });
+      }, safe);
     }
     error(text, safe);
     return;

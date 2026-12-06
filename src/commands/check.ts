@@ -15,7 +15,7 @@ import type { SourceLintSnapshot } from '../lib/source-lint.js';
 import { MISSING_TSCONFIG_GUIDANCE } from './typecheck.js';
 import { announceNpxTypeScriptFetch, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
-import { bold, dim, error, green, info, printJson, red, success, warn, yellow } from '../lib/output.js';
+import { bold, dim, error, green, info, printJson, printJsonError, red, success, warn, yellow } from '../lib/output.js';
 
 /** A single diagnostic from the server-side dry compile. Same file:line shape
  *  the /deploy BUILD_ERROR payload uses (so it renders through the same code
@@ -336,7 +336,7 @@ export function registerCheck(program: Command) {
           // Before the first deploy: no project, and possibly no account.
           // Run only checks that need neither; never call the platform.
           if (opts.run !== undefined) {
-            if (opts.json) printJson({ ok: false, error: 'NO_PROJECT', message: RUN_NEEDS_PROJECT_MESSAGE });
+            if (opts.json) printJsonError('NO_PROJECT', RUN_NEEDS_PROJECT_MESSAGE);
             else error(RUN_NEEDS_PROJECT_MESSAGE);
             process.exit(1);
           }
@@ -357,7 +357,7 @@ export function registerCheck(program: Command) {
       const collected = collectFiles(targetDir);
       const sensitiveRefusal = sensitiveReferenceRefusal(collected);
       if (sensitiveRefusal) {
-        if (opts.json) printJson({ ok: false, error: 'SENSITIVE_FILE_REFERENCED', message: sensitiveRefusal });
+        if (opts.json) printJsonError('SENSITIVE_FILE_REFERENCED', sensitiveRefusal);
         else error(sensitiveRefusal);
         process.exit(1);
       }

@@ -75,7 +75,7 @@ export function registerRestore(program: Command) {
         spinner?.fail('Restore failed');
         const message = rollbackErrorMessage(err);
         if (opts.json) {
-          if (err instanceof CliApiError) printJsonError(err.code, message, platformErrorEnvelope(err)?.extra);
+          if (err instanceof CliApiError) printJsonError(err.code, message, platformErrorEnvelope(err)?.extra, err);
           else printJsonError('CLI_ERROR', message);
           process.exit(1);
         }

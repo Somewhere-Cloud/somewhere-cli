@@ -35,7 +35,7 @@ function deployVersion(value: string): number {
 
 function historyError(err: unknown, json?: boolean): void {
   const message = err instanceof Error ? err.message : String(err);
-  if (json) printJsonError(err instanceof CliApiError ? err.code : 'CLI_ERROR', message);
+  if (json) printJsonError(err instanceof CliApiError ? err.code : 'CLI_ERROR', message, undefined, err);
   else error(message, err);
   process.exitCode = 1;
 }

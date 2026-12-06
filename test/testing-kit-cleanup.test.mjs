@@ -382,3 +382,64 @@ test('refuse() with lacks passes an own-data 200 that leaves the text out, and e
     assert.match(out, /3 passed, 2 failed/);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
+
+// tsk_961754e3: an account signed up at an address this run minted is deleted by the exact id the platform named on
+// its auth mail. Another address, or mail from before the minting, never yields an id.
+test('done() deletes the account made at a minted address by the id on its mail, and only that one', async () => {
+  const later = () => new Date(Date.now() + 1_000).toISOString();
+  let deletion;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/email/test-inbox') {
+      const address = url.searchParams.get('address');
+      if (address.startsWith('guest-')) {
+        return answer(200, { messages: [
+          { id: 'm2', to: address, subject: 'Verify', verification_code: '123456', created_at: later(), app_user_id: 'u_invitee' },
+          { id: 'm1', to: address, subject: 'Old', verification_code: '000000', created_at: '2000-01-01T00:00:00.000Z', app_user_id: 'u_before_minting' },
+        ] }), true;
+      }
+      return answer(200, { messages: [{ id: 'm3', to: address, subject: 'Verify', verification_code: '654321', created_at: later(), app_user_id: 'u_not_minted' }] }), true;
+    }
+    if (url.pathname === '/v1/auth/users/delete') {
+      deletion = { body, project: url.searchParams.get('project_id') };
+      return answer(200, { results: body.ids.map((id) => ({ id, outcome: 'deleted' })), groups_deleted: [] }), true;
+    }
+    return false;
+  });
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('owner');
+      const minted = app.inboxAddress('guest');
+      console.log('code', await app.verificationCode(minted));
+      await app.testInbox('someone@swtest-stub.test.somewhere.site');
+      await app.verificationCode('someone@swtest-stub.test.somewhere.site');
+      await app.done();
+    `);
+    assert.equal(code, 0, out);
+    assert.match(out, /code 123456/);
+    assert.deepEqual(deletion.body.ids, ['u_invitee']);
+    assert.equal(deletion.body.delete_groups_only_they_belong_to, false);
+    assert.equal(deletion.project, PROJECT);
+    const sent = JSON.stringify(stub.seen.filter(({ method }) => method !== 'GET'));
+    assert.doesNotMatch(sent, /u_before_minting|u_not_minted/);
+  } finally { await stub.close(); }
+});
+
+test('a test user kept as a team\'s last owner leaves done() unconfirmed, naming the user and why', async () => {
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'DELETE') {
+      return answer(409, { error: 'LAST_OWNER', message: 'The group "Run team with a guest" would be left without an owner.' }), true;
+    }
+    return false;
+  });
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('owner');
+      await app.done();
+    `);
+    assert.equal(code, 2, out);
+    assert.match(out, /Could not confirm cleanup of test users 0000/);
+    assert.match(out, /Run team with a guest/);
+  } finally { await stub.close(); }
+});

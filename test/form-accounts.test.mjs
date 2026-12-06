@@ -3,7 +3,7 @@ import test from 'node:test';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir } from '../dist/lib/form-accounts.js';
+import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir, readDeletionAnswer } from '../dist/lib/form-accounts.js';
 import { CliApiError } from '../dist/lib/client.js';
 import { productionControl, previewControl, previewAccountsDir } from '../dist/lib/test-control.js';
 import { rememberSecrets, scrub } from '../dist/lib/test-diagnostics.js';
@@ -172,4 +172,14 @@ test('a preview run never touches a production cleanup record, and a production 
   assert.match(closed.dropped[0], /sw-b@example\.com \(the preview is closed, promoted or expired, and its accounts went with it\)/);
   assert.ok(!existsSync(b), 'the record is dropped');
   assert.match(describeSweep(closed, 'Before this run').join('\n'), /dropped the cleanup record of 1 form sign-up account\(s\) that can never be deleted/);
+});
+
+// tsk_8d139268: invited users are deleted without their teams, so a kept owner's reason must not claim outside members.
+test('a kept owner is told the true reason: outside members when teams were being deleted, invitee cleanup otherwise', () => {
+  const answer = { results: [{ id: 'u1', outcome: 'kept', groups: [{ id: 'grp_1', name: 'Newco' }] }] };
+  const withTeams = readDeletionAnswer(['u1'], answer, true).kept.get('u1');
+  assert.match(withTeams, /only owner of the team "Newco" \(grp_1\), which has members outside this run's sign-ups/);
+  const invitees = readDeletionAnswer(['u1'], answer, false).kept.get('u1');
+  assert.match(invitees, /only owner of the team "Newco" \(grp_1\), and cleanup of invited users never deletes a team/);
+  assert.doesNotMatch(invitees, /members outside/);
 });

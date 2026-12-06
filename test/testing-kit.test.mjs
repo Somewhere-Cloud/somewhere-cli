@@ -96,3 +96,29 @@ test('a test user makes the browser groups calls through /__sw/data with the lin
   // create, invite, revokeInvitation, remove and setRole succeeded; reads and the refused leave are not writes.
   assert.equal(writes, 5);
 });
+
+// tsk_3eb1d72a: a multipart upload, a file or a CSV string goes as it is; plain values stay JSON.
+test('a test user sends FormData, Blob, binary and string bodies as they are, and anything else as JSON', async (t) => {
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    seen.push({ path: url.pathname, type: options.headers.get('Content-Type'), origin: options.headers.get('Origin'), body: options.body });
+    return Response.json({ ok: true });
+  });
+  const caller = callerOf(new UserSession('https://fixture.test'));
+  const form = new FormData();
+  form.set('file', new Blob(['a,b\n1,2\n'], { type: 'text/csv' }), 'rows.csv');
+  const blob = new Blob(['a,b\n1,2\n'], { type: 'text/csv' });
+  const bytes = new Uint8Array([1, 2, 3]);
+  await caller.post('/api/import', form);
+  await caller.put('/api/import', blob);
+  await caller.patch('/api/import', bytes);
+  await caller.post('/api/import', 'a,b\n1,2\n');
+  await caller.post('/api/tasks', { title: 'x' });
+  assert.equal(seen[0].body, form);
+  assert.equal(seen[1].body, blob);
+  assert.equal(seen[2].body, bytes);
+  assert.equal(seen[3].body, 'a,b\n1,2\n');
+  assert.deepEqual(seen.slice(0, 4).map((s) => s.type), [null, null, null, null], 'fetch sets the content type of a body sent as it is');
+  assert.deepEqual([seen[4].type, seen[4].body], ['application/json', '{"title":"x"}']);
+  assert.ok(seen.every((s) => s.origin === 'https://fixture.test'), 'every write carries the app Origin');
+});

@@ -482,6 +482,8 @@ export interface Reply {
 }
 
 /** What every person in a test can do: call the app's routes and its data endpoint as themselves. */
+/** A signed-in (or signed-out) caller's requests. A body is sent as JSON, except FormData, Blob, ArrayBuffer, typed
+ *  arrays, URLSearchParams and strings, which are sent as they are (a multipart upload: `post(path, form)`). */
 export interface Caller {
   get(path: string): Promise<Reply>;
   post(path: string, body?: unknown): Promise<Reply>;
@@ -523,10 +525,19 @@ export async function readReply(response: Response): Promise<Reply> {
   };
 }
 
+/** A body sent exactly as given, with the content type fetch gives it (a multipart upload, a file, a CSV string):
+ *  FormData, Blob, ArrayBuffer and typed arrays, URLSearchParams and strings. Anything else is sent as JSON
+ *  (blind suite v1: a builder changed its app to take JSON so this helper could call it; tsk_3eb1d72a). */
+export function sentAsIs(body: unknown): body is NonNullable<RequestInit['body']> {
+  return typeof body === 'string' || body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer
+    || ArrayBuffer.isView(body) || body instanceof URLSearchParams;
+}
+
 export function callerOf(session: UserSession, onWrite: () => void = () => {}): Caller {
   const send = async (method: string, path: string, body?: unknown) => {
     const reply = await readReply(await session.request(path, body === undefined
       ? { method }
+      : sentAsIs(body) ? { method, body: body as NonNullable<RequestInit['body']> }
       : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
     if (method !== 'GET' && reply.ok) onWrite();
     return reply;

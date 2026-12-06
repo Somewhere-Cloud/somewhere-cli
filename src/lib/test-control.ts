@@ -153,7 +153,7 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
     deleteSignups(ids, { groups = true } = {}) {
       return inBatches(ids, async (batch) => {
         try {
-          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, delete_groups_only_they_belong_to: groups }));
+          return readDeletionAnswer(batch, await tool.call('POST', '/preview-tools/signups/delete', { ids: batch, delete_groups_only_they_belong_to: groups }), groups);
         } catch (error) {
           // A closed, promoted or expired preview took its accounts with it: nothing is left to delete,
           // and no later run can reach that preview, so the record is dropped, not retried for ever.

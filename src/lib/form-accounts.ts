@@ -47,8 +47,9 @@ interface DeletionAnswer {
 }
 const named = (teams: { id: string; name: string }[]) => teams.map((team) => `"${team.name}" (${team.id})`).join(', ');
 
-/** Read the platform's per-id answer. */
-export function readDeletionAnswer(ids: string[], answer: DeletionAnswer): SignupDeletion {
+/** Read the platform's per-id answer. `groups`: whether the call asked to delete the teams only these accounts belong
+ *  to; without it the platform keeps the only owner of any team, whoever else is in it, so the reason says so. */
+export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups = true): SignupDeletion {
   const out: SignupDeletion = { done: [], kept: new Map(), dropped: new Map(), teamsDeleted: answer.groups_deleted ?? [] };
   const byId = new Map(answer.results.map((result) => [result.id, result]));
   for (const id of ids) {
@@ -57,7 +58,11 @@ export function readDeletionAnswer(ids: string[], answer: DeletionAnswer): Signu
     else if (result.outcome === 'deleted' || result.outcome === 'not_found') out.done.push(id);
     else if (result.outcome === 'kept') {
       const teams = result.groups ?? [];
-      out.kept.set(id, `it is the only owner of ${teams.length === 1 ? 'the team' : 'the teams'} ${named(teams)}, which ${teams.length === 1 ? 'has' : 'have'} members outside this run's sign-ups; the team and the account were left alone`);
+      const owner = `it is the only owner of ${teams.length === 1 ? 'the team' : 'the teams'} ${named(teams)}`;
+      out.kept.set(id, groups
+        ? `${owner}, which ${teams.length === 1 ? 'has' : 'have'} members outside this run's sign-ups; the team and the account were left alone`
+        // tsk_8d139268: invited users' cleanup never deletes a team (one may predate the run), so this is the reason, not outside members.
+        : `${owner}, and cleanup of invited users never deletes a team; the team and the account were left alone. Make another member an owner, or delete the team, then delete the account`);
     } else out.kept.set(id, `${result.code ?? 'REFUSED'}: ${(result.message ?? '').slice(0, 200)}`);
   }
   return out;
@@ -163,7 +168,7 @@ export function forgetRecord(path: string): void { rmSync(path, { force: true })
 export function deleteAccounts(client: ApiClient, projectId: string, ids: string[], { groups = true }: { groups?: boolean } = {}): Promise<SignupDeletion> {
   return inBatches(ids, async (batch) => {
     try {
-      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, delete_groups_only_they_belong_to: groups }, { project_id: projectId }));
+      return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, delete_groups_only_they_belong_to: groups }, { project_id: projectId }), groups);
     } catch (error) {
       return failedDeletion(batch, describeCallError(error));
     }

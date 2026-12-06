@@ -242,7 +242,7 @@ export function describeSweep(result: SweepResult, when: string): string[] {
  * 409 LAST_OWNER when one of them is the only owner of a team that keeps a member outside the batch (an invited user
  * this run kept, or anyone else), and names those owners (`data.user_ids`) and each such team with its listed owners
  * (`data.groups[].owners`). Then it asks once more without the named owners, so the run's other test users still go,
- * and reports each held one with its team (tsk_24883189). No platform rule changes: this only deletes less.
+ * and reports each held one with its team. No platform rule changes: this only deletes less.
  */
 export async function deleteRunTestUsers(
   client: Pick<ApiClient, 'call'>, projectId: string, requested: string[], keptInvitees: string[] = [],

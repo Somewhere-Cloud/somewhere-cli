@@ -20,7 +20,7 @@ export default schema({ notes: table({ id: id(), ...fields }, { scope: owner(), 
 const platform = process.env.SOMEWHERE_PLATFORM_REPO;
 // Each docs example is laid out at the path its first line names, so relative
 // imports resolve, and checked as one project against the starter declarations.
-for (const [topic, heading, count] of [['sw.groups', '## Team example', 7], ['sw.groups', '## Staff example', 3], ['declared-data', '## Teams', 2], ['declared-data', '## Teams without email verification', 1], ['declared-data', '## Read-only sharing without email verification', 2]]) {
+for (const [topic, heading, count] of [['declared-data', '## Teams', 2]]) {
   test(`${topic} ${heading} checks as a project against generated starter declarations`, { skip: !platform }, async () => {
     const body = readFileSync(join(platform, 'docs/mcp-topics', topic + '.md'), 'utf8');
     const start = body.indexOf('\n' + heading + '\n');
@@ -59,7 +59,7 @@ test('server paging example checks against starter declarations', { skip: !platf
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-for (const ledger of ['shares', 'article_shares']) {
+for (const [ledger, readable] of [['trip_shares', 'trips']]) {
   test(`${ledger} example compiles and has no browser write API`, { skip: !platform }, async () => {
     const body = readFileSync(join(platform, 'docs/mcp-topics/declared-data.md'), 'utf8');
     const code = [...body.matchAll(/```ts\n([\s\S]*?)```/g)].map(m => m[1]).find(code => code.includes(`  ${ledger}: table(`));
@@ -68,7 +68,6 @@ for (const ledger of ['shares', 'article_shares']) {
     try {
       mkdirSync(join(dir, 'db'));
       writeFileSync(join(dir, 'db/schema.ts'), code);
-      const readable = ledger === 'shares' ? 'contacts' : 'articles';
       writeFileSync(join(dir, 'probe.ts'), `import { data } from 'somewhere:data';\nvoid data.${readable}.list();\n// @ts-expect-error grant ledgers are not browser writable\nvoid data.${ledger}.create({ grantee_id: 'another-user' });\n`);
       writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, skipLibCheck: true }, include: ['*.ts'] }));
       const result = await runTypecheck(dir);

@@ -191,7 +191,7 @@ test('FAIL lines carry no raw body, issued token or cookie; { show: true } print
   } finally { await stub.close(); }
 });
 
-test('invitee cleanup deletes accounts without deleting any team', async () => {
+test('an account delete without teams, and one with only the teams they created, send their option', async () => {
   const stub = await platform(async (req, url, body, res, answer) => {
     if (url.pathname === '/v1/auth/users/delete') { answer(200, { deleted: body.ids, ids: body.ids }); return true; }
     return false;
@@ -201,11 +201,13 @@ test('invitee cleanup deletes accounts without deleting any team', async () => {
     const config = join(root, 'config'); mkdirSync(config);
     writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_stub_token' }));
     const script = `const { deleteAccounts } = await import(${JSON.stringify(formAccounts)}); const { ApiClient } = await import(${JSON.stringify(clientModule)});
-      await deleteAccounts(new ApiClient('smt_stub_token'), '${PROJECT}', ['u1'], { groups: false });`;
+      await deleteAccounts(new ApiClient('smt_stub_token'), '${PROJECT}', ['u1'], { groups: false });
+      await deleteAccounts(new ApiClient('smt_stub_token'), '${PROJECT}', ['u2'], { groups: 'they_created' });`;
     await new Promise((resolve) => spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: root, env: { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${stub.base}/v1` } }).on('close', resolve));
-    const call = stub.seen.find((entry) => entry.path === '/v1/auth/users/delete');
+    const [call, created] = stub.seen.filter((entry) => entry.path === '/v1/auth/users/delete');
     assert.equal(call.body.delete_groups_only_they_belong_to, false);
     assert.deepEqual(call.body.ids, ['u1']);
+    assert.deepEqual(created.body, { ids: ['u2'], delete_groups_they_created: true });
   } finally { await stub.close(); }
 });
 
@@ -448,7 +450,9 @@ test('done() deletes the account made at a minted address by the id on its mail,
     assert.equal(code, 0, out);
     assert.match(out, /code 123456/);
     assert.deepEqual(deletion.body.ids, ['u_invitee']);
-    assert.equal(deletion.body.delete_groups_only_they_belong_to, false);
+    // Invitees go with the teams they created and no one else is in (tsk_8d139268); never a team that predates the run.
+    assert.equal(deletion.body.delete_groups_they_created, true);
+    assert.equal('delete_groups_only_they_belong_to' in deletion.body, false);
     assert.equal(deletion.project, PROJECT);
     const sent = JSON.stringify(stub.seen.filter(({ method }) => method !== 'GET'));
     assert.doesNotMatch(sent, /u_before_minting|u_not_minted/);

@@ -5,6 +5,8 @@ import { SKILLS_DIR } from './skills-pack.js';
 // when SOMEWHERE_CLI_REPO points here. Edit the platform source, not this copy.
 export const AGENT_WORKFLOW = `## Build, deploy, test
 
+Declare the data in \`db/schema.ts\`, add functions under \`api/\`, deploy with \`somewhere deploy\`, and prove the app with \`tests/starter.mjs\`.
+
 ### Schema and data
 
 Declare tables in \`db/schema.ts\` with imports, literal values, constants and spreads.
@@ -14,7 +16,7 @@ Existing integer IDs stay integers. Declare composite uniqueness with \`unique: 
 - Browser reads and writes use generated \`somewhere:data\`. \`client\` sets allowed operations and fields. Include the key in explicit read lists. Browser calls throw errors, and list pages use the returned \`next\` as \`after\` (at most 100 rows per page).
 - \`sw.db.from/insert/update/remove\` apply the caller's scope and return \`{ data, count, changes }\`. An insert puts the new row in \`data[0]\`. An update or remove that matches no row the caller may change does not throw: it returns \`changes: 0\`, the same for a missing row and a refused one, so an endpoint answers 404 when \`changes\` is 0 instead of reporting success. Use \`where\`, \`columns\`, \`order\`, \`limit\` and \`offset\` for server reads. \`sw.db.tx\` takes an array of write intents; an insert's \`onConflict\` goes under \`options\`: \`{ op: 'insert', table: 'tags', values: { name }, options: { onConflict: 'ignore' } }\`. Supply related IDs up front.
 - Authorize before \`sw.db.server\` calls, which bypass the caller's scope. Keep declared scopes on records users work with, even when an exceptional write needs server authority. Use \`serverOnly()\` for protected ledgers and job state, not to protect a field: a column left out of \`client.create\` and \`client.update\` stays out of the browser's reach, and your functions still write it as the caller. Raw SQL uses a separate raw database.
-- To find the declared rule for a need (a row two people share, a team's rows, something public that can be withdrawn, an action only one role may take, work with no signed-in user, a count or limit, an invite), see \`somewhere docs architecture-patterns --section access-rules-by-what-the-app-needs\`. For browser paging, server paging and transactions, see \`somewhere docs sw.db\`.
+- Personal rows are \`owner()\`. For any other need (a row two people share, a team's rows, something public that can be withdrawn, an action only one role may take, work with no signed-in user, a count or limit, an invite), find the declared rule in \`somewhere docs architecture-patterns --section access-rules-by-what-the-app-needs\`. For browser paging, server paging and transactions, see \`somewhere docs sw.db\`.
 - Other needs by topic: email \`somewhere docs sw.email\`, files \`somewhere docs declared-files\`, live updates \`somewhere docs live\`, payments \`somewhere docs payments\`, search \`somewhere docs search\`, pages search engines read \`somewhere docs recipe-seo\`. \`somewhere docs\` lists every topic; \`somewhere docs --search "<words>"\` searches them.
 
 ### Routes and auth
@@ -63,7 +65,6 @@ export const PREVIEW_POINTER = 'Preview users are separate from live users. Sign
 export const INIT_AGENTS_MD = `# somewhere.cloud project contract
 ${AGENT_WORKFLOW}
 ${SKILLS_POINTER}
-Search the live docs with \`somewhere docs --search "<words>"\`.
 Download Markdown to \`.somewhere/docs/\` with \`somewhere docs pull\`.
 Without a global CLI, use \`npx @somewhere-cloud/cli deploy\` and \`npx @somewhere-cloud/cli test\`.
 

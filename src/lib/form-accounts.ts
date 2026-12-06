@@ -61,7 +61,7 @@ export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups
       const owner = `it is the only owner of ${teams.length === 1 ? 'the team' : 'the teams'} ${named(teams)}`;
       out.kept.set(id, groups
         ? `${owner}, which ${teams.length === 1 ? 'has' : 'have'} members outside this run's sign-ups; the team and the account were left alone`
-        // tsk_8d139268: invited users' cleanup never deletes a team (one may predate the run), so this is the reason, not outside members.
+        // Invited users' cleanup never deletes a team (one may predate the run): that is the reason, not outside members.
         : `${owner}, and cleanup of invited users never deletes a team; the team and the account were left alone. Make another member an owner, or delete the team, then delete the account`);
     } else out.kept.set(id, `${result.code ?? 'REFUSED'}: ${(result.message ?? '').slice(0, 200)}`);
   }

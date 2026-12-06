@@ -527,7 +527,7 @@ export async function readReply(response: Response): Promise<Reply> {
 
 /** A body sent exactly as given, with the content type fetch gives it (a multipart upload, a file, a CSV string):
  *  FormData, Blob, ArrayBuffer and typed arrays, URLSearchParams and strings. Anything else is sent as JSON
- *  (blind suite v1: a builder changed its app to take JSON so this helper could call it; tsk_3eb1d72a). */
+ *  so an app's upload route is tested with the body its page really sends. */
 export function sentAsIs(body: unknown): body is NonNullable<RequestInit['body']> {
   return typeof body === 'string' || body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer
     || ArrayBuffer.isView(body) || body instanceof URLSearchParams;

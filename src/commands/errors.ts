@@ -27,7 +27,7 @@ interface ErrorRow {
 
 /** The caller went away before the function answered (499 FUNCTION_RESPONSE_LOST): nothing broke on the server, and
  *  whether the handler finished its work is unknown. Not an exception, and not a refusal the app chose; one name for it
- *  however the platform files the row (blind suite v1, b3-sw-edit; tsk_8b5fd272). */
+ *  however the platform files the row. */
 export const isCallerLeft = (r: ErrorRow): boolean => r.status_code === 499
   && (r.error_code === 'FUNCTION_RESPONSE_LOST' || r.error_message?.startsWith('FUNCTION_RESPONSE_LOST') === true);
 export const CALLER_LEFT_DETAIL = 'The caller closed the connection before the function answered; whether the function finished its work is unknown. The log line is at warn level.';

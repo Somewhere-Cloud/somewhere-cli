@@ -117,9 +117,12 @@ export function registerPull(program: Command) {
       }
 
       // The published files as this folder last had them (its recorded base).
-      const base = deployStateEntry
-        ? loadBaseFiles(outDir, body.project_id, deployStateEntry.config.source_base?.release_id ?? undefined)
-        : null;
+      const recordedBaseId = deployStateEntry?.config.source_base?.release_id ?? undefined;
+      let base = deployStateEntry ? loadBaseFiles(outDir, body.project_id, recordedBaseId) : null;
+      // A clone has the committed marker but not the git-ignored saved base: read that release's file list.
+      if (!base && deployStateEntry && recordedBaseId && envSlot === 'prod') {
+        base = await readPublishedBase(client, body.project_id, recordedBaseId);
+      }
       const localScaffolds = unchangedPullScaffolds(outDir, base);
       const overwrite = new Set<string>();
       const keptEdits: string[] = [];
@@ -183,7 +186,7 @@ export function registerPull(program: Command) {
             `Pull stopped: ${reason}: ${conflicts.join(', ')}. Nothing was written.`,
             `Run \`${live}\` with an unused directory to fetch the deployed copies.`,
             `Save your local copies outside the app. Copy the deployed versions over the conflicting paths, or remove a path if it was deleted live. Then run \`${finish}\`. Reapply your edits to the pulled files and deploy.`,
-            `Use \`${finish} --force\` only to discard conflicting local edits and take the deployed copies.`,
+            `Use \`${finish} --force\` only to discard conflicting local edits and take the deployed copies. If your local copies already include the live changes (for example, Git merged them), deploy them as they are with \`${cliInvocation()} deploy --force --yes\`.`,
           ].join('\n'));
         }
       } catch (err) {
@@ -331,6 +334,37 @@ function scaffoldTypecheckFiles(
   }
 
   return added;
+}
+
+interface SourceHashesResponse {
+  release_id: string;
+  static_files: Record<string, string>;
+  binary_files: Record<string, string>;
+  functions: Record<string, string>;
+}
+
+/**
+ * The file list (path -> sha256) of a release this project published, keyed
+ * exactly as the pull export is keyed here, for a folder whose marker names
+ * that release but which has no saved base (a fresh clone). On failure it says
+ * so and pull carries on without a base, as before.
+ */
+async function readPublishedBase(client: ApiClient, projectId: string, releaseId: string): Promise<BaseFiles | null> {
+  try {
+    const hashes = await client.call<SourceHashesResponse>('GET', '/deploy/source-hashes', undefined, { project_id: projectId, release_id: releaseId });
+    const files: Record<string, string> = {};
+    const add = (path: string, hash: string) => {
+      if (path.split('/')[0].toLowerCase() === 'agents.md') return;
+      files[path] = hash;
+    };
+    for (const [path, hash] of Object.entries(hashes.static_files)) add(normalizeRelPath(path), hash);
+    for (const [path, hash] of Object.entries(hashes.binary_files)) add(normalizeRelPath(path), hash);
+    for (const [path, hash] of Object.entries(hashes.functions)) add(functionSourcePath(path), hash);
+    return { project_id: projectId, release_id: releaseId, files };
+  } catch (err) {
+    warn(`Could not read the files of this folder's base release ${releaseId} (${err instanceof Error ? err.message : String(err)}). Comparing with live without it.`);
+    return null;
+  }
 }
 
 // Current exports already carry their canonical api/ and _lib/ paths. Only

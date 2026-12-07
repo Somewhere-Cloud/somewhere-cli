@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.217
+
+- Pull in a cloned project uses its recorded release to distinguish local edits from published changes.
+
 ## 0.38.216
 
 - The starter guide lists what a password sign-in needs. The sign-in skill lists the supported auth routes.

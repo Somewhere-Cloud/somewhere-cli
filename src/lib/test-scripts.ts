@@ -140,7 +140,7 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
     // A script that failed after reporting only passes (it crashed after finish) still fails, by its own name;
     // so does one whose browser could not start, whatever its checks said.
     const crashed = !result.ok && (result.browserCrashed || !checks.some((check) => !check.ok));
-    return { script: result.script, resultFile: result.resultFile ?? null,
+    return { script: result.script, resultFile: result.resultFile ?? null, counted: result.checks !== undefined,
       checks: crashed ? [{ name: result.script, ok: false, error: result.reason ?? `exit ${result.exitCode}` }, ...checks] : checks };
   }), options);
   // Nothing in the app needs a redeploy when the browser itself could not start.

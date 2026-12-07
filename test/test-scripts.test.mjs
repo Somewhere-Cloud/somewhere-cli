@@ -30,11 +30,14 @@ test('somewhere test with no specs runs every tests/*.mjs and *.cjs script and r
   assert.deepEqual(lines, [
     'FAIL tests/e2e.cjs: owner adds a member - member-error never appeared',
     'PASS tests/app-check.mjs',
-    'FAILED: 1 of 2 checks in 2 scripts',
+    // These scripts hand over no checks of their own: the summary counts scripts, not checks.
+    'FAILED: 1 of 2 scripts',
     'Next: fix what each FAIL line names, run npx @somewhere-cloud/cli deploy, then npx @somewhere-cloud/cli test --failed to rerun each script that failed.',
   ]);
   recordScriptResults(root, results, false);
   assert.deepEqual(lastFailedScripts(root), ['tests/e2e.cjs'], '--failed reruns only the failed script');
+  const passing = describeScriptResults(results.map((result) => ({ ...result, ok: true, exitCode: 0, reason: null })));
+  assert.equal(passing.at(-1), 'PASSED: 2 scripts');
 });
 
 test('somewhere test --json over scripts prints one JSON line with the listed fields', () => {

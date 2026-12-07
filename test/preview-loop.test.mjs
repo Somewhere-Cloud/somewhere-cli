@@ -121,7 +121,7 @@ async function fakePlatform({ checkNoticeOverlap = false } = {}) {
       }
       if (req.method === 'POST' && url.pathname === '/v1/deploy/preview/close') {
         if (!state.previews.delete(body.preview_session_id)) return json(res, { ok: false, error: { code: 'DRAFT_NOT_FOUND', message: 'Preview not found.' } }, 404);
-        return json(res, { ok: true, data: { preview_session_id: body.preview_session_id, status: 'closed', cleanup_complete: true } });
+        return json(res, { ok: true, data: { preview_session_id: body.preview_session_id, status: 'closed', idempotent_replay: false } });
       }
       if (req.method === 'POST' && url.pathname === '/v1/promote') {
         const p = state.previews.get(body.preview_session_id);
@@ -225,10 +225,11 @@ test('preview continues the folder\'s open preview, --new opens another, list/cl
 
     const closedOld = await run(['preview', 'close', session], dir, env);
     assert.equal(closedOld.status, 0, closedOld.all);
-    assert.match(closedOld.all, new RegExp(`Closed preview ${session}\\. Its copy of the production data and files was deleted\\.`));
+    assert.match(closedOld.all, new RegExp(`Closed preview ${session}\\. Its copy of the production data and files is deleted afterwards\\.`));
     const closedMine = await run(['preview', 'close', '--json'], dir, env);
     assert.equal(closedMine.status, 0, closedMine.all);
-    assert.equal(JSON.parse(closedMine.stdout).closed[0].data_deleted, true);
+    assert.deepEqual(Object.keys(JSON.parse(closedMine.stdout).closed[0]).sort(), ['preview_session_id', 'status']);
+    assert.equal(JSON.parse(closedMine.stdout).closed[0].status, 'closed');
     assert.equal(platform.state.previews.size, 0);
     assert.equal(existsSync(join(dir, '.somewhere', 'preview.json')), false, 'closing the folder\'s preview forgets it');
     const none = await run(['preview', 'close'], dir, env);

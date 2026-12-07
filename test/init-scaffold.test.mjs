@@ -174,6 +174,8 @@ test('minimal starter is a typed page, auth handler and test without sample data
   assert.doesNotMatch(agents, /preview: true/);
   assert.match(agents, /app\.refuse\(\[outsider, app\.signedOut\]/);
   assert.match(agents, /preserve edits when a late response arrives/);
+  // This starter writes no reset pages; its guide names what a password sign-in needs and where the reset is.
+  assert.match(agents, /A password sign-in needs sign-up, sign-in, sign-out, email verification and a password reset \(`somewhere docs sw\.auth --section password-reset`\)/);
   assert.doesNotMatch(agents, /tests\/app-check\.mjs|openAppTest|@playwright\/test/);
   assert.equal(claude, 'Read AGENTS.md for project instructions.\n');
 

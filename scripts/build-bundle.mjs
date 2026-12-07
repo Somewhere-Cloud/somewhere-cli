@@ -23,6 +23,10 @@ const factories = entries.map(file => `  ${JSON.stringify(file)}: () => require(
 
 const result = await build({
   absWorkingDir: root,
+  // Keep module paths as the tree names them. The isolated test tree (scripts/test-isolated.mjs) links node_modules
+  // back to the checkout; resolving that link wrote the relative checkout path into every module label and source map
+  // entry, so the test tree's pack grew with the directory name and measured bytes that never ship.
+  preserveSymlinks: true,
   stdin: {
     contents: [
       "export const runCli = () => require('./dist/index.js').runCli();",

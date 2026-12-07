@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.214
+
+- Run all test scripts in a folder with `somewhere test <folder>`. In a new project, `npm test` runs the scripts in `tests/`.
+- Test scripts that report no individual checks are counted as scripts in the summary.
+
 ## 0.38.213
 
 - Test cleanup removes the other test users when a team still needs one of them as its owner.

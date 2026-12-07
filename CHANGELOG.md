@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.212
+
+- CLI errors show the platform's full message.
+- `somewhere errors --exceptions` reports how many entries it hid because the caller left.
+
 ## 0.38.211
 
 - Test users can send form data, text and binary request bodies.

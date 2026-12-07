@@ -49,7 +49,7 @@ async function fixture(fn) {
       const url = new URL(req.url, 'http://localhost');
       const send = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: true, data })); };
       if (url.pathname.endsWith('/deploy/source')) return send(state.live);
-      if (url.pathname.endsWith('/deploy/source-hashes')) {
+      if (url.pathname.endsWith('/deploy/source/hashes')) {
         const id = url.searchParams.get('release_id');
         state.hashReads.push([url.searchParams.get('project_id'), id]);
         if (state.hashesAvailable && state.releases[id]) return send(hashesOf(state.releases[id]));
@@ -97,7 +97,7 @@ test('pull in a clone reads the base release file list: unedited files move to l
   });
 });
 
-test('pull in a clone: a file changed both here and on live stops, says so, and offers deploy --force for merged copies', async () => {
+test('pull in a clone: a file changed both here and on live stops and says so', async () => {
   await fixture(async ({ app, env, state }) => {
     await cloneAtV1(app, env);
     writeFileSync(join(app, 'index.html'), '<p>v2</p><p>and a clone edit</p>');
@@ -105,7 +105,7 @@ test('pull in a clone: a file changed both here and on live stops, says so, and 
     const r = await run(['pull', 'proj_clone'], app, env);
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /changed both in this folder and on live: index\.html/);
-    assert.match(r.output, /already include the live changes \(for example, Git merged them\), deploy them as they are with `.*deploy --force --yes`/);
+    assert.doesNotMatch(r.output, /deploy --force/, 'pull never advises overwriting live');
     assert.equal(readFileSync(join(app, 'api/read.ts'), 'utf8'), v1.functions['api/read.ts'], 'nothing written');
   });
 });

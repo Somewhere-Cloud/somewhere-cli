@@ -186,7 +186,7 @@ export function registerPull(program: Command) {
             `Pull stopped: ${reason}: ${conflicts.join(', ')}. Nothing was written.`,
             `Run \`${live}\` with an unused directory to fetch the deployed copies.`,
             `Save your local copies outside the app. Copy the deployed versions over the conflicting paths, or remove a path if it was deleted live. Then run \`${finish}\`. Reapply your edits to the pulled files and deploy.`,
-            `Use \`${finish} --force\` only to discard conflicting local edits and take the deployed copies. If your local copies already include the live changes (for example, Git merged them), deploy them as they are with \`${cliInvocation()} deploy --force --yes\`.`,
+            `Use \`${finish} --force\` only to discard conflicting local edits and take the deployed copies.`,
           ].join('\n'));
         }
       } catch (err) {
@@ -351,7 +351,7 @@ interface SourceHashesResponse {
  */
 async function readPublishedBase(client: ApiClient, projectId: string, releaseId: string): Promise<BaseFiles | null> {
   try {
-    const hashes = await client.call<SourceHashesResponse>('GET', '/deploy/source-hashes', undefined, { project_id: projectId, release_id: releaseId });
+    const hashes = await client.call<SourceHashesResponse>('GET', '/deploy/source/hashes', undefined, { project_id: projectId, release_id: releaseId });
     const files: Record<string, string> = {};
     const add = (path: string, hash: string) => {
       if (path.split('/')[0].toLowerCase() === 'agents.md') return;

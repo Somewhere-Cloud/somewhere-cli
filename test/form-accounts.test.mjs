@@ -203,6 +203,7 @@ test('a platform message reaches the reader whole: its last sentence is usually 
   assert.equal(describeCallError(new CliApiError('LAST_OWNER', message, 409)), `HTTP 409 LAST_OWNER: ${message}`);
   const kept = readDeletionAnswer(['u1'], { results: [{ id: 'u1', outcome: 'refused', code: 'LAST_OWNER', message }] }, false).kept.get('u1');
   assert.equal(kept, `LAST_OWNER: ${message}`);
+});
 
 // tsk_24883189: an invited user the run keeps can hold a team one of its test users owns; the others still go.
 function fakeTestUsers(refuse) {

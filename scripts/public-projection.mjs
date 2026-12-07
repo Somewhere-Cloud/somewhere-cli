@@ -56,7 +56,8 @@ export function assertPublicArtifact(text, filename) {
   }
 }
 
-// Bounds the bundled runtime, source map, and public declarations.
+// A guard against packing junk by accident (a stray directory, a second copy of the bundle), not a promise to
+// anyone: it bounds the bundled runtime, its source map and the public declarations.
 export const BUNDLE_BUDGET = { entryCount: 50, size: 2_500_000, unpackedSize: 11_000_000 };
 
 export function assertBundleBudget(pack) {

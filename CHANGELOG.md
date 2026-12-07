@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.216
+
+- The starter guide lists what a password sign-in needs. The sign-in skill lists the supported auth routes.
+
 ## 0.38.215
 
 - The bundled deploy-verify-loop skill says to write new checks with the kit, matching the starter's per-feature test files.

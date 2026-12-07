@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.215
+
+- The bundled deploy-verify-loop skill says to write new checks with the kit, matching the starter's per-feature test files.
+
 ## 0.38.214
 
 - Run all test scripts in a folder with `somewhere test <folder>`. In a new project, `npm test` runs the scripts in `tests/`.

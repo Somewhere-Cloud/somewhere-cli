@@ -386,7 +386,7 @@ export function registerDb(program: Command) {
         if (opts.json) { printJson(r); return; }
         if (r.restore) info(`${r.restore.point_id}: ${r.restore.message}`);
         if (!r.restore_points.length) {
-          info(dim(`No restore points yet. Take one now with \`${cliInvocation()} db restore-points --take\`; the platform also takes them before deploys that change the database (when it can finish within the deploy's wait) and daily when the data changed.`));
+          info(dim(`No restore points yet. Take one now with \`${cliInvocation()} db restore-points --take\`; the platform also takes them before deploys that change the database's tables, before each migration, and about once a day.`));
           return;
         }
         table(

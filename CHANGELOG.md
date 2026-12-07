@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.213
+
+- Test cleanup removes the other test users when a team still needs one of them as its owner.
+- The deploy and verify skill explains how to read errors when a caller leaves.
+
 ## 0.38.212
 
 - CLI errors show the platform's full message.

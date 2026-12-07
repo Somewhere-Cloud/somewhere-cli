@@ -606,27 +606,23 @@ export function registerPreview(program: Command) {
           return;
         }
         const client = new ApiClient(getToken());
-        const results: Array<{ preview_session_id: string; status: string; data_deleted: boolean }> = [];
+        const results: Array<{ preview_session_id: string; status: string }> = [];
         let failed = false;
         for (const id of targets) {
           try {
-            const res = await client.call<{ status?: string; cleanup_complete?: boolean }>(
+            // The platform answers once the preview is closed and its links stop working; its copy of the
+            // production data and files is deleted after the answer, and the platform retries that itself.
+            const res = await client.call<{ status?: string }>(
               'POST', '/deploy/preview/close', { project_id: projectId, preview_session_id: id },
             );
-            const deleted = res?.cleanup_complete === true;
-            results.push({ preview_session_id: id, status: res?.status ?? 'closed', data_deleted: deleted });
+            results.push({ preview_session_id: id, status: res?.status ?? 'closed' });
             if (recorded?.preview_session_id === id) clearPreviewRecord(process.cwd());
             forgetPreviewCredential(projectId, id);
-            if (opts.json) continue;
-            if (deleted) success(`Closed preview ${id}. Its copy of the production data and files was deleted.`);
-            else {
-              failed = true;
-              warn(`Closed preview ${id}, but deleting its copy of the production data has not finished. Run the same close again to finish it: ${cliInvocation()} preview close ${id}`);
-            }
+            if (!opts.json) success(`Closed preview ${id}. Its copy of the production data and files is deleted afterwards.`);
           } catch (err) {
             failed = true;
             const code = typedErrorCode(err);
-            results.push({ preview_session_id: id, status: code ?? 'error', data_deleted: false });
+            results.push({ preview_session_id: id, status: code ?? 'error' });
             if (!opts.json) {
               error(`Preview ${id} was not closed: ${err instanceof Error ? err.message : String(err)}`, err);
               if (code === 'DRAFT_NOT_FOUND') info(`\`${cliInvocation()} preview list\` shows the open previews.`);

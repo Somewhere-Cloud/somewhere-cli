@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.219
+
+- Refreshes the platform source record used by local checks.
+
 ## 0.38.218
 
 - Preview close reports when the preview is closed. Its copy of production data and files is deleted afterwards.

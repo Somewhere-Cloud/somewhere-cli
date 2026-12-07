@@ -35,6 +35,16 @@ export function hasSpecFiles(root: string): boolean {
 
 export const isScript = (file: string): boolean => /\.[cm]js$/.test(file);
 
+/** Named files as given, with a named folder replaced by the .mjs and .cjs scripts directly in it, in name order:
+ *  `somewhere test tests` (the starter's npm test) runs every test file without the shell expanding a wildcard. */
+export function expandScriptFolders(root: string, files: string[]): string[] {
+  return files.flatMap((file) => {
+    const dir = resolve(root, file);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return [file];
+    return readdirSync(dir).filter((name) => isScript(name) && statSync(join(dir, name)).isFile()).sort().map((name) => join(file, name));
+  });
+}
+
 /** The scripts to run: the named ones, or every tests/*.mjs and tests/*.cjs, in name order. */
 export function listScripts(root: string, files: string[]): string[] {
   if (files.length) return files.map((file) => relative(root, resolve(root, file)));

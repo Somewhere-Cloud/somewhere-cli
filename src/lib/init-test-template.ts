@@ -1,6 +1,6 @@
 import type { InitScaffoldFile } from './init-scaffold.js';
 
-// The starter's one test: tests/starter.mjs, run by `npm test` against the deployed app. Agents extend it.
+// The starter's first test file: tests/starter.mjs. `npm test` runs every file in tests/ against the deployed app.
 export const STARTER_AUTH_TEST: InitScaffoldFile = {
   path: 'tests/starter.mjs',
   content: `// Your app, tested live as each kind of user. Run \`npm test\` after \`somewhere deploy\`.

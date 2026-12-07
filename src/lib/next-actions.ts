@@ -98,7 +98,7 @@ export function nextActions(ctx: NextActionContext): NextAction[] {
     case 'deploy': {
       const test = { command: `${cliInvocation()} test`, why: 'runs your checks/*.json check lists as test users, plus the platform checks' };
       // The folder's own tests come first: they prove the brief as each kind of user.
-      const own = ctx.testScript ? [{ command: 'npm test', why: 'runs your tests (the starter: tests/starter.mjs) against the live app as signed-in test users' }] : [];
+      const own = ctx.testScript ? [{ command: 'npm test', why: 'runs every test file in tests/ against the live app as signed-in test users' }] : [];
       if (ctx.temporary) return [...own, ...(ctx.liveUrl ? [seeItByUrl(ctx.liveUrl)] : [])];
       // Test first, then verify (the AGENTS.md split); the screenshot link last.
       if (ctx.projectLinked) return [...own, test, CHECK_IT_LINKED, SEE_IT_LINKED];

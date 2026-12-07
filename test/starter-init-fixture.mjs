@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 assert.deepEqual(process.argv.slice(2), ['install', '--no-audit', '--no-fund']);
 assert.equal(pkg.somewhere.cli_version, ${JSON.stringify(CLI_PACKAGE_VERSION)});
-const expectedCli = pkg.scripts?.test === 'node tests/starter.mjs' ? pkg.somewhere.cli_version : undefined;
+const expectedCli = pkg.scripts?.test === 'somewhere test tests' ? pkg.somewhere.cli_version : undefined;
 assert.equal(pkg.devDependencies?.['@somewhere-cloud/cli'], expectedCli);
 `);
     if (process.platform === 'win32') {

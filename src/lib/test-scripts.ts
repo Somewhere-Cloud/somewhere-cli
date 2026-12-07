@@ -35,6 +35,16 @@ export function hasSpecFiles(root: string): boolean {
 
 export const isScript = (file: string): boolean => /\.[cm]js$/.test(file);
 
+/** Named files as given, with a named folder replaced by the .mjs and .cjs scripts directly in it, in name order:
+ *  `somewhere test tests` (the starter's npm test) runs every test file without the shell expanding a wildcard. */
+export function expandScriptFolders(root: string, files: string[]): string[] {
+  return files.flatMap((file) => {
+    const dir = resolve(root, file);
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return [file];
+    return readdirSync(dir).filter((name) => isScript(name) && statSync(join(dir, name)).isFile()).sort().map((name) => join(file, name));
+  });
+}
+
 /** The scripts to run: the named ones, or every tests/*.mjs and tests/*.cjs, in name order. */
 export function listScripts(root: string, files: string[]): string[] {
   if (files.length) return files.map((file) => relative(root, resolve(root, file)));
@@ -130,7 +140,7 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
     // A script that failed after reporting only passes (it crashed after finish) still fails, by its own name;
     // so does one whose browser could not start, whatever its checks said.
     const crashed = !result.ok && (result.browserCrashed || !checks.some((check) => !check.ok));
-    return { script: result.script, resultFile: result.resultFile ?? null,
+    return { script: result.script, resultFile: result.resultFile ?? null, counted: result.checks !== undefined,
       checks: crashed ? [{ name: result.script, ok: false, error: result.reason ?? `exit ${result.exitCode}` }, ...checks] : checks };
   }), options);
   // Nothing in the app needs a redeploy when the browser itself could not start.

@@ -167,10 +167,10 @@ test('minimal starter is a typed page, auth handler and test without sample data
   assert.equal(agents, INIT_AGENTS_MD);
   assert.doesNotMatch(agents, /src\/(?:routes\.ts|auth\/hooks\.ts|config\.ts)/);
   // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
-  assert.match(agents, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
+  assert.match(agents, /Prove the brief with the testing kit in `tests\/starter\.mjs`\. Put each new feature's checks in their own `tests\/<feature>\.mjs`[\s\S]*`npm test`[^.]*runs every `\.mjs` file in `tests\/` once[\s\S]*check lists saved in `checks\/`/);
   assert.match(agents, /After every deploy the platform runs its own smoke check/);
   // One way to test a preview: somewhere test --preview runs the starter's script too.
-  assert.match(agents, /test it with `somewhere test --preview`: it runs `tests\/starter\.mjs` and any Playwright specs against the preview/);
+  assert.match(agents, /test it with `somewhere test --preview`: it runs your `tests\/` files and any Playwright specs against the preview/);
   assert.doesNotMatch(agents, /preview: true/);
   assert.match(agents, /app\.refuse\(\[outsider, app\.signedOut\]/);
   assert.match(agents, /preserve edits when a late response arrives/);
@@ -530,7 +530,7 @@ test('one generated template consumes the SDK auth adapter and server data/files
   assert.doesNotMatch(guide, /You do not need a separate browser script/);
   assert.doesNotMatch(guide, /allow-type-errors/);
   // What the platform checks after every deploy, and where a journey goes.
-  assert.match(guide, /Prove the brief in `tests\/starter\.mjs`[\s\S]*check lists saved in `checks\/`/);
+  assert.match(guide, /Prove the brief with the testing kit in `tests\/starter\.mjs`\. Put each new feature's checks in their own `tests\/<feature>\.mjs`[\s\S]*`npm test`[^.]*runs every `\.mjs` file in `tests\/` once[\s\S]*check lists saved in `checks\/`/);
   // One round trip for routine edits; a dry run first for removals and wider reads.
   assert.match(guide, /a routine edit needs no separate check first/);
   assert.match(guide, /If a later step fails, the answer says which version is live/);

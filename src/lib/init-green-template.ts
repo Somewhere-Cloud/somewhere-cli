@@ -14,7 +14,7 @@ const packageJson = (appName: string) => `{
   "somewhere": { "cli_version": "${CLI_VERSION}", "project_name": ${JSON.stringify(appName)} },
   "scripts": {
     "dev": "somewhere dev",
-    "test": "node tests/starter.mjs",
+    "test": "somewhere test tests",
     "typecheck": "somewhere typecheck"
   },
   "dependencies": {

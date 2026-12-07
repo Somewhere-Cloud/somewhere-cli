@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { assertJsonFields } from './json-fields.mjs';
 
 const { splitManifests } = await import('../dist/lib/app-test.js');
-const { hasSpecFiles, listScripts, runScripts, describeScriptResults, recordScriptResults, lastFailedScripts } = await import('../dist/lib/test-scripts.js');
+const { expandScriptFolders, hasSpecFiles, listScripts, runScripts, describeScriptResults, recordScriptResults, lastFailedScripts } = await import('../dist/lib/test-scripts.js');
 
 function project(files) {
   const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'sw-test-scripts-'));
@@ -30,11 +30,14 @@ test('somewhere test with no specs runs every tests/*.mjs and *.cjs script and r
   assert.deepEqual(lines, [
     'FAIL tests/e2e.cjs: owner adds a member - member-error never appeared',
     'PASS tests/app-check.mjs',
-    'FAILED: 1 of 2 checks in 2 scripts',
+    // These scripts hand over no checks of their own: the summary counts scripts, not checks.
+    'FAILED: 1 of 2 scripts',
     'Next: fix what each FAIL line names, run npx @somewhere-cloud/cli deploy, then npx @somewhere-cloud/cli test --failed to rerun each script that failed.',
   ]);
   recordScriptResults(root, results, false);
   assert.deepEqual(lastFailedScripts(root), ['tests/e2e.cjs'], '--failed reruns only the failed script');
+  const passing = describeScriptResults(results.map((result) => ({ ...result, ok: true, exitCode: 0, reason: null })));
+  assert.equal(passing.at(-1), 'PASSED: 2 scripts');
 });
 
 test('somewhere test --json over scripts prints one JSON line with the listed fields', () => {
@@ -151,4 +154,14 @@ test('a skipped check never reads as a pass: the summary names it and why', () =
 test('installing test tools changes only package manifests, which never force a redeploy', () => {
   assert.deepEqual(splitManifests(['package-lock.json', 'package.json', 'src/App.tsx']), { app: ['src/App.tsx'], manifests: ['package-lock.json', 'package.json'] });
   assert.deepEqual(splitManifests(['package-lock.json', 'package.json']).app, []);
+});
+
+test('a named folder runs every .mjs and .cjs script in it, in name order, with no shell wildcard', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sw-script-folder-'));
+  mkdirSync(join(root, 'tests', 'nested'), { recursive: true });
+  for (const name of ['starter.mjs', 'billing.mjs', 'legacy.cjs', 'notes.md', 'flow.spec.ts']) writeFileSync(join(root, 'tests', name), '');
+  writeFileSync(join(root, 'tests', 'nested', 'deep.mjs'), '');
+  assert.deepEqual(expandScriptFolders(root, ['tests']), [join('tests', 'billing.mjs'), join('tests', 'legacy.cjs'), join('tests', 'starter.mjs')]);
+  // A named file stays as named; a missing path is left for the runner to refuse.
+  assert.deepEqual(expandScriptFolders(root, ['tests/billing.mjs', 'tests/missing.mjs']), ['tests/billing.mjs', 'tests/missing.mjs']);
 });

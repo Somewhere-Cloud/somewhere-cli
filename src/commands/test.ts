@@ -8,12 +8,12 @@ import { mark, markProcessStart } from '../lib/test-timeline.js';
 import { referenceCheckNote } from '../lib/reference-check-note.js';
 import { checksJsonReport, deployChecksSummary, formatChecksReport, partialCheckUnavailable, runChecksNow, type AccessCheck } from '../lib/deploy-checks.js';
 import { checkSummaryExitCode } from '../lib/check-summary.js';
-import { describeScriptResults, hasSpecFiles, isScript, lastFailedScripts, listScripts, recordScriptResults, runScripts, scriptBrowserEnv } from '../lib/test-scripts.js';
+import { describeScriptResults, expandScriptFolders, hasSpecFiles, isScript, lastFailedScripts, listScripts, recordScriptResults, runScripts, scriptBrowserEnv } from '../lib/test-scripts.js';
 import { TEST_PREVIEW_ENV } from '../lib/test-preview-env.js';
 
 export function registerTest(program: Command): void {
   program.command('test [files...]')
-    .description("Run the deployed app's checks: your check lists in checks/*.json (requests as named test users the platform makes), saved browser flows, and the platform's own access and page checks. Prints PASS or FAIL per step with the request ID. A named file runs that script.")
+    .description("Run the deployed app's checks: your check lists in checks/*.json (requests as named test users the platform makes), saved browser flows, and the platform's own access and page checks. Prints PASS or FAIL per step with the request ID. A named file runs that script; a named folder runs every .mjs and .cjs script in it.")
     .option('--preview', 'Test this folder\'s open preview (its own users, data copy and captured mail), pinned to the version saved when the run starts. Production is never touched.')
     .option('--workers <count>', 'Parallel workers', '5')
     .option('--again', 'Start a fresh run of the checks on the live release instead of reading the result of the last deploy\'s run')
@@ -26,12 +26,13 @@ export function registerTest(program: Command): void {
     .option('--json', 'Print structured results')
     .option('--verbose', 'Also print where the full result file is when everything passed')
     .addHelpText('after', '\nWrite what to prove as a check list in checks/<name>.json: {"users": ["alice", "bob"], "steps": [{"as": "bob", "delete": "/api/tasks/{task}", "expect": 403}]}. The platform runs every checks/*.json after each deploy and `somewhere test` reads the latest result; --again starts a fresh run and --only checks/<name>.json runs one. See somewhere docs test. The last line of a platform run is JSON with outcome and counts.\n')
-    .action(async (files: string[], opts: { workers: string; again?: boolean; only?: string; failed?: boolean; failFast?: boolean; grep?: string; url?: string; json?: boolean; phone?: boolean; preview?: boolean; verbose?: boolean }) => {
+    .action(async (named: string[], opts: { workers: string; again?: boolean; only?: string; failed?: boolean; failFast?: boolean; grep?: string; url?: string; json?: boolean; phone?: boolean; preview?: boolean; verbose?: boolean }) => {
       markProcessStart('cli');
       mark('cli:action');
       if (opts.url) throw new Error('--url is unsupported: tests use the linked project canonical production origin only.');
       if (!/^[1-9]\d*$/.test(opts.workers)) throw new Error('--workers must be a positive integer');
       const root = process.cwd();
+      const files = expandScriptFolders(root, named);
       const projectId = loadProjectConfig()?.project_id;
       if (!projectId) throw new Error('Run somewhere test from a linked project folder.' + unlinkedFolderHint());
       if (opts.only !== undefined && (files.length || opts.preview || opts.failed)) {

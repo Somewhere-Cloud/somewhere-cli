@@ -164,7 +164,7 @@ export function registerEnv(program: Command) {
     .option('--stdin', 'Read the value from stdin (removes one final line ending)')
     .option('--public', 'Explicitly allow browser exposure for a VITE_/REACT_APP_ name')
     .option('--private', 'Keep this value server-only')
-    .option('--scope <scope>', 'Environment: prod (the default, production only), dev (previews only), or all (both)')
+    .option('--scope <scope>', 'Environment: prod (production only), dev (previews only), or all (both). Without it, a new value is production only and an existing value keeps its scope')
     .option('--provider <name>', 'Optional provider label')
     .option('--purpose <text>', 'Optional purpose description')
     .option('--json', 'Print the raw env response as JSON')

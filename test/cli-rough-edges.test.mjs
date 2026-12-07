@@ -272,7 +272,7 @@ test('env set defaults to server-only and prints effective visibility and refere
     const privateKey = await run(['env', 'set', 'VITE_API_BASE', 'https://example.com'], { cwd, env });
     assert.equal(privateKey.status, 0, privateKey.stderr);
     assert.match(privateKey.stdout, /VITE_API_BASE set \(server-only, prod\)/);
-    assert.equal(calls.at(-1).body.scope, undefined, 'no scope is sent; the platform default is production only');
+    assert.equal(calls.at(-1).body.scope, undefined, 'no scope is sent; the platform chooses (a new value is production only)');
     assert.doesNotMatch(privateKey.stdout, /Browser:/);
     assert.equal(calls.at(-1).body.public, undefined);
 

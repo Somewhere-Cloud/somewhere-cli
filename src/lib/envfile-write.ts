@@ -27,12 +27,18 @@ export function buildEnvTemplate(keys: EnvKey[], opts: { projectId?: string } = 
 
   // Preserve incoming order but keep keys with the same name once. The list
   // endpoint already sorts by key_name, so the output is stable + diffable.
-  const seen = new Set<string>();
+  // A name can hold a prod value and a dev value; its line then notes both.
+  const scopes = new Map<string, string[]>();
   for (const k of keys) {
-    if (!k.key || seen.has(k.key)) continue;
-    seen.add(k.key);
-    const scopeNote = k.scope && k.scope !== 'all' ? `  # scope: ${k.scope}` : '';
-    lines.push(`${k.key}=${scopeNote}`);
+    if (!k.key) continue;
+    const list = scopes.get(k.key) ?? [];
+    if (k.scope && !list.includes(k.scope)) list.push(k.scope);
+    scopes.set(k.key, list);
+  }
+  for (const [key, list] of scopes) {
+    const named = list.filter((scope) => scope !== 'all');
+    const scopeNote = named.length > 0 && named.length === list.length ? `  # scope: ${named.sort().join(', ')}` : '';
+    lines.push(`${key}=${scopeNote}`);
   }
 
   return lines.join('\n') + '\n';

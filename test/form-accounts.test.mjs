@@ -3,7 +3,7 @@ import test from 'node:test';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir, readDeletionAnswer, describeCallError } from '../dist/lib/form-accounts.js';
+import { admitReservedAddress, generatedAddress, generatedPassword, recordAttempt, recordId, sweepAccounts, describeSweep, accountsDir, readDeletionAnswer, describeCallError, deleteRunTestUsers } from '../dist/lib/form-accounts.js';
 import { CliApiError } from '../dist/lib/client.js';
 import { productionControl, previewControl, previewAccountsDir } from '../dist/lib/test-control.js';
 import { rememberSecrets, scrub } from '../dist/lib/test-diagnostics.js';
@@ -203,4 +203,48 @@ test('a platform message reaches the reader whole: its last sentence is usually 
   assert.equal(describeCallError(new CliApiError('LAST_OWNER', message, 409)), `HTTP 409 LAST_OWNER: ${message}`);
   const kept = readDeletionAnswer(['u1'], { results: [{ id: 'u1', outcome: 'refused', code: 'LAST_OWNER', message }] }, false).kept.get('u1');
   assert.equal(kept, `LAST_OWNER: ${message}`);
+});
+
+// tsk_24883189: an invited user the run keeps can hold a team one of its test users owns; the others still go.
+function fakeTestUsers(refuse) {
+  const calls = [];
+  const live = new Set(['t1', 't2', 't3']);
+  return {
+    calls,
+    async call(method, path, body) {
+      calls.push([method, path, body?.ids ? [...body.ids] : undefined]);
+      if (method === 'DELETE') {
+        const held = refuse ? body.ids.filter((id) => refuse.includes(id)) : [];
+        if (held.length) {
+          throw new CliApiError('LAST_OWNER', 'Nothing was deleted: this account is the only owner of the group "Owner team" (grp_1).', 409,
+            { groups: [{ id: 'grp_1', name: 'Owner team', owners: held }], user_ids: held });
+        }
+        for (const id of body.ids) live.delete(id);
+        return { deleted: body.ids.length, ids: body.ids };
+      }
+      return { identities: [...live].map((id) => ({ id })) };
+    },
+  };
+}
+
+test('test-user cleanup: one batch when nothing is kept', async () => {
+  const client = fakeTestUsers(null);
+  const result = await deleteRunTestUsers(client, 'p1', ['t1', 't2', 't3']);
+  assert.deepEqual(result, { deleted: ['t1', 't2', 't3'], remains: [] });
+  assert.deepEqual(client.calls, [['DELETE', '/auth/test-users', ['t1', 't2', 't3']]]);
+});
+
+test('test-user cleanup: a kept invited user holds only the owner of its team; the other test users still go', async () => {
+  const client = fakeTestUsers(['t1']);
+  const result = await deleteRunTestUsers(client, 'p1', ['t1', 't2', 't3'], ['inv-9']);
+  assert.deepEqual(result.deleted, ['t2', 't3']);
+  assert.equal(result.remains.length, 1);
+  assert.match(result.remains[0], /^test user t1 \(it is the only owner of the team "Owner team" \(grp_1\), which has a member who is not one of this run's test users; this run kept the invited user inv-9; the team and the test user were left alone\. Make another member an owner, or delete the team, then delete the test user\)$/);
+  assert.deepEqual(client.calls, [['DELETE', '/auth/test-users', ['t1', 't2', 't3']], ['DELETE', '/auth/test-users', ['t2', 't3']]]);
+});
+
+test('test-user cleanup: any other refusal is not retried', async () => {
+  const client = { calls: 0, async call() { this.calls++; throw new CliApiError('LAST_OWNER', 'no ids named', 409, {}); } };
+  await assert.rejects(deleteRunTestUsers(client, 'p1', ['t1']), /no ids named/);
+  assert.equal(client.calls, 1);
 });

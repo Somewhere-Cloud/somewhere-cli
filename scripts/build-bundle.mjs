@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { verifyDeclaredDataVendor } from './platform-source.mjs';
+import { assertPublicPackage } from './public-projection.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 verifyDeclaredDataVendor(root);
@@ -184,3 +185,7 @@ writeFileSync(join(dist, 'index.js'), "export { runCli } from './lib/bundle.js';
 if (process.env.SOMEWHERE_PLATFORM_SOURCE) {
   execFileSync(process.execPath, [join(root, 'scripts/vendor-declared-data.mjs'), process.env.SOMEWHERE_PLATFORM_SOURCE, '--check'], { stdio: 'inherit' });
 }
+
+// The packing step's check that no internal reference reaches a shipped file, run on every build too: a comment in
+// src that reaches dist/types fails here in about a second, not at the end of a packed-suite run.
+assertPublicPackage(root);

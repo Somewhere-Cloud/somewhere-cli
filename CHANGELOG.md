@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.218
+
+- Preview close reports when the preview is closed. Its copy of production data and files is deleted afterwards.
+
 ## 0.38.217
 
 - Pull in a cloned project uses its recorded release to distinguish local edits from published changes.

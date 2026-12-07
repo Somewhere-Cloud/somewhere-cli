@@ -108,6 +108,14 @@ test('errors names a caller that left before the answer, and does not count it a
     assert.match(out.stdout, /2 exceptions\b/);
     out = await run(['--exceptions', '--json']);
     assert.deepEqual(JSON.parse(out.stdout).map((r) => r.id), ['crash', 'leftThen500']);
+    // No exceptions left: the empty view names every row --exceptions hid, the callers that left included.
+    rows.splice(0, rows.length, ...rows.filter((r) => r.kind === 'caller_left' || r.error_code === 'FUNCTION_RESPONSE_LOST' || r.error_code === 'HTTP_499'),
+      { ...base, id: 'refused', status_code: 401, kind: 'refusal', error_code: 'UNAUTHORIZED', error_message: 'Sign in first.' });
+    out = await run(['--exceptions']);
+    assert.match(out.stdout, /No exceptions in the returned error rows\. \(1 request your app refused on purpose and 3 where the caller left before the answer — drop --exceptions to see them\.\)/, out.stdout);
+    rows.splice(rows.findIndex((r) => r.id === 'refused'), 1);
+    out = await run(['--exceptions']);
+    assert.match(out.stdout, /No exceptions in the returned error rows\. \(3 where the caller left before the answer — drop --exceptions to see them\.\)/, out.stdout);
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(config, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });

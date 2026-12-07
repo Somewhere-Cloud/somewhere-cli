@@ -17,7 +17,7 @@ async function bodyOf(response: RefusalResponse): Promise<{ code: string; messag
   let json: Record<string, unknown> | null = null;
   try { json = await response.json() as Record<string, unknown>; } catch { /* not JSON */ }
   const raw = typeof json?.error === 'string' ? json.error : '';
-  return { code: /^[A-Z_]+$/.test(raw) ? raw : 'none', message: typeof json?.message === 'string' ? scrub(json.message).slice(0, 300) : '', json };
+  return { code: /^[A-Z_]+$/.test(raw) ? raw : 'none', message: typeof json?.message === 'string' ? scrub(json.message) : '', json };
 }
 const INCONCLUSIVE = 'looks the same as an empty table, a missing row or a missing route, so it proves nothing on its own. Pass { allowed: owner } with a test user that can make the same request.';
 function seen(status: number, code: string, message: string): string {

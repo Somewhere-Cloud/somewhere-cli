@@ -233,7 +233,7 @@ async function runStdioBridge(): Promise<void> {
         });
         await transport.send({ jsonrpc: '2.0', id, method: 'tools/list', params: {} } as JSONRPCMessage);
         const answer = await answered;
-        if (answer.error) throw new Error(`tools/list was refused: ${JSON.stringify(answer.error).slice(0, 300)}`);
+        if (answer.error) throw new Error(`tools/list was refused: ${typeof (answer.error as { message?: unknown }).message === 'string' ? (answer.error as { message: string }).message : JSON.stringify(answer.error)}`);
       } catch (err) {
         void transport?.close().catch(() => {});
         const reason = recoverableReason(err);

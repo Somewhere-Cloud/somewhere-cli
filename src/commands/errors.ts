@@ -110,6 +110,7 @@ export function registerErrors(program: Command) {
       }
 
       const refusals = rows.filter(isRefusal).length;
+      const callersLeft = rows.filter(isCallerLeft).length;
       if (opts.exceptions) rows = rows.filter((r) => !isRefusal(r) && !isCallerLeft(r));
 
       if (opts.json) {
@@ -128,8 +129,13 @@ export function registerErrors(program: Command) {
 
       if (!rows.length) {
         // The endpoint returns a limited row set, not a complete health assessment.
-        if (refusals && opts.exceptions) {
-          console.log(dim(`  No exceptions in the returned error rows. (${refusals} request${refusals === 1 ? '' : 's'} your app refused on purpose — drop --exceptions to see them.)`));
+        if ((refusals || callersLeft) && opts.exceptions) {
+          // Name every row --exceptions hid, so an empty view never reads as "nothing happened".
+          const hidden = [
+            refusals ? `${refusals} request${refusals === 1 ? '' : 's'} your app refused on purpose` : '',
+            callersLeft ? `${callersLeft} where the caller left before the answer` : '',
+          ].filter(Boolean).join(' and ');
+          console.log(dim(`  No exceptions in the returned error rows. (${hidden} — drop --exceptions to see them.)`));
           return;
         }
         console.log(dim(`  No error rows returned for this recent window. ${RECENT_FAILURE_DELAY_NOTE}`));

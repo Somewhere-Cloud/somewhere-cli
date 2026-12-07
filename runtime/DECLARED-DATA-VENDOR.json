@@ -1,5 +1,5 @@
 {
-  "source_commit": "8d923cb3dec2e4a1fb7c0a6b557d3e87cab969ce",
+  "source_commit": "5c768ffea17ee21e65a651af8c7263af7f5ea6a8",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "6896adf310f9cfe74bedc17c8ee7f9ed12695d5c397868041ffdb9a50ce5b658",
@@ -63,9 +63,9 @@
     "worker/src/utils/db-schema-deploy/schema-constants.ts": "9742bc649f494963af4ae2039a1d6062cc6dbe087285bdf470f6ee71d9f76aac",
     "worker/src/utils/db-schema-deploy/schema-ownership.ts": "e6c811a87bc657707be3518dfe547c6d97718ac073108b126eb7f791c9c08202",
     "worker/src/utils/dev-health-class.ts": "fd430f31b9c8469f3d90e118fd8c75d1836ebcf705c1f9e93915ffa53a4cb066",
-    "worker/src/utils/errors.ts": "f57505fc7cb515abb2e2e62fc8211f359200df1183689dc621dec10c8c7f03e3",
+    "worker/src/utils/errors.ts": "5d377155b91be27178380c2e6dd9b46821d88da16a59521b5d0404b6de7af352",
     "worker/src/utils/event-log.ts": "f7e567f29a6bf456e33bc0aefef65416ec9b6a48ebc63f5c61e72b8bd98d777b",
-    "worker/src/utils/feed-kinds.ts": "95c35037665878bbfccad53c4aaceae5df2b4282cdda438663fc3710d0abd414",
+    "worker/src/utils/feed-kinds.ts": "e4ebfcb4e36ffec7221b2c2257e5f038a15edc234a4ba3b318d76949b514a1c5",
     "worker/src/utils/journey-segment.ts": "623837dec9b24c211b1f3be4908f6780bb4cdba175f2dfa5f34ccccfe5a1a5fc",
     "worker/src/utils/json-exact-integers.ts": "e2eb8d3b2e17da363eb14fb46d876208579e2e92bfac173fb27527e6c4fb575e",
     "worker/src/utils/log-sanitize.ts": "10a8e7838b6f163ef0506271513f13a24f584817328ab98941a91d9a5f5b78fb",

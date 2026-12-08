@@ -47,20 +47,13 @@ function reportEnvError(err: unknown, json: boolean): void {
 }
 
 /**
- * When the live app uses a saved or removed value, only as the platform answered it. A change's own requires_deploy
- * says it exactly for a production value; for a value shared with previews it is true whenever previews are touched
- * (a preview keeps the values it was made with), so the project's list answers for the live app, as on the app's
- * keys-and-settings screen. A preview-only change says nothing about the live app. Without a real boolean, nothing is said.
+ * When the live app uses a saved or removed value, only as the platform answered it: requires_deploy on a save or
+ * delete says whether the live app needs a deploy to use the change, and is left out for a preview-only change.
+ * Without a real boolean, nothing is said.
  */
-async function liveTiming(client: ApiClient, projectId: string, scope: unknown, requiresDeploy: unknown): Promise<string | null> {
-  let deploy: unknown = null;
-  if (scope === 'prod') deploy = requiresDeploy;
-  else if (scope === 'all') {
-    deploy = await client.call<{ requires_deploy?: unknown }>('GET', '/env', undefined, { project_id: projectId })
-      .then((list) => list?.requires_deploy, () => null);
-  }
-  if (deploy === true) return 'The live app uses the change after its next deploy.';
-  if (deploy === false) return 'The live app uses the change within a minute.';
+function liveTiming(requiresDeploy: unknown): string | null {
+  if (requiresDeploy === true) return 'The live app uses the change after its next deploy.';
+  if (requiresDeploy === false) return 'The live app uses the change within a minute.';
   return null;
 }
 
@@ -248,7 +241,7 @@ export function registerEnv(program: Command) {
         if (result.server_reference) info(`Server: ${result.server_reference}`);
         if (result.browser_reference) info(`Browser: ${result.browser_reference}`);
         if (result.browser_guidance) info(dim(result.browser_guidance));
-        const timing = await liveTiming(client, pid, result.scope, result.requires_deploy);
+        const timing = liveTiming(result.requires_deploy);
         if (timing) info(dim(timing));
         const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
         for (const w of warnings) if (typeof w === 'string') warn(w);
@@ -286,7 +279,7 @@ export function registerEnv(program: Command) {
           return;
         }
         success(`${key} deleted${result.scope ? ` (${result.scope})` : ''}`);
-        const timing = await liveTiming(client, pid, result.scope, result.requires_deploy);
+        const timing = liveTiming(result.requires_deploy);
         if (timing) info(dim(timing));
         if (result.live_code_reads === true) warn(`Live code reads this setting with sw.env.${key}.`);
       } catch (err) {

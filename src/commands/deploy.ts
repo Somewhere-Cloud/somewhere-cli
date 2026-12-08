@@ -663,7 +663,8 @@ export function registerDeploy(program: Command) {
         'Raw source is the default and recommended path: the platform compiles your TSX/JSX/TS ' +
         'on deploy, which keeps the app editable end-to-end. Choosing --prebuilt trades that away — ' +
         'pull/export round-trips, find/replace patches, and visual (source-map) editing are disabled ' +
-        'for the bundled files. Use it only when you need full control of your own build.',
+        'for the bundled files. Use it only when you need full control of your own build. ' +
+        'Naming the folder (somewhere deploy --prebuilt out) publishes everything in it except node_modules and dotfiles such as .env (.well-known/ is published).',
     )
     .option(
       '--allow-bundled',
@@ -704,6 +705,10 @@ export function registerDeploy(program: Command) {
       // start-up cost (runtime boot + module load) before the command ran.
       const startupMs = performance.now();
       const targetDir = resolveTargetDir(dir);
+      // `--prebuilt <folder>` (`.` included): the named folder is the site, published as it is (tsk_24706ca5).
+      // `--prebuilt` with no folder keeps the project-folder publish rules.
+      const siteFolder = prebuiltOptIn(opts) && dir !== undefined;
+      const excludedNotice = { siteFolder, prebuilt: prebuiltOptIn(opts) };
       if (opts.new && (opts.project || opts.dryRun || opts.temporary)) {
         const message = 'Use --new without --project, --dry-run, or --temporary.';
         if (opts.json) printJsonError('INVALID_OPTIONS', message);
@@ -736,12 +741,12 @@ export function registerDeploy(program: Command) {
         if (inside(relative(config, target))) refuseCredential(join(configDir, 'config.json'));
       }
       if (opts.listUnpublished) {
-        const { excluded, sensitive, skipped, dotfilesLeftOut, cliCredentialFiles } = collectFiles(targetDir, { include: opts.include ?? [], checkCliCredentials: true });
+        const { excluded, sensitive, skipped, dotfilesLeftOut, cliCredentialFiles } = collectFiles(targetDir, { include: opts.include ?? [], checkCliCredentials: true, siteFolder });
         if (cliCredentialFiles.length) refuseCredential(cliCredentialFiles.sort()[0]);
         if (dotfilesLeftOut) console.error(DOTFILE_NOTICE);
         if (opts.json) printJson({ excluded, sensitive, skipped });
         else {
-          if (excluded.length) printExcludedFiles(excluded, targetDir, { list: true });
+          if (excluded.length) printExcludedFiles(excluded, targetDir, { list: true, ...excludedNotice });
           else info('No local files excluded by the publish rules.');
           if (sensitive.length) printSensitiveFiles(sensitive);
           for (const file of skipped) warn(`Not uploaded: ${file.path} — ${file.reason}`);
@@ -773,6 +778,7 @@ export function registerDeploy(program: Command) {
         include: (opts.include as string[] | undefined) ?? [],
         deployBlobs: !opts.dryRun && opts.scope !== 'functions',
         inlineFileLimitBytes: MAX_INLINE_DEPLOY_BYTES,
+        siteFolder,
       });
       if (collected.cliCredentialFiles.length) refuseCredential(collected.cliCredentialFiles.sort()[0]);
       // The folder's published files as uploaded: recorded as its base on success.
@@ -1254,7 +1260,7 @@ export function registerDeploy(program: Command) {
       if (excluded.length && !opts.json && (!tempSession || tempSession.reused || opts.timing)) {
         spinner?.stop();
         // A dry run leaves .somewhere.json as it found it.
-        printExcludedFiles(excluded, targetDir);
+        printExcludedFiles(excluded, targetDir, excludedNotice);
         if (process.stderr.isTTY) spinner?.start();
       }
       if (sensitive.length && !opts.json) {
@@ -2479,18 +2485,27 @@ const isInternalPath = (p: string) =>
 // ── Publish-surface notice ────────────────────────────────
 // Routine exclusions are summarized on deploy and listed by --list-unpublished or --json.
 export function printExcludedFiles(
-  excluded: Array<{ path: string; reason: string }>,
+  excluded: Array<{ path: string; reason: string; rootRule?: boolean }>,
   _targetDir: string,
-  { list = false }: { list?: boolean } = {},
+  { list = false, siteFolder = false, prebuilt = false }: { list?: boolean; siteFolder?: boolean; prebuilt?: boolean } = {},
 ): void {
+  // A named site folder (`deploy --prebuilt <folder>`) holds back only the never-publish set: each one, with its reason.
+  if (siteFolder) {
+    for (const { path, reason } of excluded) info(`Not published: ${path} (${reason})`);
+    return;
+  }
+  // The way out for what the founder hit (tsk_24706ca5): a prebuilt deploy whose root files the project-folder rule held back.
+  const wayOut = prebuilt && excluded.some((e) => e.rootRule)
+    ? `. To publish the folder as it is, name it: ${cliInvocation()} deploy --prebuilt <folder>.`
+    : '';
   const databasePaths = excluded.filter(({ path }) => isDatabaseFilePath(path) || isRootDatabaseProjectPath(path)).map(({ path }) => path);
   if (!list) {
     const singular = excluded.length === 1;
     const names = databasePaths.length ? ` Kept private: ${databasePaths.join(', ')}.` : '';
-    info(`Not published: ${excluded.length} local ${singular ? 'file stays' : 'files stay'} on your machine.${names} See them: ${cliInvocation()} deploy --list-unpublished`);
+    info(`Not published: ${excluded.length} local ${singular ? 'file stays' : 'files stay'} on your machine.${names} See them: ${cliInvocation()} deploy --list-unpublished${wayOut}`);
     return;
   }
-  info(`Not published (${excluded.length}): ${excluded.map((e) => e.path).join(', ')}`);
+  info(`Not published (${excluded.length}): ${excluded.map((e) => e.path).join(', ')}${wayOut}`);
   if (databasePaths.length) {
     info(dim('Database files and project folders stay private.'));
   }

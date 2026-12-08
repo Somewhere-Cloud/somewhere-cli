@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.221
+
+- A new environment value defaults to production. Updating an existing value without naming a scope keeps its scope. Use `env delete --scope` to delete one scope.
+
 ## 0.38.220
 
 - Explains when the platform takes database restore points if the list is empty.

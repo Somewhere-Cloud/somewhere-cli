@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.222
+
+- A confirmed database restore prints when existing app sign-ins end. The empty restore-point list no longer says deploys take restore points.
+
 ## 0.38.221
 
 - A new environment value defaults to production. Updating an existing value without naming a scope keeps its scope. Use `env delete --scope` to delete one scope.

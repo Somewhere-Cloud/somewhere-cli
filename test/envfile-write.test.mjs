@@ -19,6 +19,15 @@ test('buildEnvTemplate annotates non-default scope as a comment, omits "all"', (
   assert.match(out, /^SHARED=$/m);
 });
 
+test('buildEnvTemplate writes a name with a prod and a dev value once, noting both', () => {
+  const out = buildEnvTemplate([
+    { key: 'STRIPE_KEY', scope: 'dev' },
+    { key: 'STRIPE_KEY', scope: 'prod' },
+  ]);
+  assert.equal((out.match(/^STRIPE_KEY=/gm) || []).length, 1);
+  assert.match(out, /^STRIPE_KEY=\s+# scope: dev, prod$/m);
+});
+
 test('buildEnvTemplate dedupes repeated keys and includes the project id header', () => {
   const out = buildEnvTemplate([{ key: 'A' }, { key: 'A' }, { key: 'B' }], {
     projectId: 'proj_123',

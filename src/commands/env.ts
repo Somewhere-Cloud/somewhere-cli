@@ -164,7 +164,7 @@ export function registerEnv(program: Command) {
     .option('--stdin', 'Read the value from stdin (removes one final line ending)')
     .option('--public', 'Explicitly allow browser exposure for a VITE_/REACT_APP_ name')
     .option('--private', 'Keep this value server-only')
-    .option('--scope <scope>', 'Environment: all, dev, or prod (default: all)')
+    .option('--scope <scope>', 'Environment: prod (production only), dev (previews only), or all (both). Without it, a new value is production only and an existing value keeps its scope')
     .option('--provider <name>', 'Optional provider label')
     .option('--purpose <text>', 'Optional purpose description')
     .option('--json', 'Print the raw env response as JSON')
@@ -245,20 +245,28 @@ export function registerEnv(program: Command) {
     .alias('rm')
     .description('Delete an environment variable')
     .option('--project <id>', 'Project ID')
+    .option('--scope <scope>', 'Which value to delete: prod, dev, or all; required when the name has a prod and a dev value')
     .option('--json', 'Print the raw env response as JSON')
     .action(async (key: string, opts) => {
+      if (opts.scope && !['all', 'dev', 'prod'].includes(opts.scope)) {
+        if (opts.json) printJsonError('VALIDATION_ERROR', '--scope must be all, dev, or prod.');
+        else error('--scope must be all, dev, or prod.');
+        process.exit(1);
+      }
       const client = new ApiClient(getToken());
       const pid = resolveProjectId(opts.project);
       try {
-        const result = await client.call<{ live_code_reads?: boolean }>(
+        const result = await client.call<{ live_code_reads?: boolean; scope?: string }>(
           'DELETE',
           `/env/${encodeURIComponent(pid)}/${encodeURIComponent(key)}`,
+          undefined,
+          opts.scope ? { scope: String(opts.scope) } : undefined,
         );
         if (opts.json) {
           printJson(result);
           return;
         }
-        success(`${key} deleted`);
+        success(`${key} deleted${result.scope ? ` (${result.scope})` : ''}`);
         if (result.live_code_reads === true) warn(`Live code reads this setting with sw.env.${key}.`);
       } catch (err) {
         reportEnvError(err, Boolean(opts.json));

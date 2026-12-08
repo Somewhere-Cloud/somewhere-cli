@@ -118,13 +118,13 @@ async function withPlatform(fn) {
         sendJson(res, 200, { jsonrpc: '2.0', id: parsed.id, result: {} });
         return;
       }
-      calls.push({ method: req.method, path: url.pathname, body: parsed });
+      calls.push({ method: req.method, path: url.pathname, search: url.search, body: parsed });
       if (req.method === 'GET' && url.pathname === '/v1/projects/proj_linked') {
         sendJson(res, 200, { ok: true, data: { id: 'proj_linked', name: 'linked-app', status: 'deployed' } });
         return;
       }
       if (req.method === 'DELETE' && url.pathname === '/v1/env/proj_linked/QUOTE_API_KEY') {
-        sendJson(res, 200, { ok: true, data: { deleted: true, live_code_reads: true } });
+        sendJson(res, 200, { ok: true, data: { deleted: true, scope: url.searchParams.get('scope') ?? 'prod', live_code_reads: true } });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/v1/errors/recent') {
@@ -139,7 +139,7 @@ async function withPlatform(fn) {
         const isPublic = parsed.public === true;
         const browserReference = isPublic && parsed.key.startsWith('VITE_') ? `import.meta.env.${parsed.key}` : null;
         sendJson(res, 201, { ok: true, data: {
-          key: parsed.key, set: true, scope: parsed.scope ?? 'all', visibility: isPublic ? 'public' : 'server',
+          key: parsed.key, set: true, scope: parsed.scope ?? 'prod', visibility: isPublic ? 'public' : 'server',
           server_reference: `sw.env.${parsed.key}`, browser_reference: browserReference, requires_deploy: true,
         } });
         return;
@@ -186,7 +186,20 @@ test('env delete accepts --yes and names the confirmed live reference', async ()
     const result = await run(['env', 'delete', 'QUOTE_API_KEY', '--yes'], { cwd: linkedDir(), env });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout + result.stderr, /Live code reads this setting with sw\.env\.QUOTE_API_KEY/);
-    assert.deepEqual(calls.map(({ method, path }) => [method, path]), [['DELETE', '/v1/env/proj_linked/QUOTE_API_KEY']]);
+    assert.deepEqual(calls.map(({ method, path, search }) => [method, path, search]), [['DELETE', '/v1/env/proj_linked/QUOTE_API_KEY', '']]);
+  });
+});
+
+test('env delete --scope names which of a name\'s values to delete', async () => {
+  await withPlatform(async ({ calls, env }) => {
+    const result = await run(['env', 'delete', 'QUOTE_API_KEY', '--scope', 'dev'], { cwd: linkedDir(), env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /QUOTE_API_KEY deleted \(dev\)/);
+    assert.deepEqual(calls.map(({ method, path, search }) => [method, path, search]), [['DELETE', '/v1/env/proj_linked/QUOTE_API_KEY', '?scope=dev']]);
+    const before = calls.length;
+    const bad = await run(['env', 'delete', 'QUOTE_API_KEY', '--scope', 'everywhere'], { cwd: linkedDir(), env });
+    assert.notEqual(bad.status, 0);
+    assert.equal(calls.length, before, 'an unknown scope sends nothing');
   });
 });
 
@@ -258,7 +271,8 @@ test('env set defaults to server-only and prints effective visibility and refere
     const cwd = linkedDir();
     const privateKey = await run(['env', 'set', 'VITE_API_BASE', 'https://example.com'], { cwd, env });
     assert.equal(privateKey.status, 0, privateKey.stderr);
-    assert.match(privateKey.stdout, /VITE_API_BASE set \(server-only, all\)/);
+    assert.match(privateKey.stdout, /VITE_API_BASE set \(server-only, prod\)/);
+    assert.equal(calls.at(-1).body.scope, undefined, 'no scope is sent; the platform chooses (a new value is production only)');
     assert.doesNotMatch(privateKey.stdout, /Browser:/);
     assert.equal(calls.at(-1).body.public, undefined);
 

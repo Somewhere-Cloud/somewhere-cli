@@ -46,6 +46,17 @@ function reportEnvError(err: unknown, json: boolean): void {
   error(err instanceof Error ? err.message : String(err), err);
 }
 
+/**
+ * When the live app uses a saved or removed value, only as the platform answered it: requires_deploy on a save or
+ * delete says whether the live app needs a deploy to use the change, and is left out for a preview-only change.
+ * Without a real boolean, nothing is said.
+ */
+function liveTiming(requiresDeploy: unknown): string | null {
+  if (requiresDeploy === true) return 'The live app uses the change after its next deploy.';
+  if (requiresDeploy === false) return 'The live app uses the change within a minute.';
+  return null;
+}
+
 export function registerEnv(program: Command) {
   const env = program
     .command('env')
@@ -230,7 +241,8 @@ export function registerEnv(program: Command) {
         if (result.server_reference) info(`Server: ${result.server_reference}`);
         if (result.browser_reference) info(`Browser: ${result.browser_reference}`);
         if (result.browser_guidance) info(dim(result.browser_guidance));
-        if (result.requires_deploy) info(dim('This value reaches your app on its next deploy.'));
+        const timing = liveTiming(result.requires_deploy);
+        if (timing) info(dim(timing));
         const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
         for (const w of warnings) if (typeof w === 'string') warn(w);
       } catch (err) {
@@ -256,7 +268,7 @@ export function registerEnv(program: Command) {
       const client = new ApiClient(getToken());
       const pid = resolveProjectId(opts.project);
       try {
-        const result = await client.call<{ live_code_reads?: boolean; scope?: string }>(
+        const result = await client.call<{ live_code_reads?: boolean; scope?: string; requires_deploy?: unknown }>(
           'DELETE',
           `/env/${encodeURIComponent(pid)}/${encodeURIComponent(key)}`,
           undefined,
@@ -267,6 +279,8 @@ export function registerEnv(program: Command) {
           return;
         }
         success(`${key} deleted${result.scope ? ` (${result.scope})` : ''}`);
+        const timing = liveTiming(result.requires_deploy);
+        if (timing) info(dim(timing));
         if (result.live_code_reads === true) warn(`Live code reads this setting with sw.env.${key}.`);
       } catch (err) {
         reportEnvError(err, Boolean(opts.json));

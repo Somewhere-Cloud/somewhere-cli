@@ -118,6 +118,7 @@ export interface EnvKey {
 export interface EnvSetResult extends Omit<EnvKey, 'created_at'> {
   project_id: string;
   set: true;
-  requires_deploy: boolean;
+  /** Whether the live app needs a deploy to use this change; left out for a preview-only change. */
+  requires_deploy?: boolean;
   warnings?: string[];
 }

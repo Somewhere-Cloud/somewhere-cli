@@ -8,10 +8,12 @@ export interface ReleasePrevious {
   note?: string;
 }
 
-export function formatReleasePrevious(previous: ReleasePrevious, projectRef?: string): string {
+/** Which version is live now and which is kept to go back to; the live one is named when the caller knows it. */
+export function formatReleasePrevious(previous: ReleasePrevious, projectRef?: string, liveVersion?: number): string {
   if (!previous.rollback_available) return previous.message;
   const target = projectRef ? ` --project ${shellQuote(projectRef)}` : '';
   const confirm = process.stdin.isTTY ? '' : ' --yes';
   const note = previous.note ? ` Note ${JSON.stringify(previous.note)}.` : '';
-  return `Version ${previous.version} is kept; ${cliInvocation()} rollback${target}${confirm} returns to it.${note}`;
+  const live = Number.isSafeInteger(liveVersion) ? `Version ${liveVersion} is live. ` : '';
+  return `${live}Version ${previous.version} is kept to go back to: ${cliInvocation()} rollback${target}${confirm}.${note}`;
 }

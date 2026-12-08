@@ -107,6 +107,9 @@ test('a crashed script names its real error, never a stack-frame marker; a brows
   ].join('\n');
   assert.equal(failureReason(node), 'StepError: signUp: the browser stopped (it crashed or was closed) before this step finished, so this is not an app error.');
   assert.match(failureReason('[err] icudtl.dat not found in bundle\n[err] GPU process isn\'t usable. Goodbye.\n          ^\n'), /^the browser could not read its own files/);
+  // A script whose checks all passed but whose cleanup failed: the done() line, not a PASS line named "... refused".
+  assert.equal(failureReason('PASS mood 6 refused\nPASS export lacks heron\n2 passed, 0 failed. Could not confirm cleanup of test users a, b (HTTP 409 NOT_A_TEST_IDENTITY: Nothing was deleted.).'),
+    '2 passed, 0 failed. Could not confirm cleanup of test users a, b (HTTP 409 NOT_A_TEST_IDENTITY: Nothing was deleted.).');
 });
 
 test('a browser that cannot read its own files is named, with what to do, and its log stays off the screen', async () => {

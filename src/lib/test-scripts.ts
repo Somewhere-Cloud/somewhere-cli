@@ -81,7 +81,8 @@ export function failureReason(output: string): string | null {
   const lines = output.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() && !frame(line));
   const fail = lines.find((line) => /^(FAIL\b|✗|not ok\b)/.test(line.trimStart()));
   if (fail) return fail.trim().replace(/^(FAIL\b|✗|not ok\b)\s*/, '');
-  const detail = lines.filter((line) => !/^\s*(?:hint:|Usage details:|Platform bug reports:)/i.test(line));
+  // A passing check's own line never says why the script failed, even when its name contains "refused" or "Timeout".
+  const detail = lines.filter((line) => !/^\s*(?:hint:|Usage details:|Platform bug reports:|PASS\b)/i.test(line));
   const error = detail.find((line) => /^\s*(?:[\w.]*Error|[\w.]*Exception)(?: \[[^\]]+\])?:/.test(line))
     ?? detail.find((line) => /(?:assert|Timeout|refused|ECONN|closed)/i.test(line));
   return (error ?? detail.at(-1) ?? null)?.trim().slice(0, 300) ?? null;

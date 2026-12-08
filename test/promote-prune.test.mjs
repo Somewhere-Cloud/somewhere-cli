@@ -116,10 +116,10 @@ test('default promote sends no replace_functions and lists the production functi
 test('promote gives a runnable rollback command in a non-interactive shell', async () => {
   const linked = await promoteAgainstPlatform([]);
   assert.equal(linked.result.status, 0, linked.result.stderr);
-  assert.ok(linked.result.stdout.includes('Version 6 is kept; somewhere rollback --yes returns to it.'));
+  assert.ok(linked.result.stdout.includes('Version 7 is live. Version 6 is kept to go back to: somewhere rollback --yes.'));
   const other = await promoteAgainstPlatform(['--project', 'another-app']);
   assert.equal(other.result.status, 0, other.result.stderr);
-  assert.ok(other.result.stdout.includes('somewhere rollback --project another-app --yes returns to it.'));
+  assert.ok(other.result.stdout.includes('Version 6 is kept to go back to: somewhere rollback --project another-app --yes.'));
 });
 
 test('promote --prune sends replace_functions: true and lists the production functions it removed', async () => {

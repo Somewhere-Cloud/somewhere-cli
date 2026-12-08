@@ -247,7 +247,7 @@ export function registerPromote(program: Command) {
           process.exit(1);
         }
         success(`Promoted v${r.version} (${formatPublishSurface(surface)})`);
-        if (r.previous) info(formatReleasePrevious(r.previous, deployStateEntry ? undefined : projectId));
+        if (r.previous) info(formatReleasePrevious(r.previous, deployStateEntry ? undefined : projectId, r.version));
         // Name the preview session this version was promoted from, when known.
         const fromDraft = draftId ?? r.promoted_draft_id;
         if (fromDraft) info(dim(`Promoted from preview session ${teal(fromDraft)}`));

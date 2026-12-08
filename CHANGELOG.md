@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.223
+
+- Test failures show the reason. Deploy and promote identify the live version and the version they kept.
+- Environment changes say a deploy is needed when the platform reports that the live app needs one.
+
 ## 0.38.222
 
 - A confirmed database restore prints when existing app sign-ins end. The empty restore-point list no longer says deploys take restore points.

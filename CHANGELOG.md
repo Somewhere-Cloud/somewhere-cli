@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.220
+
+- Explains when the platform takes database restore points if the list is empty.
+
 ## 0.38.219
 
 - Refreshes the platform source record used by local checks.

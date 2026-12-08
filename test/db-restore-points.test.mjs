@@ -213,11 +213,13 @@ test('db restore-points lists, takes and deletes through the restore point route
   assert.equal(r.status, 0);
   assert.match(r.stdout, /Database requests may fail/);
   assert.deepEqual(requests.at(-1), { path: '/v1/db/restore-points/rp_history/restore', method: 'POST', body: { project_id: 'fixture-project' } });
-  reply = { body: { ok: true, data: { confirmed: true, undo_point_id: 'rp_undo' } } };
+  reply = { body: { ok: true, data: { confirmed: true, undo_point_id: 'rp_undo', sign_ins: 'Existing sign-ins to the app end within a minute.' } } };
   r = await command(['--restore', 'rp_history', '--confirm-app', 'fixture-app']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /People removed since then will have access again/);
   assert.match(r.stdout, /Undo point: rp_undo/);
+  assert.match(r.stdout, /Existing sign-ins to the app end within a minute/);
+  assert.doesNotMatch(r.stdout, /cached sign-ins/);
   assert.deepEqual(requests.at(-1).body.confirm, { app: 'fixture-app', point: 'rp_history' });
   reply = { body: { ok: true, data: { restore_points: [], restore: { point_id: 'rp_history', message: 'Restore outcome unknown.' } } } };
   r = await command([]);

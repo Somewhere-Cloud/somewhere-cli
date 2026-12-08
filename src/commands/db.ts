@@ -342,16 +342,16 @@ export function registerDb(program: Command) {
       try {
         if (opts.restore) {
           type Restore = { confirmed: false; app: string; point_id: string; expires_at: string; moments: Array<{ plane: string; at: string }>; warning: string }
-            | { confirmed: true; undo_point_id: string };
+            | { confirmed: true; undo_point_id: string; sign_ins?: string };
           if (opts.confirmApp && !opts.json) {
-            info('Restoring returns the app’s members, groups and roles to the recorded moment. People removed since then will have access again; remove them again after the restore. Completion can take a minute while cached sign-ins expire.');
+            info('Restoring returns the app’s members, groups and roles to the recorded moment. People removed since then will have access again; remove them again after the restore. Existing sign-ins to the app end within a minute.');
           }
           const result = await client.call<Restore>('POST', `/db/restore-points/${encodeURIComponent(opts.restore)}/restore`, {
             project_id: projectId,
             ...(opts.confirmApp ? { confirm: { app: opts.confirmApp, point: opts.restore } } : {}),
           }, undefined, opts.confirmApp ? { timeoutMs: 240_000 } : undefined);
           if (opts.json) { printJson(result); return; }
-          if (result.confirmed) { success(`Database restored. Undo point: ${result.undo_point_id}.`); return; }
+          if (result.confirmed) { success(`Database restored. Undo point: ${result.undo_point_id}.`); if (result.sign_ins) info(result.sign_ins); return; }
           info(result.warning);
           for (const moment of result.moments) info(`${moment.plane}: ${moment.at}`);
           info(`Confirm app "${result.app}" and point ${result.point_id} before ${result.expires_at}. Repeat with --confirm-app and the exact app name to restore.`);
@@ -386,7 +386,7 @@ export function registerDb(program: Command) {
         if (opts.json) { printJson(r); return; }
         if (r.restore) info(`${r.restore.point_id}: ${r.restore.message}`);
         if (!r.restore_points.length) {
-          info(dim(`No restore points yet. Take one now with \`${cliInvocation()} db restore-points --take\`; the platform also takes them before deploys that change the database's tables, before each migration, and about once a day.`));
+          info(dim(`No restore points yet. Take one now with \`${cliInvocation()} db restore-points --take\`; the platform also takes them before each migration and about once a day.`));
           return;
         }
         table(

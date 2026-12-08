@@ -1659,7 +1659,7 @@ export function registerDeploy(program: Command) {
         }
         if (result.previous) {
           const rollbackProject = cwdDeploysToProject ? undefined : result.project_id ?? projectId ?? '<project>';
-          console.log(formatReleasePrevious(result.previous, rollbackProject));
+          console.log(formatReleasePrevious(result.previous, rollbackProject, result.version));
         }
         for (const line of result.schema_notes ?? []) console.log(line);
         if (Array.isArray(result.privacy_lines) && (!firstTemporaryRelease || opts.timing)) {

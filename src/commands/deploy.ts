@@ -1703,6 +1703,8 @@ export function registerDeploy(program: Command) {
           } else {
             success(formatted.liveMessage);
           }
+          // The platform's guidance for this release, one sentence per line (the same sentences as its next_step).
+          for (const nudge of deployNudges(result)) info(nudge);
           if (renderLine) warn(renderLine);
           if (!hasFunctionErrors && !verificationFailed) {
             // Would a bare `somewhere browser` from HERE reach what was just
@@ -1948,6 +1950,8 @@ export function registerDeploy(program: Command) {
 }
 
 export interface DeployResult {
+  /** The platform's guidance sentences for this release; an older platform leaves the field out. */
+  nudges?: unknown;
   previous?: ReleasePrevious;
   schema_notes?: string[];
   privacy_lines?: string[];
@@ -2108,6 +2112,11 @@ export async function linkedProjectWithSubdomain(
   } catch {
     return linked;
   }
+}
+
+/** The platform's nudges as printable lines; a missing or malformed field prints nothing. */
+export function deployNudges(result: { nudges?: unknown }): string[] {
+  return Array.isArray(result.nudges) ? result.nudges.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : [];
 }
 
 export function formatDeploySuccess(

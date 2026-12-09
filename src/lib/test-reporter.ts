@@ -20,6 +20,8 @@ export function confirmedRelease(start: string | undefined, seen: (string | unde
   return all.size === 1 ? start : null;
 }
 
+/** A failed test's own printed output is shown up to this many characters. */
+const FAILED_OUTPUT_CAP = 2000;
 export default class TestReporter implements Reporter {
   private total = 0;
   private errors = 0;
@@ -52,7 +54,15 @@ export default class TestReporter implements Reporter {
     if (process.env.SW_TEST_JSON !== 'true') {
       console.log(skipReason ? `SKIPPED ${entry.title}: ${skipReason}` : `${result.status}: ${entry.title}`);
       for (const note of entry.notes ?? []) console.log(`  note: ${scrub(note)}`);
-      if (result.status !== 'passed' && result.status !== 'skipped') console.log(`  step: ${entry.step}\n${entry.errors.map(error => '  ' + error.replaceAll('\n', '\n  ')).join('\n')}\n  last request: ${entry.request ? `${entry.request.method} ${entry.request.path} · HTTP ${entry.request.status} · ${entry.request.code}` : 'none'}\n  screenshot: ${entry.screenshot ?? 'not captured (setup/auth page)'}`);
+      if (result.status !== 'passed' && result.status !== 'skipped') {
+        console.log(`  step: ${entry.step}\n${entry.errors.map(error => '  ' + error.replaceAll('\n', '\n  ')).join('\n')}\n  last request: ${entry.request ? `${entry.request.method} ${entry.request.path} · HTTP ${entry.request.status} · ${entry.request.code}` : 'none'}\n  screenshot: ${entry.screenshot ?? 'not captured (setup/auth page)'}`);
+        // What the failed test itself printed (console.log/console.error), scrubbed like the lines above.
+        const output = scrub([...result.stdout, ...result.stderr].map(chunk => chunk.toString()).join('')).trimEnd();
+        if (output.trim()) {
+          const cut = output.length - FAILED_OUTPUT_CAP;
+          console.log(`  output:\n    ${output.slice(0, FAILED_OUTPUT_CAP).replaceAll('\n', '\n    ')}${cut > 0 ? `\n  (${cut} more characters of output cut)` : ''}`);
+        }
+      }
     }
   }
   onError(error: TestError): void { this.errors++; const detail = { file: error.location ? describeError({ message: '', location: error.location }).replace(/: $/, '') : undefined, message: describeError({ message: error.message, value: error.value }) }; this.setupDiagnostics.push(detail); console.error(`Setup error: ${detail.file ?? 'collection'}: ${detail.message}`); }

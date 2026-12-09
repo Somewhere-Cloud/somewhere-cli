@@ -51,8 +51,9 @@ export function registerDbRows(db: Command): void {
           || !Number.isSafeInteger(result.total) || result.total < 0 || result.limit !== limit || result.offset !== offset)
           throw new Error('Invalid managed row inspection response.');
         if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
+        info(`The live app's rows in ${tableName} (a preview's rows are not shown here):`);
         table(result.columns, result.rows.map(row => result.columns.map(column => JSON.stringify(row[column]) ?? 'null')));
-        info(`${result.rows.length} of ${plural(result.total, 'row')} · production managed data`);
+        info(`${result.rows.length} of ${plural(result.total, 'row')}`);
       } catch (cause) { error(cause instanceof Error ? cause.message : String(cause), cause); process.exit(1); }
     });
 }

@@ -1,4 +1,5 @@
-// app.deleteRow and cleanup after an uncaught error, against a stubbed platform and runner (no network).
+// app.deleteRow and cleanup after an uncaught error, against a stubbed platform (no network). The stub runner runs the
+// script the kit actually submits, against an in-memory table whose id column need not be unique.
 // Two builders (Dec 8) shipped delete routes to live apps only so their tests could clean up; one script died on
 // an uncaught error before its cleanup ran.
 import assert from 'node:assert/strict';
@@ -13,22 +14,30 @@ import { fileURLToPath } from 'node:url';
 const testing = fileURLToPath(new URL('../dist/testing.js', import.meta.url));
 const PROJECT = '11111111-2222-4333-8444-555555555555';
 const fixtureAccessPrefix = ['fixture', 'access', ''].join('-');
+const DRAFT = 'draft_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
+/** `rows`: [table, id] pairs; the same id may appear twice. */
 async function platform(rows) {
+  const table = rows.map(([name, id]) => ({ name, id }));
   const seen = [];
   const live = new Set();
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const url = new URL(req.url, 'http://stub');
     const body = raw ? JSON.parse(raw) : undefined;
-    seen.push({ method: req.method, path: url.pathname, body });
+    seen.push({ method: req.method, path: url.pathname, body, auth: req.headers.authorization ?? null });
     const answer = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status < 300 ? { ok: true, data } : { ok: false, ...data })); };
     if (url.pathname === '/run' && req.method === 'POST') {
-      const id = JSON.parse(body.args.id);
-      const key = `${body.args.table}/${id}`;
-      const changes = rows.delete(key) ? 1 : 0;
-      return answer(200, { result: { changes }, logs: [] });
+      const match = (name, where) => table.filter((row) => row.name === name && row.id === where.id);
+      const sw = { db: { server: {
+        async count(name, { where }) { return { data: match(name, where).length }; },
+        async remove(name, { where }) { const hit = match(name, where); for (const row of hit) table.splice(table.indexOf(row), 1); return { data: hit, count: hit.length, changes: hit.length }; },
+      } } };
+      const { default: submitted } = await import('data:text/javascript,' + encodeURIComponent(body.code));
+      return answer(200, { result: await submitted(sw, body.args), logs: [] });
     }
+    if (url.pathname === '/v1/preview-tools/browser-session' && req.method === 'POST') return answer(201, { session_id: 'bs_1', preview_id: 'rel_candidate', expires_at: Date.now() + 3600_000, cookie: { name: 'sw_preview', value: 'pv-cookie' } });
+    if (url.pathname.startsWith('/v1/preview-tools/browser-session/') && req.method === 'DELETE') return answer(200, { ended: true });
     if (url.pathname === `/v1/projects/${PROJECT}/urls`) return answer(200, { prod_fallback: 'https://swtest-stub.somewhere.site' });
     if (url.pathname === '/v1/db/access-map') return answer(200, { release: { id: 'rel_1' }, browser_data: { contract_digest: 'd1' } });
     if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') {
@@ -45,16 +54,19 @@ async function platform(rows) {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { base, seen, live, runs: () => seen.filter((r) => r.path === '/run'), close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base, seen, live, table, runs: () => seen.filter((r) => r.path === '/run'), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function run(base, script) {
+function run(base, script, extraEnv = {}) {
   const root = mkdtempSync(join(tmpdir(), 'kit-delete-row-'));
   const config = join(root, 'config'); mkdirSync(config);
   writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_stub_token' }));
   writeFileSync(join(root, '.somewhere.json'), JSON.stringify({ project_id: PROJECT }));
   const env = { PATH: process.env.PATH, HOME: root, SOMEWHERE_CONFIG_DIR: config, SOMEWHERE_API_URL: `${base}/v1`, SOMEWHERE_RUNNER_URL: base,
-    SOMEWHERE_NO_UPDATE_CHECK: '1', NPM_CONFIG_PREFIX: join(root, 'npm-global') };
+    SOMEWHERE_NO_UPDATE_CHECK: '1', NPM_CONFIG_PREFIX: join(root, 'npm-global'), ...extraEnv };
+  // A saved preview credential, as \`somewhere preview\` leaves it, for the preview tests below.
+  mkdirSync(join(config, 'previews'));
+  writeFileSync(join(config, 'previews', `${PROJECT}__${DRAFT}.json`), JSON.stringify({ project_id: PROJECT, preview_session_id: DRAFT, credential: 'pvt_stub_credential' }));
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', `import { openTestApp } from ${JSON.stringify(testing)};\n${script}`], { cwd: root, env });
     let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
@@ -63,7 +75,7 @@ function run(base, script) {
 }
 
 test('deleteRow removes exactly one row by id through the runner, at once and inside onCleanup', async () => {
-  const stub = await platform(new Set(['orders/o1', 'orders/o2', 'orders/7']));
+  const stub = await platform([['orders', 'o1'], ['orders', 'o2'], ['orders', 7], ['orders', 'keep']]);
   try {
     const { code, out } = await run(stub.base, `
       const app = await openTestApp();
@@ -78,15 +90,13 @@ test('deleteRow removes exactly one row by id through the runner, at once and in
     const runs = stub.runs();
     assert.deepEqual(runs.map((r) => r.body.args), [{ table: 'orders', id: '"o1"' }, { table: 'orders', id: '7' }, { table: 'orders', id: '"o2"' }],
       'at once, then the cleanups, last registered first');
-    for (const r of runs) {
-      assert.equal(r.body.project_id, PROJECT);
-      assert.match(r.body.code, /sw\.db\.server\.remove\(args\.table, \{ where: \{ id: JSON\.parse\(args\.id\) \} \}\)/);
-    }
+    for (const r of runs) assert.equal(r.body.project_id, PROJECT);
+    assert.deepEqual(stub.table, [{ name: 'orders', id: 'keep' }], 'exactly those three rows are gone');
   } finally { await stub.close(); }
 });
 
 test('an id with no row says so plainly; an empty or missing id throws before any request', async () => {
-  const stub = await platform(new Set());
+  const stub = await platform([]);
   try {
     const { out } = await run(stub.base, `
       const app = await openTestApp();
@@ -104,7 +114,7 @@ test('an id with no row says so plainly; an empty or missing id throws before an
 });
 
 test('a script that dies on an uncaught error still runs its cleanup and fails the run', async () => {
-  const stub = await platform(new Set(['orders/o9']));
+  const stub = await platform([['orders', 'o9']]);
   try {
     const { code, out } = await run(stub.base, `
       const app = await openTestApp();
@@ -117,5 +127,44 @@ test('a script that dies on an uncaught error still runs its cleanup and fails t
     assert.match(out, /0 passed, 1 failed\. Test users deleted\./);
     assert.equal(stub.live.size, 0, 'test users were deleted');
     assert.deepEqual(stub.runs().map((r) => r.body.args), [{ table: 'orders', id: '"o9"' }], 'the registered cleanup ran');
+  } finally { await stub.close(); }
+});
+
+test('two rows sharing an id: deleteRow refuses and both rows stay', async () => {
+  const stub = await platform([['orders', 'dup'], ['orders', 'dup'], ['orders', 'other']]);
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      try { await app.deleteRow('orders', 'dup'); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
+      await app.done();
+    `);
+    assert.match(out, /THROW app\.deleteRow: 2 rows in orders have id dup, so deleteRow will not choose one\. Nothing was deleted\./, out);
+    assert.equal(stub.table.length, 3, 'both rows sharing the id survive, and the other row too');
+  } finally { await stub.close(); }
+});
+
+test('a run started as a preview opens the preview even with a developer login present: zero live calls', async () => {
+  const stub = await platform([['orders', 'o1']]);
+  const pinned = { projectId: PROJECT, origin: 'https://swtest-stub-dev.somewhere.site', host: 'swtest-stub-dev.somewhere.site', releaseId: 'rel_candidate', contractDigest: null, environment: 'preview', previewSessionId: DRAFT };
+  try {
+    // Playwright under somewhere test --preview: the runner pins the preview in SW_TEST_TARGET, with no script marker.
+    const pw = await run(stub.base, `
+      const app = await openTestApp();
+      try { await app.deleteRow('orders', 'o1'); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
+      try { await openTestApp({ preview: false }); console.log('OPENED LIVE'); } catch (error) { console.log('THROW', error.message); }
+      await app.done();
+    `, { SW_TEST_TARGET: JSON.stringify(pinned) });
+    assert.match(pw.out, /Testing the preview at https:\/\/swtest-stub-dev\.somewhere\.site/, pw.out);
+    assert.match(pw.out, /THROW app\.deleteRow works on the live app only/);
+    assert.match(pw.out, /THROW This run was started with somewhere test --preview, so openTestApp\(\{ preview: false \}\) would test the live app/);
+    // A script under somewhere test --preview: the marker alone, and the script asks for the live app.
+    const script = await run(stub.base, `
+      try { await openTestApp({ preview: false }); console.log('OPENED LIVE'); } catch (error) { console.log('THROW', error.message); }
+    `, { SOMEWHERE_TEST_PREVIEW: '1' });
+    assert.match(script.out, /THROW This run was started with somewhere test --preview/, script.out);
+    assert.doesNotMatch(pw.out + script.out, /NO THROW|OPENED LIVE|Testing the live app/);
+    assert.deepEqual(stub.runs(), [], 'no call reached the live runner');
+    assert.deepEqual(stub.seen.filter((r) => r.auth === ['Bearer', 'smt_stub_token'].join(' ')).map((r) => r.path), [], 'the developer login was never used');
+    assert.equal(stub.table.length, 1);
   } finally { await stub.close(); }
 });

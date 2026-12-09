@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.224
+
+- Use `somewhere project findable [on|off]` to read or change whether search engines list the live app.
+- Use `somewhere deploy --prebuilt <folder>` to publish a folder you have already built.
+
 ## 0.38.223
 
 - Test failures show the reason. Deploy and promote identify the live version and the version they kept.

@@ -234,6 +234,7 @@ test('refuse() checks every user against every request in parallel, one line eac
       const ok = await app.refuse([outsider, app.signedOut], [['DELETE', '/api/notes/1'], ['PATCH', '/api/notes/1', { title: 'y' }]], { label: 'only the owner' });
       const bad = await app.refuse(outsider, [['GET', '/api/notes/1'], ['GET', '/api/leaky']], { lacks: 'PRIVATE', label: 'reads' });
       console.log('RESULT', ok, bad);
+      app.check('live ' + app.origin + '/notes answers', true);
       await app.done();
       process.exitCode = 0;`);
     assert.match(out, /PASS only the owner: outsider DELETE \/api\/notes\/1/);
@@ -242,8 +243,9 @@ test('refuse() checks every user against every request in parallel, one line eac
     assert.match(out, /FAIL reads: outsider GET \/api\/notes\/1 — expected 401 or 403 or 404, got 200/);
     assert.match(out, /FAIL reads: outsider GET \/api\/leaky — answered 403 but contains lacks\[0\]/);
     assert.match(out, /RESULT true false/);
+    assert.ok(out.includes(`PASS live ${origin}/notes answers`), 'a label naming the app\'s own address prints it unchanged');
     assert.doesNotMatch(out, /PRIVATE/);
-    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
+    assert.match(out, /Test users deleted\. Rows your app's routes created that the test did not delete stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 

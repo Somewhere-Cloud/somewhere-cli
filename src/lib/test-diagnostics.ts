@@ -22,6 +22,8 @@ function scrubUrl(match: string): string {
   const [, raw, trailing] = /^(.*?)([).,;:!]*)$/.exec(match)!;
   let url: URL;
   try { url = new URL(raw); } catch { return '[redacted-url]' + trailing; }
+  // A bare address (no path, query or fragment) carries nothing to hide; its origin is shown in every case.
+  if (raw.replace(/\/$/, '').toLowerCase() === url.origin) return raw + trailing;
   let app: string | null = null;
   try { app = process.env.SW_TEST_ORIGIN ? new URL(process.env.SW_TEST_ORIGIN).origin : null; } catch { /* not a URL: no app origin */ }
   if (url.origin !== app) return url.origin + '/[redacted-url]' + trailing;

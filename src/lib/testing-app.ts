@@ -23,6 +23,12 @@ import { CliApiError } from './client.js';
 import { endFinishedScript } from './test-exit.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
+
+/** Runner script for app.deleteRow: the where clause is only ever { id }, so it removes one row at most. */
+const DELETE_ONE_ROW = `export default async function (sw, args) {
+  const removed = await sw.db.server.remove(args.table, { where: { id: JSON.parse(args.id) } });
+  return { changes: removed.changes };
+}`;
 export interface TestActor extends Caller {
   /** The name it was made under (`users('owner')` → 'owner'), or 'user 1', 'user 2'… for users(count). */
   name: string;
@@ -84,6 +90,10 @@ export interface TestApp {
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
   onCleanup(label: string, action: () => Promise<void>): void;
+  /** Production only: deletes the one row of a declared table with this id, with the app's own authority, so a test
+   *  removes a row its app's routes made without the app needing a delete route. Use it at once or inside
+   *  app.onCleanup(). It throws when no row has that id. A preview run refuses it: a preview's rows go with the preview. */
+  deleteRow(table: string, id: string | number): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
    *  a row-bound job (one that reads a row when it runs) keeps its time. */
@@ -330,7 +340,25 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
   });
   const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
-  return {
+  // One row by id, through the runner with the developer sign-in this run already holds (`somewhere run`). The
+  // runner works on the live app's data, so a preview run, which holds no developer sign-in, is refused.
+  const deleteRow = async (table: string, id: string | number) => {
+    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
+    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
+    if (control || !client) throw new Error('app.deleteRow works on the live app only. A preview\'s rows stay in the preview and go with it.');
+    const run = await client.callRunner<{ result?: { changes?: number } | null; error?: { message?: string } | string }>(
+      { project_id: projectId, code: DELETE_ONE_ROW, args: { table, id: JSON.stringify(id) } }, { timeoutMs: 60_000 });
+    if (run.error) throw new Error(`app.deleteRow(${table}, ${id}): ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`);
+    if (run.result?.changes !== 1) throw new Error(`app.deleteRow: no row in ${table} has id ${id}.`);
+  };
+  // A script that dies on an uncaught error still cleans up: the error is recorded as a FAIL, then done() runs as usual.
+  const endOnUncaught = (error: unknown) => {
+    results.check('test ran to the end', false, error);
+    void app.done().finally(() => process.exit(process.exitCode || 1));
+  };
+  process.once('uncaughtException', endOnUncaught);
+  process.once('unhandledRejection', endOnUncaught);
+  const app: TestApp = {
     origin,
     anonymous,
     signedOut,
@@ -382,11 +410,13 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       return pages.open(user ? await pageState(user) : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
     },
     async done() {
+      process.off('uncaughtException', endOnUncaught);
+      process.off('unhandledRejection', endOnUncaught);
       let left: string | undefined;
       try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
       // What the kit opened is closed here, also when cleanup left something: its preview browser session too.
       await control?.close().catch(() => {});
-      const rows = routeWrites ? ' Rows your app\'s routes created during the run, if any, stay in its tables unless removed in app.onCleanup().' : '';
+      const rows = routeWrites ? ' Rows your app\'s routes created during the run, if any, stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().' : '';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
       endFinishedScript('app.done()');
@@ -466,6 +496,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       return marker;
     },
     onCleanup,
+    deleteRow,
     runJob(job: TestJobTarget | { scheduled: string }, opts?: TestJobOptions): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
       if ('scheduled' in job) return runScheduledNow(job.scheduled);
@@ -473,6 +504,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
     cleanup,
   };
+  return app;
 }
 
 

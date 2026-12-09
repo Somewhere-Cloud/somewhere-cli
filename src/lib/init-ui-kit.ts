@@ -549,25 +549,16 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
     <section className="notice notice--info verify-email" aria-label="Verify your email">
       <div className="notice__body">
         <p className="notice__title">Verify your email</p>
-        <p>{verification.sent ? 'Enter the 6-digit code we emailed you.' : verification.entering ? 'Enter the 6-digit code from the latest email we sent you.' : 'We will email you a 6-digit code.'}</p>
+        <p>{verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
         {verification.error ? <p className="error" role="alert">{verification.error}</p> : null}
       </div>
-      {verification.entering ? (
-        <form className="notice__actions verify-email__form" onSubmit={onSubmit} noValidate>
-          <label className="visually-hidden" htmlFor="verify-code">Code</label>
-          <input id="verify-code" className="control" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required placeholder="000000"
-            value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />
-          <button type="submit" className="button button--sm" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>
-          <button type="button" className="button button--quiet button--sm" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
-        </form>
-      ) : (
-        <div className="notice__actions">
-          <button type="button" className="button button--secondary button--sm" onClick={() => void verification.sendCode()} disabled={verification.pending} aria-busy={verification.pending}>
-            Email me a code
-          </button>
-          <button type="button" className="button button--quiet button--sm" onClick={verification.enterCode} disabled={verification.pending}>I already have a code</button>
-        </div>
-      )}
+      <form className="notice__actions verify-email__form" onSubmit={onSubmit} noValidate>
+        <label className="visually-hidden" htmlFor="verify-code">Code</label>
+        <input id="verify-code" className="control" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required placeholder="000000"
+          value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />
+        <button type="submit" className="button button--sm" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>
+        <button type="button" className="button button--quiet button--sm" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
+      </form>
     </section>
   );
 }

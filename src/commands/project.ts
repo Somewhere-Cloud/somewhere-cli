@@ -116,6 +116,52 @@ export function registerProject(program: Command) {
       }
     });
 
+  // ── Search listing (findable) ────────────────────────────────────────────
+  //
+  // The owner's setting, off for a new app. It reports the setting only: what
+  // search engines list is up to them.
+  proj
+    .command('findable [state]')
+    .description(
+      'Show or set whether this app asks search engines to list it (on or off; off for a new app). '
+        + 'Off: every response carries X-Robots-Tag: noindex and the generated robots.txt has no Sitemap line. '
+        + 'Temporary apps stay off.',
+    )
+    .option('--project <ref>', 'Project ID, name, slug, or subdomain (defaults to the linked project)')
+    .option('--json', 'Print the raw response as JSON')
+    .action(async (state: string | undefined, opts: { project?: string; json?: boolean }) => {
+      if (state !== undefined && state !== 'on' && state !== 'off') {
+        error(`findable takes on or off, not "${state}". Run it with no argument to see the current setting.`);
+        process.exit(1);
+      }
+      const client = new ApiClient(getToken());
+      let projectRef: string;
+      try {
+        projectRef = resolveProjectRef(opts.project);
+      } catch (err) {
+        error(err instanceof Error ? err.message : String(err), err);
+        process.exit(1);
+      }
+      try {
+        const path = `/projects/${encodeURIComponent(projectRef)}`;
+        const result = state === undefined
+          ? await client.call<{ findable?: boolean }>('GET', path)
+          : await client.call<{ findable?: boolean }>('PATCH', path, { findable: state === 'on' });
+        if (opts.json) {
+          printJson(result);
+          return;
+        }
+        if (typeof result.findable !== 'boolean') {
+          error('The platform did not report findable for this project.');
+          process.exit(1);
+        }
+        info(`findable: ${result.findable ? 'on' : 'off'}`);
+      } catch (err) {
+        error(err instanceof Error ? err.message : String(err), err);
+        process.exit(1);
+      }
+    });
+
   // ── Allowed origins (CORS) ──────────────────────────────────────────────
   //
   // The command an advisor, a doc, or a support reply would naturally print.

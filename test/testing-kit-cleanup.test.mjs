@@ -243,7 +243,7 @@ test('refuse() checks every user against every request in parallel, one line eac
     assert.match(out, /FAIL reads: outsider GET \/api\/leaky — answered 403 but contains lacks\[0\]/);
     assert.match(out, /RESULT true false/);
     assert.doesNotMatch(out, /PRIVATE/);
-    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables unless removed in app\.onCleanup\(\)\./);
+    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 

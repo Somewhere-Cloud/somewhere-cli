@@ -77,7 +77,8 @@ export interface TestApp {
    *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
   /** The newest verification code mailed to this test-inbox address, waiting up to 25 s for one. It only reads the
-   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. */
+   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. Sign-up has already
+   *  emailed a code, so read that one; a test that asks the app for a new code must wait for that newer email first. */
   verificationCode(email: string): Promise<string>;
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
@@ -252,7 +253,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     });
     await Promise.all(out.flatMap((actor) => actor.roles.map(async (role) => {
       try { await client!.call('POST', '/auth/app-roles/grant', { project_id: projectId, user_id: actor.id, role }); }
-      catch (error) { throw new Error(scrub(`Could not give test user ${actor.id} the role "${role}" (declare it in db/schema.ts appRoles with assignedBy: 'server'): ${describeCallError(error)}`)); }
+      catch (error) { throw new Error(scrub(`Could not give test user ${actor.id} the role "${role}" (declare it in db/schema.ts appRoles; before a temporary app is claimed, with assignedBy: 'server'): ${describeCallError(error)}`)); }
     })));
     return out;
   };
@@ -276,7 +277,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     const remains: string[] = [];
     try { await pages.close(); } catch { remains.push('the test browser'); }
     for (const step of [...cleanupSteps].reverse()) {
-      try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch { remains.push(step.label); }
+      // The label alone never says why a cleanup action failed; the error does (scrubbed with the rest below).
+      try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch (error) { remains.push(`${step.label} (${describeCallError(error)})`); }
     }
     if (invitees.size) {
       // Invitees are ordinary sign-ups this run made: only a team they created, with no one else in it, goes with

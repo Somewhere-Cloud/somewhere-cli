@@ -167,19 +167,14 @@ export interface UnconfirmedSignOut {
 export interface EmailVerification {
   status: 'checking' | 'verified' | 'unverified' | 'unavailable';
   code: string;
-  /** A code was emailed in this visit. */
+  /** A new code was emailed in this visit; earlier codes no longer work. */
   sent: boolean;
-  /** The code form is open: a code was emailed in this visit, or the person
-   *  already has one from an earlier email. */
-  entering: boolean;
   pending: boolean;
   error: string | null;
   canSubmit: boolean;
   setCode(value: string): void;
+  /** Emails a new code. Any earlier code, such as the one sent at sign-up, stops working. */
   sendCode(): Promise<void>;
-  /** Opens the code form without emailing anything. Sending again would
-   *  replace the code the person already has. */
-  enterCode(): void;
   submit(): Promise<void>;
   retry(): void;
 }
@@ -589,7 +584,7 @@ export const APP_TAGLINE = "Build your app in src/pages/HomePage.tsx.";
 // owns the OAuth clients. Add providers when this app uses social sign-in:
 // add 'google' / 'discord' and deploy. GitHub sign-in is not available.
 export const SIGN_IN_PROVIDERS: SignInProvider[] = [];
-export const SHOW_EMAIL_VERIFICATION = false;
+export const SHOW_EMAIL_VERIFICATION = true;
 `;
 }
 
@@ -3131,7 +3126,6 @@ export function useEmailVerification(): EmailVerification {
   const [status, setStatus] = useState<EmailVerification['status']>('checking');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
-  const [entering, setEntering] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -3161,14 +3155,12 @@ export function useEmailVerification(): EmailVerification {
     status,
     code,
     sent,
-    entering,
     pending,
     error,
     canSubmit: !pending && /^[0-9]{6}$/.test(code.trim()),
     setCode,
-    sendCode: () => run(async () => { await auth.requestEmailVerification(); setSent(true); setEntering(true); }),
-    // A code from an earlier email is still the current one until another is sent.
-    enterCode: () => { setError(null); setEntering(true); },
+    // Sign-up has usually emailed a code already; a new one replaces it.
+    sendCode: () => run(async () => { await auth.requestEmailVerification(); setSent(true); }),
     submit: () => run(async () => { await auth.verifyEmail({ code: code.trim() }); setStatus('verified'); }),
     retry: () => setAttempt((value) => value + 1),
   };
@@ -3193,23 +3185,14 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
   }
   return (
     <section aria-label="Verify your email">
-      <p>Verify your email. {verification.sent ? 'Enter the 6-digit code we emailed you.' : verification.entering ? 'Enter the 6-digit code from the latest email we sent you.' : 'We will email you a 6-digit code.'}</p>
-      {verification.entering ? (
-        <form onSubmit={onSubmit} noValidate>
-          <label htmlFor="verify-code">Code</label>{' '}
-          <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required
-            value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />{' '}
-          <button type="submit" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>{' '}
-          <button type="button" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
-        </form>
-      ) : (
-        <p>
-          <button type="button" onClick={() => void verification.sendCode()} disabled={verification.pending} aria-busy={verification.pending}>
-            Email me a code
-          </button>{' '}
-          <button type="button" onClick={verification.enterCode} disabled={verification.pending}>I already have a code</button>
-        </p>
-      )}
+      <p>Verify your email. {verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
+      <form onSubmit={onSubmit} noValidate>
+        <label htmlFor="verify-code">Code</label>{' '}
+        <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required
+          value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />{' '}
+        <button type="submit" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>{' '}
+        <button type="button" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
+      </form>
       {verification.error ? <p role="alert">{verification.error}</p> : null}
     </section>
   );
@@ -3299,7 +3282,7 @@ function readme(selection: InitSelection): string {
     'clears private pages at once and shows "Signing out…" until the server answers;',
     'if it cannot confirm, the sign-in page says so and offers "Sign out again". The gate is',
     'only UX: functions and `db/schema.ts` decide what a request may read or write.',
-    'Set SHOW_EMAIL_VERIFICATION in src/config.ts to show the verify-email panel.',
+    'Set SHOW_EMAIL_VERIFICATION in src/config.ts to false to hide the verify-email panel.',
     '',
     'Email-code sign-in is wired: password, then a six-digit email code.',
     'Enable it in one step (project_id is in .somewhere.json):',

@@ -82,7 +82,7 @@ test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() 
       await app.done(); console.log('EXIT2', process.exitCode, 'CALLS', calls);
       await app.done(); console.log('EXIT3', process.exitCode, 'CALLS', calls);
       process.exitCode = 0;`);
-    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action\.\nEXIT1 2/);
+    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action \(Error: refused\)\.\nEXIT1 2/);
     assert.match(out, /0 passed, 0 failed\. Test users deleted\.\nEXIT2 0 CALLS 2/);
     assert.match(out, /EXIT3 0 CALLS 2/, 'a confirmed step is not run again');
     assert.equal(stub.live.size, 0);
@@ -125,7 +125,7 @@ test('a callback that keeps failing never turns exit 2 into 0, and a failed chec
       await app.done(); console.log('EXIT2', process.exitCode);
       process.exitCode = 0;`);
     assert.match(out, /EXIT1 2/);
-    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action\.\nEXIT2 2/);
+    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action \(Error: refused\)\.\nEXIT2 2/);
     assert.doesNotMatch(out, /Test users deleted/);
   } finally { await stub.close(); }
 });
@@ -243,7 +243,7 @@ test('refuse() checks every user against every request in parallel, one line eac
     assert.match(out, /FAIL reads: outsider GET \/api\/leaky — answered 403 but contains lacks\[0\]/);
     assert.match(out, /RESULT true false/);
     assert.doesNotMatch(out, /PRIVATE/);
-    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables unless removed in app\.onCleanup\(\)\./);
+    assert.match(out, /Test users deleted\. Rows your app's routes created during the run, if any, stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 

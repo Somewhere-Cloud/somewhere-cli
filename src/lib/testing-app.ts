@@ -7,7 +7,7 @@ import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
 import { previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, pageSessionFor, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
-import { loadTestTarget } from './test-target.js';
+import { loadTestTarget, type TestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
 import { testingToken } from './claim-handoff.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
@@ -23,6 +23,31 @@ import { CliApiError } from './client.js';
 import { endFinishedScript } from './test-exit.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
+
+/** Runner script for app.deleteRow: the where clause is only ever { id }, and it deletes only when exactly one row has
+ *  that id (an id column need not be unique), so it removes one row at most. */
+const DELETE_ONE_ROW = `export default async function (sw, args) {
+  const where = { id: JSON.parse(args.id) };
+  const matched = (await sw.db.server.count(args.table, { where })).data;
+  if (matched !== 1) return { matched, changes: 0 };
+  const removed = await sw.db.server.remove(args.table, { where });
+  return { matched, changes: removed.changes };
+}`;
+
+/** Apps open in this process whose done() has not run. An uncaught error ends each of them, then the process. */
+const openApps = new Set<TestApp>();
+const endOnUncaught = (error: unknown) => {
+  process.exitCode = 1;
+  const apps = [...openApps];
+  for (const app of apps) app.check('test ran to the end', false, error);
+  void Promise.allSettled(apps.map((app) => app.done())).finally(() => process.exit(process.exitCode || 1));
+};
+const watchUncaught = (app: TestApp, on: boolean) => {
+  // Playwright owns its worker processes (it sets TEST_WORKER_INDEX there); its own fixtures clean up.
+  if (process.env.TEST_WORKER_INDEX !== undefined || openApps.has(app) === on) return;
+  if (on) openApps.add(app); else openApps.delete(app);
+  if (openApps.size === (on ? 1 : 0)) for (const event of ['uncaughtException', 'unhandledRejection'] as const) process[on ? 'on' : 'off'](event, endOnUncaught);
+};
 export interface TestActor extends Caller {
   /** The name it was made under (`users('owner')` → 'owner'), or 'user 1', 'user 2'… for users(count). */
   name: string;
@@ -77,12 +102,18 @@ export interface TestApp {
    *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
   /** The newest verification code mailed to this test-inbox address, waiting up to 25 s for one. It only reads the
-   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. */
+   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. Sign-up has already
+   *  emailed a code, so read that one; a test that asks the app for a new code must wait for that newer email first. */
   verificationCode(email: string): Promise<string>;
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
   onCleanup(label: string, action: () => Promise<void>): void;
+  /** Production only: deletes the one row of a declared table with this id, with the app's own authority, so a test
+   *  removes a row its app's routes made without the app needing a delete route. Use it at once or inside
+   *  app.onCleanup(). It throws when no row, or more than one row, has that id. Deleting a row also removes the rows its
+   *  declared cascade removes. A preview run refuses it: a preview's rows go with the preview. */
+  deleteRow(table: string, id: string | number): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
    *  a row-bound job (one that reads a row when it runs) keeps its time. */
@@ -98,14 +129,20 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
   if (!projectId) throw new Error(`No linked Somewhere app in ${root} (no .somewhere.json): run the test from the folder you deploy from, or pass projectDir.` + unlinkedFolderHint());
-  const preview = options.preview ?? process.env[TEST_PREVIEW_ENV] === '1';
+  // A run started as a preview (somewhere test --preview: the script marker, or the pinned target Playwright gets)
+  // always opens that preview; nothing in the script turns it back to the live app.
+  const pinned = process.env.SW_TEST_TARGET ? JSON.parse(process.env.SW_TEST_TARGET) as TestTarget : null;
+  if (pinned && pinned.projectId !== projectId) throw new Error('Test target belongs to a different project');
+  const previewRun = process.env[TEST_PREVIEW_ENV] === '1' || pinned?.environment === 'preview';
+  if (previewRun && options.preview === false) throw new Error('This run was started with somewhere test --preview, so openTestApp({ preview: false }) would test the live app. Run without --preview to test the live app.');
+  const preview = previewRun || options.preview === true;
   const setup = preview
-    ? previewCredentialFor(root, projectId)
+    ? previewCredentialFor(root, projectId, pinned?.environment === 'preview' ? pinned.previewSessionId : undefined)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
   const client = tool ? undefined : new ApiClient(await testingToken(testingDeveloperToken), projectId);
   const target = tool && setup
-    ? await readPreviewTarget(tool, projectId, setup.previewSessionId)
+    ? pinned?.environment === 'preview' ? pinned : await readPreviewTarget(tool, projectId, setup.previewSessionId)
     : await loadTestTarget(client!, projectId);
   const control = tool ? previewControl(tool, target) : undefined;
   const inbox = control ?? productionControl(client!, target, { liveInboxOnly: true });
@@ -252,7 +289,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     });
     await Promise.all(out.flatMap((actor) => actor.roles.map(async (role) => {
       try { await client!.call('POST', '/auth/app-roles/grant', { project_id: projectId, user_id: actor.id, role }); }
-      catch (error) { throw new Error(scrub(`Could not give test user ${actor.id} the role "${role}" (declare it in db/schema.ts appRoles with assignedBy: 'server'): ${describeCallError(error)}`)); }
+      catch (error) { throw new Error(scrub(`Could not give test user ${actor.id} the role "${role}" (declare it in db/schema.ts appRoles; before a temporary app is claimed, with assignedBy: 'server'): ${describeCallError(error)}`)); }
     })));
     return out;
   };
@@ -276,7 +313,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     const remains: string[] = [];
     try { await pages.close(); } catch { remains.push('the test browser'); }
     for (const step of [...cleanupSteps].reverse()) {
-      try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch { remains.push(step.label); }
+      // The label alone never says why a cleanup action failed; the error does (scrubbed with the rest below).
+      try { await step.action(); cleanupSteps.splice(cleanupSteps.indexOf(step), 1); } catch (error) { remains.push(`${step.label} (${describeCallError(error)})`); }
     }
     if (invitees.size) {
       // Invitees are ordinary sign-ups this run made: only a team they created, with no one else in it, goes with
@@ -329,7 +367,22 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
   });
   const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
-  return {
+  // One row by id, through the runner with the developer sign-in this run already holds (`somewhere run`). The
+  // runner works on the live app's data, so a preview run, which holds no developer sign-in, is refused.
+  const deleteRow = async (table: string, id: string | number) => {
+    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
+    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
+    if (control || !client) throw new Error('app.deleteRow works on the live app only. A preview\'s rows stay in the preview and go with it.');
+    const run = await client.callRunner<{ result?: { matched?: unknown; changes?: number } | null; error?: { message?: string } | string }>(
+      { project_id: projectId, code: DELETE_ONE_ROW, args: { table, id: JSON.stringify(id) } }, { timeoutMs: 60_000 })
+      .catch((error: unknown) => { throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${describeCallError(error)}`)); });
+    if (run.error) throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
+    const matched = run.result?.matched;
+    if (matched === 0) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
+    if (typeof matched === 'number' && matched > 1) throw new Error(scrub(`app.deleteRow: ${matched} rows in ${table} have id ${id}, so deleteRow will not choose one. Nothing was deleted.`));
+    if (matched !== 1 || run.result?.changes !== 1) throw new Error(scrub(`app.deleteRow(${table}, ${id}): the delete could not be confirmed (matched ${String(matched)}, deleted ${String(run.result?.changes)}).`));
+  };
+  const app: TestApp = {
     origin,
     anonymous,
     signedOut,
@@ -381,11 +434,13 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       return pages.open(user ? await pageState(user) : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
     },
     async done() {
+      watchUncaught(app, false);
       let left: string | undefined;
       try { await cleanup(); } catch (error) { left = error instanceof Error ? error.message : String(error); }
       // What the kit opened is closed here, also when cleanup left something: its preview browser session too.
       await control?.close().catch(() => {});
-      const rows = routeWrites ? ' Rows your app\'s routes created during the run, if any, stay in its tables unless removed in app.onCleanup().' : '';
+      const rows = !routeWrites ? '' : control ? ' Rows your app\'s routes created stay in the preview and go with it.'
+        : ' Rows your app\'s routes created during the run, if any, stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
       endFinishedScript('app.done()');
@@ -465,6 +520,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       return marker;
     },
     onCleanup,
+    deleteRow,
     runJob(job: TestJobTarget | { scheduled: string }, opts?: TestJobOptions): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
       if ('scheduled' in job) return runScheduledNow(job.scheduled);
@@ -472,6 +528,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
     cleanup,
   };
+  watchUncaught(app, true);
+  return app;
 }
 
 

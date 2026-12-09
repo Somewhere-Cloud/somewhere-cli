@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.225
+
+- The starter's email verification screen asks for the sign-up code first.
+- Tests open the preview when one is selected. Cleanup reports failures and checks that a row ID matches exactly one row before deletion.
+
 ## 0.38.224
 
 - Use `somewhere project findable [on|off]` to read or change whether search engines list the live app.

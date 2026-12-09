@@ -42,7 +42,7 @@ export interface TestControl {
   close(): Promise<void>;
   /** Preview only: a managed test user through the preview's developer tool, and its removal by id. */
   previewCookie?(): Promise<{ name: string; value: string; expiresAt: number }>;
-  createManagedUser?(): Promise<ManagedUser>;
+  createManagedUser?(roles?: string[]): Promise<ManagedUser>;
   deleteManagedUser?(id: string): Promise<string | null>;
 }
 
@@ -176,7 +176,7 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
       const held = await pinned();
       return { ...held.cookie, expiresAt: held.expires_at };
     },
-    createManagedUser: () => createPreviewManagedUser(tool),
+    createManagedUser: (roles) => createPreviewManagedUser(tool, roles),
     deleteManagedUser: (id) => deletePreviewManagedUser(tool, id),
     async close() {
       if (!session) return;
@@ -193,10 +193,11 @@ export function previewAccountsDir(root: string, projectId: string, previewSessi
   return join(root, '.somewhere', 'tests', 'preview-accounts', projectId, previewSessionId);
 }
 
-/** A managed test user in the preview (the preview's developer tool): created, then removed by id. */
-export async function createPreviewManagedUser(tool: ToolClient): Promise<ManagedUser> {
+/** A managed test user in the preview (the preview's developer tool): created, then removed by id. `roles` must be
+ *  declared in the preview's own schema; the platform refuses an undeclared one by name and then makes no user. */
+export async function createPreviewManagedUser(tool: ToolClient, roles: string[] = []): Promise<ManagedUser> {
   let created: { user: { id: string; email: string }; password: string };
-  try { created = await tool.call<{ user: { id: string; email: string }; password: string }>('POST', '/preview-tools/users', {}); }
+  try { created = await tool.call<{ user: { id: string; email: string }; password: string }>('POST', '/preview-tools/users', roles.length ? { roles } : {}); }
   catch (error) { throw previewFailure(error, 'The preview test user could not be created'); }
   rememberSecrets(created.password);
   return { id: created.user.id, email: created.user.email, password: created.password };

@@ -21,10 +21,10 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const distIndex = join(repoRoot, 'dist', 'index.js');
 
 // The platform's sentences, as worker/src/routes/deploy/next-step.ts, utils/search-listing.ts and
-// utils/browser-frames.ts write them.
-const DOCS_NUDGE = "`docs({ topic: 'deploy' })` is the workflow manual for building here — `docs({ topic })` covers any surface (db, auth, fs).";
+// utils/browser-frames.ts write them. The frames hint is in next_step only, never in nudges.
+const DOCS_NUDGE = "`docs({ topic: 'deploy' })` is the workflow manual for building here, and `docs({ topic })` covers any surface such as db, auth or fs (CLI: somewhere docs deploy, somewhere docs <topic>).";
 const FINDABLE_NUDGE = 'findable is off, so this app asks search engines not to list it; to list it, set findable: true with project_update (CLI: somewhere project findable on).';
-const FRAMES_NUDGE = 'To see motion or a transition, browser actions [{"frames":{"count":6,"interval_ms":400}}] return one contact sheet with measured change; capture {"full_page":true} shows below the first screen.';
+const FRAMES_HINT = 'To see motion or a transition, browser actions [{"frames":{"count":6,"interval_ms":400}}] return one contact sheet with measured change; capture {"full_page":true} shows below the first screen.';
 
 function run(args, { cwd, env }) {
   return new Promise((resolvePromise) => {
@@ -73,13 +73,14 @@ function linkedFixture() {
   return { home, dir };
 }
 
-function answer(version, nudges) {
+function answer(version, nudges, { frames = false } = {}) {
   const live = 'Live at https://nudges-app.somewhere.site.';
+  const tail = [...(nudges ?? []), ...(frames ? [FRAMES_HINT] : [])];
   return {
     project_id: 'proj_nudges', url: 'https://nudges-app.somewhere.site', version,
     release_id: `rel_nudges_${version}`, active_release_id: `rel_nudges_${version}`,
     files_deployed: 1, has_functions: false, warnings: [], status: 'success',
-    next_step: nudges?.length ? `${live} ${nudges.join(' ')}` : live,
+    next_step: tail.length ? `${live} ${tail.join(' ')}` : live,
     ...(nudges ? { nudges } : {}),
   };
 }
@@ -114,12 +115,12 @@ test('a first deploy prints each platform nudge on its own line right after the 
   assert.match(result.stdout, /somewhere project findable on/);
 });
 
-test('a later deploy prints the nudges that release has', async () => {
-  const result = await deploy(answer(2, [FRAMES_NUDGE]));
+test('a later CSS/JS deploy prints no nudge: the frames hint stays in next_step', async () => {
+  const result = await deploy(answer(2, [], { frames: true }));
   show('second deploy', result);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(linesAfterLive(result.stdout)[0].trim(), FRAMES_NUDGE);
-  assert.doesNotMatch(result.stdout, /findable is off/);
+  assert.match(linesAfterLive(result.stdout)[0], /^ {2}somewhere test /);
+  assert.doesNotMatch(result.stdout, /findable is off|"frames"|workflow manual/);
 });
 
 test('an older platform answer without nudges prints nothing extra and is not an error', async () => {

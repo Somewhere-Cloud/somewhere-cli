@@ -32,12 +32,17 @@ export const MAX_DEPLOY_BLOB_BYTES = 25 * 1024 * 1024;
  *  utils/deploy-payload-limit.ts): above it, deploy sends static files by hash. */
 export const MAX_INLINE_DEPLOY_BYTES = 8 * 1024 * 1024;
 
-export const BINARY_EXTS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.avif',
-  '.woff', '.woff2', '.ttf', '.otf', '.eot',
-  '.pdf', '.docx', '.zip', '.gz', '.tar', '.br',
-  '.mp3', '.mp4', '.wav', '.ogg', '.webm', '.mov', '.m4a',
-  '.wasm',
+/**
+ * The file types a deploy sends as text; every other type goes as its bytes (tsk_f8e122bc). These are the types the
+ * platform reads as text, to compile and to hand source back (TEXT_SOURCE_EXT in the platform repository, somewhere-tech:
+ * worker/src/utils/release/release-source-read.ts). A file goes as text only when its type is here AND it decodes as
+ * UTF-8 (classifyInto). The platform accepts any other type as bytes, so a type missing here costs nothing; what must
+ * stay here is what it reads as text only: source it compiles (ts/tsx/js/jsx/css/json/html) and db/schema.ts.
+ */
+export const TEXT_EXTS: ReadonlySet<string> = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts',
+  '.css', '.json', '.html', '.htm', '.svg', '.txt', '.md', '.markdown',
+  '.xml', '.webmanifest', '.map', '.yml', '.yaml', '.toml', '.csv',
 ]);
 
 // Mirror of worker/src/routes/deploy.ts:isFunctionPath. Files matching these
@@ -98,8 +103,8 @@ export function isFunctionPath(p: string): boolean {
   return false;
 }
 
-export function isBinaryPath(p: string): boolean {
-  return BINARY_EXTS.has(extname(p).toLowerCase());
+export function isTextPath(p: string): boolean {
+  return TEXT_EXTS.has(extname(p).toLowerCase());
 }
 
 export interface CollectedFiles {
@@ -123,7 +128,7 @@ export interface CollectedFiles {
   notes: Array<{ source: string; reason: string }>;
   /** Root files held back because they are not part of the app (notes, logs,
    *  transcripts). Always printed by name — see printExcludedFiles. */
-  excluded: Array<{ path: string; reason: string }>;
+  excluded: Array<{ path: string; reason: string; /** Held back by the root publish rule (publish-surface.ts). */ rootRule?: boolean }>;
   /** Files the deploy API's sensitive-path policy names
    *  (src/lib/vendor/deploy-paths.ts). Never read, never uploaded, and no
    *  opt-in reopens them. `referencedBy` lists published source files whose
@@ -148,7 +153,19 @@ export interface CollectOptions {
   deployBlobs?: boolean;
   checkCliCredentials?: boolean;
   inlineFileLimitBytes?: number;
+  /**
+   * The folder is the site (`deploy --prebuilt <folder>`, tsk_24706ca5): publish everything in it except the
+   * never-publish set (SITE_NEVER_PUBLISH, dotfiles other than .well-known, the sensitive-path policy, database files,
+   * CLI credentials), and record each file held back with its reason. The publish rules for a project folder (root
+   * notes, tests, operational folders) do not apply: they exist because a test run once published a tester's notes
+   * file from a project root, and a build folder the person names holds the built site, not their notes.
+   */
+  siteFolder?: boolean;
 }
+
+/** Names never published from a site folder. The CLI's own link files are left out without being listed. */
+const SITE_NEVER_PUBLISH = new Set(['node_modules', '.git', '.somewhere.json', '.somewhere', '.mcp.json', '.env']);
+const SITE_UNLISTED = new Set(['.somewhere.json', '.somewhere', '.DS_Store']);
 
 /** A browser URL in JSX is served by the site; only module and CSS dependencies
  * need their bytes during compilation. Resolve local references from the file
@@ -185,7 +202,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   const ignore = loadDeployIgnore(baseDir);
   const candidates: string[] = [];
   const sizes = new Map<string, number>();
-  walk(baseDir, baseDir, out, ignore, candidates, sizes, options.checkCliCredentials ? Buffer.alloc(512) : null);
+  walk(baseDir, baseDir, out, ignore, candidates, sizes, options.checkCliCredentials ? Buffer.alloc(512) : null, options.siteFolder === true);
 
   // ── Root publish surface ─────────────────────────────────
   // Split the candidates into "definitely the app" and "root files nothing
@@ -201,6 +218,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   const operational = new Map<string, string>();
   for (const relPath of candidates) {
     if (options.localScaffolds?.has(relPath) && !optIn.has(relPath) && !ignore.reincludes(relPath)) continue;
+    if (options.siteFolder) { publish.push(relPath); continue; }
     // Tests are not part of the app (, ): a test
     // source file (`*.test.ts`, `*.spec.tsx`, …) under api/ would deploy as a
     // live route, and anything in a `tests/` or `__tests__/` folder is held back
@@ -243,7 +261,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     const corpus = corpusFiles(publish).map(([, text]) => text).join('\n');
     for (const relPath of deferred) {
       if (corpus.includes(relPath)) publish.push(relPath);
-      else out.excluded.push({ path: relPath, reason: excludedRootFileReason(relPath) });
+      else out.excluded.push({ path: relPath, reason: excludedRootFileReason(relPath), rootRule: true });
     }
   }
   // Retain operational-looking files that this app actually names, including
@@ -284,7 +302,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
         || /^(?:api|db|_lib|_compiled|_internal|_source)\//i.test(served)
         || /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|tsconfig[^/]*\.json)$/i.test(path)
         || /\.(?:[cm]?[jt]sx?|css|scss|sass|less|html?|wasm)$/i.test(path)
-        || !(/^(?:public|static)\//.test(path) || BINARY_EXTS.has(extname(path).toLowerCase()) || /\.(?:svg|json|csv)$/i.test(path))
+        || !(/^(?:public|static)\//.test(path) || !isTextPath(path) || /\.(?:svg|json|csv)$/i.test(path))
         || isCompilerAsset(path)) continue;
       out.blobs.set(path, size);
     }
@@ -350,13 +368,22 @@ function walk(
   candidates: string[],
   sizes: Map<string, number>,
   credentialHeader: Buffer | null,
+  siteFolder = false,
 ) {
   for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
     const fullPath = join(currentDir, entry.name);
     const relPath = toDeployPath(relative(baseDir, fullPath));
-    if (!IGNORE.has(entry.name) && entry.name.startsWith('.') && entry.name !== '.well-known') out.dotfilesLeftOut = true;
+    if (siteFolder) {
+      const dot = entry.name.startsWith('.') && entry.name !== '.well-known';
+      if (SITE_NEVER_PUBLISH.has(entry.name) || dot) {
+        if (!SITE_UNLISTED.has(entry.name)) {
+          out.excluded.push({ path: entry.isDirectory() ? `${relPath}/` : relPath, reason: dot ? 'dotfiles and dot-folders are never published' : `${entry.name} is never published` });
+        }
+        continue;
+      }
+    } else if (!IGNORE.has(entry.name) && entry.name.startsWith('.') && entry.name !== '.well-known') out.dotfilesLeftOut = true;
     if (
-      IGNORE.has(entry.name) ||
+      (!siteFolder && IGNORE.has(entry.name)) ||
       (entry.name.startsWith('.') && entry.name !== '.well-known') ||
       ignore.ignores(relPath, entry.isDirectory())
     ) {
@@ -371,7 +398,7 @@ function walk(
       continue;
     }
     if (entry.isDirectory()) {
-      walk(baseDir, fullPath, out, ignore, candidates, sizes, credentialHeader);
+      walk(baseDir, fullPath, out, ignore, candidates, sizes, credentialHeader, siteFolder);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -420,7 +447,7 @@ export function classifyKey(relPath: string): { kind: FileKind; key: string } {
     return { kind: 'function', key: relPath };
   }
   const staticPath = relPath;
-  if (isBinaryPath(staticPath)) {
+  if (!isTextPath(staticPath)) {
     return { kind: 'binary', key: staticPath };
   }
   return { kind: 'static', key: staticPath };

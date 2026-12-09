@@ -31,7 +31,7 @@ Existing integer IDs stay integers. Declare composite uniqueness with \`unique: 
 
 Prove the brief with the testing kit in \`tests/starter.mjs\`. Put each new feature's checks in their own \`tests/<feature>.mjs\`, written the same way, and run just that file with \`somewhere test tests/<feature>.mjs\` while you work. At the end, \`npm test\` (from the app folder, after deploy) runs every \`.mjs\` file in \`tests/\` once. The kit needs no sign-up form, session code or browser launch:
 
-- \`app.users('owner', 'member', 'outsider')\` makes signed-in test users. \`app.users({ agent: { roles: ['moderator'] } })\` gives a role your schema declares; before a temporary app is claimed, only one declared \`assignedBy: 'server'\`.
+- \`app.users('owner', 'member', 'outsider')\` makes signed-in test users. \`app.users({ agent: { roles: ['moderator'] } })\` gives a role your schema declares with \`assignedBy: 'server'\`.
 - Each user, and \`app.signedOut\`, has \`get\`, \`post\`, \`put\`, \`patch\`, \`delete\` and \`data(table, request)\`, each answering \`{ status, body, text, requestId }\`. \`data()\` is the app data endpoint (\`somewhere:data\` in the browser); there is no \`/api/data\` route.
 - \`app.expect(reply, 403, label)\` and \`app.check(label, ok)\` print PASS or FAIL without stopping the run.
 - \`await app.refuse([outsider, app.signedOut], [['GET', path], ['DELETE', path]], { lacks: secretText })\` proves each of them is refused each request, all at once. For the data endpoint, a request is \`['DATA', 'notes', { operation: 'get', id }]\`, and \`{ control: owner }\` also proves the owner may read it.

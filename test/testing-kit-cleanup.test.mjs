@@ -82,7 +82,7 @@ test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() 
       await app.done(); console.log('EXIT2', process.exitCode, 'CALLS', calls);
       await app.done(); console.log('EXIT3', process.exitCode, 'CALLS', calls);
       process.exitCode = 0;`);
-    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action \(Error: refused\)\.\nEXIT1 2/);
+    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action\.\nEXIT1 2/);
     assert.match(out, /0 passed, 0 failed\. Test users deleted\.\nEXIT2 0 CALLS 2/);
     assert.match(out, /EXIT3 0 CALLS 2/, 'a confirmed step is not run again');
     assert.equal(stub.live.size, 0);
@@ -125,7 +125,7 @@ test('a callback that keeps failing never turns exit 2 into 0, and a failed chec
       await app.done(); console.log('EXIT2', process.exitCode);
       process.exitCode = 0;`);
     assert.match(out, /EXIT1 2/);
-    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action \(Error: refused\)\.\nEXIT2 2/);
+    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action\.\nEXIT2 2/);
     assert.doesNotMatch(out, /Test users deleted/);
   } finally { await stub.close(); }
 });

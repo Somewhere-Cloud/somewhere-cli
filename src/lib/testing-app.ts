@@ -77,8 +77,7 @@ export interface TestApp {
    *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
   /** The newest verification code mailed to this test-inbox address, waiting up to 25 s for one. It only reads the
-   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. Sign-up has already
-   *  emailed a code, so read that one; a test that asks the app for a new code must wait for that newer email first. */
+   *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. */
   verificationCode(email: string): Promise<string>;
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;

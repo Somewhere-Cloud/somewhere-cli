@@ -146,7 +146,7 @@ export function partialCheckUnavailable(selection: string, sentence: string): Ac
   };
 }
 
-function lineOutcome(line: CheckLine): CheckSummary['outcome'] {
+export function lineOutcome(line: CheckLine): CheckSummary['outcome'] {
   if (line.outcome) return line.outcome;
   if (line.pass) return 'passed';
   // Stored results from an older check engine contain one attempt only.
@@ -180,7 +180,7 @@ export function checksJsonReport(check: AccessCheck | null) {
   };
 }
 
-function resultEvidence(line: CheckLine): string[] {
+export function resultEvidence(line: CheckLine): string[] {
   const request = line.request ?? { method: line.method, url: line.path };
   const responses = line.responses?.length ? line.responses : [{ status: line.status, observed: line.detail }];
   return [

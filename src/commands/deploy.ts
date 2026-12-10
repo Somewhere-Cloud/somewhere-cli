@@ -634,7 +634,7 @@ export function registerDeploy(program: Command) {
     .description('Deploy the current directory (anonymous automatically when logged out)')
     .addHelpText('after', `\n${FIRST_CLI_PERMISSION}\n\nFunctions missing from the directory: a full \`${cliInvocation()} deploy\` REMOVES deployed functions that\n`
       + 'are not in this directory (each one is named in the output). `--scope functions` keeps them unless\n'
-      + `--replace-functions. \`${cliInvocation()} promote\` is the opposite: it keeps them unless --prune.\n`
+      + `--replace-functions. \`${cliInvocation()} promote\` makes production exactly the preview the same way.\n`
       + '\nNo project yet? Signed out, deploy creates a temporary app and prints its claim link; no other step.\n'
       + 'Signed in, deploy never creates one on its own:\n'
       + `  ${cliInvocation()} deploy --name <name>         create, link and publish in one command\n`
@@ -1640,7 +1640,7 @@ export function registerDeploy(program: Command) {
         if (result.removed_functions && result.removed_functions.length > 0) {
           warn(
             `Removed ${result.removed_functions.length} function(s) no longer in this directory: ${result.removed_functions.join(', ')}. `
-              + `A full deploy publishes exactly this directory (unlike \`${cliInvocation()} promote\`, which keeps them unless --prune).`,
+              + 'A full deploy publishes exactly this directory.',
           );
         }
 

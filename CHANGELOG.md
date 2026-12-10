@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.228
+
+- Adds `somewhere test --only access` to show what a stranger and a signed-out visitor can do on each table.
+- Refreshes the schema and typechecking contract to 73.
+
 ## 0.38.227
 
 - Failed test specs show their own output. Test cleanup reports rows a test left behind.

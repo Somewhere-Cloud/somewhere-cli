@@ -339,6 +339,8 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
       }
       recordPinIfMissing(dir, CLI_VERSION);
       printJson({ ...project, app_url: appUrl,
+        // The folder already held an app, so no starter was written: say so, as the text output does.
+        ...(!shouldScaffold && !opts.bare ? { starter: 'skipped (directory not empty)' } : {}),
         ...(plan ? { selection: plan.selection, extension_points: extensionPoints(plan.selection) } : {}),
       });
       return;

@@ -417,6 +417,74 @@ test('refuse() with lacks passes an own-data 200 that leaves the text out, and e
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 
+// An access test must never pass for a write the outsider was allowed to make. The two answers that count as hidden
+// without a refusal status (a 2xx that leaves the lacks text out, a data answer with no rows) are for reads only.
+test('refuse() passes a write only on a refusal status: an allowed DELETE, POST or data write fails, with or without lacks', async () => {
+  const app = createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const signedIn = (req.headers.cookie ?? '').includes(fixtureAccessPrefix);
+    const [, , area] = req.url.split('/');
+    let status = 404, text = '{"error":"NOT_FOUND"}';
+    if (req.url === '/__sw/data') {
+      // "open" and "bare" let anyone write; "bare" answers a write with no row. "guarded" refuses the outsider.
+      if (body.table === 'guarded') [status, text] = signedIn ? [404, '{"error":"DATA_NOT_FOUND"}'] : [401, '{"error":"AUTH_REQUIRED"}'];
+      else if (body.operation === 'list') [status, text] = [200, '{"data":[],"access":{"filtered":true}}'];
+      else if (body.operation === 'get') [status, text] = [200, '{"data":null,"access":{"filtered":true}}'];
+      else if (body.table === 'bare') [status, text] = [200, '{"data":null,"count":1,"changes":1}'];
+      else [status, text] = [200, '{"data":{"id":"1"},"count":1,"changes":1}'];
+    }
+    else if (area === 'open') [status, text] = req.method === 'POST' ? [201, '{"id":"2"}'] : [200, '{"ok":true}'];
+    else if (area === 'tasks') [status, text] = [200, '{"tasks":[{"title":"the outsider\'s own task"}]}'];
+    else if (area === 'guarded') [status, text] = signedIn ? [404, '{"error":"NOT_FOUND"}'] : [401, '{"error":"AUTH_REQUIRED"}'];
+    else if (area === 'gone') [status, text] = [410, '{"error":"GONE"}'];
+    else if (area === 'leaky') [status, text] = [403, '{"error":"FORBIDDEN","note":"MEMBER-ONLY"}'];
+    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(text);
+  });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${app.address().port}`;
+  const stub = await platform(async (req, url, body, res, answer) => {
+    if (url.pathname === `/v1/projects/${PROJECT}/urls`) { answer(200, { prod_fallback: origin }); return true; }
+    return false;
+  });
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      const { outsider } = await app.users('outsider');
+      const open = await app.refuse(outsider, [['DELETE', '/api/open/1'], ['POST', '/api/open', { title: 'x' }], ['PUT', '/api/open/1', { title: 'y' }],
+        ['PATCH', '/api/open/1', { title: 'y' }], ['DATA', 'open', { operation: 'delete', id: '1' }],
+        ['DATA', 'open', { operation: 'update', id: '1', values: { title: 'y' } }], ['DATA', 'open', { operation: 'create', values: { title: 'z' } }]],
+        { lacks: 'MEMBER-ONLY', label: 'open writes' });
+      const bare = await app.refuse(outsider, [['DATA', 'bare', { operation: 'delete', id: '1' }],
+        ['DATA', 'bare', { operation: 'update', id: '1', values: { title: 'y' } }]], { label: 'writes answered with no row' });
+      const reads = await app.refuse(outsider, [['GET', '/api/tasks'], ['DATA', 'open', { operation: 'list' }], ['DATA', 'open', { operation: 'get', id: '1' }]],
+        { lacks: 'MEMBER-ONLY', label: 'filtered reads' });
+      const guarded = await app.refuse([outsider, app.signedOut], [['DELETE', '/api/guarded/1'], ['POST', '/api/guarded', { title: 'x' }],
+        ['DATA', 'guarded', { operation: 'delete', id: '1' }]], { lacks: 'MEMBER-ONLY', label: 'guarded writes' });
+      const gone = await app.refuse(outsider, [['DELETE', '/api/gone/1']], { status: 410, lacks: 'MEMBER-ONLY', label: 'own status' });
+      const leaky = await app.refuse(outsider, [['DELETE', '/api/leaky/1']], { lacks: 'MEMBER-ONLY', label: 'leaky refusal' });
+      console.log('RESULT', open, bare, reads, guarded, gone, leaky);
+      await app.done(); process.exitCode = 0;`);
+    for (const write of ['DELETE /api/open/1', 'POST /api/open', 'PUT /api/open/1', 'PATCH /api/open/1']) {
+      assert.ok(out.includes(`FAIL open writes: outsider ${write} — expected 401 or 403 or 404, got 20`), `${write} was allowed, so it must fail:\n${out}`);
+    }
+    for (const operation of ['delete', 'update', 'create']) {
+      assert.ok(out.includes(`FAIL open writes: outsider data open ${operation} — expected 401 or 403 or 404, got 200`), `data ${operation} was allowed, so it must fail:\n${out}`);
+    }
+    assert.doesNotMatch(out, /PASS open writes/);
+    assert.match(out, /FAIL writes answered with no row: outsider data bare delete — expected 401 or 403 or 404, got 200/);
+    assert.match(out, /FAIL writes answered with no row: outsider data bare update — expected 401 or 403 or 404, got 200/);
+    assert.match(out, /PASS filtered reads: outsider GET \/api\/tasks/, 'a read that answers 200 without the lacks text still passes');
+    assert.match(out, /PASS filtered reads: outsider data open list/);
+    assert.match(out, /PASS filtered reads: outsider data open get/);
+    assert.equal(out.match(/PASS guarded writes/g)?.length, 6, 'a refusal status still passes for writes');
+    assert.match(out, /PASS own status: outsider DELETE \/api\/gone\/1/);
+    assert.match(out, /FAIL leaky refusal: outsider DELETE \/api\/leaky\/1 — answered 403 but contains lacks\[0\]/);
+    assert.match(out, /RESULT false false true true true false/);
+    assert.match(out, /10 passed, 10 failed/);
+  } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
+});
+
 // tsk_961754e3: an account signed up at an address this run minted is deleted by the exact id the platform named on
 // its auth mail. Another address, or mail from before the minting, never yields an id.
 test('done() deletes the account made at a minted address by the id on its mail, and only that one', async () => {

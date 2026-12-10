@@ -123,8 +123,6 @@ export function isPlatformGeneratedServedPath(filePath: string): boolean {
 
 
 
-
-
 export const NON_PROD_SLOT_PREFIXES = ['dev/', 'prod-prev/', 'versions/', 'fs/'] as const;
 
 

@@ -4697,8 +4697,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 72,
-      digest: "95fc919a7978c9b95041a507c8507f15da1233597ddb1cbdcbfeffc68607d68f"
+      version: 73,
+      digest: "1ded873a54d4ca56f03de05ed23b16efd91bcbf6aabe116de9d01fb3324a608d"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -5155,228 +5155,6 @@ function bakeIntakePermissions(schema, declarations, intents, scopes) {
 }
 
 
-var STALE_JOB_WINDOW_MS = 45 * 60 * 1e3;
-
-
-var BINDING_OPERATIONS = ["read", "create", "update", "delete"];
-var ROW_OPERATIONS = ["read", "update", "delete"];
-var MAX_JOB_BINDING_SECONDS = STALE_JOB_WINDOW_MS / 1e3;
-var NAME = /^[a-z][a-z0-9_]{0,63}$/;
-var BUILT_IN_GROUP_ROLES = ["admin", "member", "owner"];
-var lines =                 new WeakMap();
-var byName = (list) => list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-function readString(r, fail, ctx) {
-  const t = r.next();
-  if (t.kind !== "string") fail(t.line, `${ctx} must be a quoted literal string.`);
-  return t;
-}
-function readStrings(r, fail, ctx) {
-  const open = r.next();
-  if (open.kind !== "punct" || open.value !== "[") fail(open.line, `${ctx} must be a list of quoted literal strings, such as ['read'].`);
-  const out = [];
-  while (!r.tryPunct("]")) {
-    const t = r.next();
-    if (t.kind !== "string") fail(t.line, `${ctx} must be a list of quoted literal strings.`);
-    if (out.some((seen) => seen.value === t.value)) fail(t.line, `${ctx} lists "${t.value}" twice.`);
-    out.push(t);
-    if (!r.tryPunct(",")) {
-      r.expectPunct("]", `closing ${ctx}`);
-      break;
-    }
-  }
-  return out;
-}
-function readOperations(r, fail, ctx, allowed) {
-  const list = readStrings(r, fail, ctx);
-  if (list.length === 0) fail(r.peek().line, `${ctx} must name at least one operation.`);
-  for (const t of list) {
-    if (!allowed.includes(t.value)) fail(t.line, `${ctx} has an unknown operation "${t.value}". Allowed: ${allowed.join(", ")}.`);
-  }
-  const ops = BINDING_OPERATIONS.filter((op) => list.some((t) => t.value === op));
-  if (!ops.includes("read") && (ops.includes("update") || ops.includes("delete"))) {
-    fail(list[0].line, `${ctx} allows ${ops.filter((op) => op !== "create").join(" and ")} without read. Update and delete return the existing row, so they also need read; create alone is allowed because it returns only the row it created.`);
-  }
-  return ops;
-}
-function readNamed(r, fail, option, kind, keys, readField) {
-  r.expectPunct("{", `opening schema option ${option}`);
-  const out = [];
-  while (!r.tryPunct("}")) {
-    const key = r.readKey(`for a ${kind} name`);
-    if (!NAME.test(key.name)) fail(key.line, `${kind} name "${key.name}" must be lowercase letters, digits and underscores, starting with a letter (at most 64).`);
-    if (out.some((entry) => entry.name === key.name)) fail(key.line, `${kind} "${key.name}" is declared twice.`);
-    r.expectPunct(":", `after ${kind} "${key.name}"`);
-    r.expectPunct("{", `opening ${kind} "${key.name}"`);
-    const fields = {};
-    const fieldLines = { "": key.line };
-    const seen =                 new Set();
-    while (!r.tryPunct("}")) {
-      const opt = r.readKey(`for an option of ${kind} "${key.name}"`);
-      if (!keys.includes(opt.name)) fail(opt.line, `${kind} "${key.name}" has an unknown option "${opt.name}". Allowed: ${keys.join(", ")}.`);
-      if (seen.has(opt.name)) fail(opt.line, `${kind} "${key.name}" declares ${opt.name} twice.`);
-      seen.add(opt.name);
-      r.expectPunct(":", `after ${option}.${key.name}.${opt.name}`);
-      fieldLines[opt.name] = r.peek().line;
-      readField(opt.name, fields, key.name);
-      if (!r.tryPunct(",")) {
-        r.expectPunct("}", `closing ${kind} "${key.name}"`);
-        break;
-      }
-    }
-    const missing = keys.filter((k) => !seen.has(k));
-    if (missing.length) fail(key.line, `${kind} "${key.name}" is missing ${missing.join(", ")}.`);
-    lines.set(fields, fieldLines);
-    out.push({ name: key.name, line: key.line, fields });
-    if (!r.tryPunct(",")) {
-      r.expectPunct("}", `closing schema option ${option}`);
-      break;
-    }
-  }
-  return out;
-}
-function readPaymentBindings(r, fail) {
-  const entries = readNamed(r, fail, "payments", "payment binding", ["table", "amount", "currency", "onPaid"], (key, fields, name) => {
-    if (key !== "onPaid") {
-      fields[key] = readString(r, fail, `payments.${name}.${key}`).value.toLowerCase();
-      return;
-    }
-    r.expectPunct("{", `opening payments.${name}.onPaid, which takes one transition: { status: { from: [...], to: '...' } }`);
-    const column = r.readKey(`for the status column in payments.${name}.onPaid`);
-    r.expectPunct(":", `after payments.${name}.onPaid.${column.name}`);
-    r.expectPunct("{", `opening payments.${name}.onPaid.${column.name}, which takes { from: [...], to: '...' }`);
-    const transition = {};
-    while (!r.tryPunct("}")) {
-      const opt = r.readKey(`for an option of payments.${name}.onPaid.${column.name}`);
-      if (opt.name !== "from" && opt.name !== "to") fail(opt.line, `payments.${name}.onPaid.${column.name} has an unknown option "${opt.name}". Allowed: from, to.`);
-      if (transition[opt.name]) fail(opt.line, `payments.${name}.onPaid.${column.name} declares ${opt.name} twice.`);
-      r.expectPunct(":", `after ${opt.name}`);
-      if (opt.name === "from") transition.from = readStrings(r, fail, `payments.${name}.onPaid.${column.name}.from`);
-      else transition.to = readString(r, fail, `payments.${name}.onPaid.${column.name}.to`);
-      if (!r.tryPunct(",")) {
-        r.expectPunct("}", `closing payments.${name}.onPaid.${column.name}`);
-        break;
-      }
-    }
-    if (!transition.from || !transition.to) fail(column.line, `payments.${name}.onPaid.${column.name} needs both from and to.`);
-    r.tryPunct(",");
-    if (!r.tryPunct("}")) {
-      const extra = r.peek();
-      fail(extra.line, `payments.${name}.onPaid declares one status transition only; this one has a second entry. Other paid effects run from the signed payment event.`);
-    }
-    const values = [...transition.from, transition.to];
-    for (const t of values) {
-      if (t.value.length < 1 || t.value.length > 64 || /[\u0000-\u001f]/.test(t.value)) fail(t.line, `payments.${name}.onPaid.${column.name} status values must be 1 to 64 characters, without control characters.`);
-    }
-    if (transition.from.length === 0) fail(column.line, `payments.${name}.onPaid.${column.name}.from must list at least one unpaid state.`);
-    if (transition.from.some((t) => t.value === transition.to.value)) fail(transition.to.line, `payments.${name}.onPaid.${column.name}.to must differ from every from state.`);
-    fields.status = { column: column.name.toLowerCase(), from: transition.from.map((t) => t.value).sort(), to: transition.to.value };
-  });
-  return byName(entries.map(({ name, fields }) => {
-    const binding = { name, ...fields };
-    lines.set(binding, lines.get(fields));
-    return binding;
-  }));
-}
-function readJobBindings(r, fail) {
-  const entries = readNamed(r, fail, "jobs", "job binding", ["table", "operations", "maxDurationSeconds"], (key, fields, name) => {
-    if (key === "table") fields.table = readString(r, fail, `jobs.${name}.table`).value.toLowerCase();
-    else if (key === "operations") fields.operations = readOperations(r, fail, `jobs.${name}.operations`, ROW_OPERATIONS);
-    else {
-      const t = r.next();
-      if (t.kind !== "number" || !/^[1-9][0-9]{0,9}$/.test(t.value) || Number(t.value) > MAX_JOB_BINDING_SECONDS) {
-        fail(t.line, `jobs.${name}.maxDurationSeconds must be a whole number of seconds from 1 to ${MAX_JOB_BINDING_SECONDS}: how long the row grant lasts from the job's scheduled start, retries included.`);
-      }
-      fields.maxDurationSeconds = Number(t.value);
-    }
-  });
-  return byName(entries.map(({ name, fields }) => {
-    const binding = { name, ...fields };
-    lines.set(binding, lines.get(fields));
-    return binding;
-  }));
-}
-function readServiceRoles(r, fail) {
-  const entries = readNamed(r, fail, "serviceRoles", "service role", ["tables"], (_key, fields, name) => {
-    r.expectPunct("{", `opening serviceRoles.${name}.tables, which takes { table: ['read', ...] }`);
-    const tables = [];
-    const tableLines = {};
-    while (!r.tryPunct("}")) {
-      const t = r.readKey(`for a table in serviceRoles.${name}.tables`);
-      const table = t.name.toLowerCase();
-      if (tables.some((entry) => entry.table === table)) fail(t.line, `serviceRoles.${name}.tables names "${t.name}" twice.`);
-      r.expectPunct(":", `after serviceRoles.${name}.tables.${t.name}`);
-      tables.push({ table, operations: readOperations(r, fail, `serviceRoles.${name}.tables.${t.name}`, BINDING_OPERATIONS) });
-      tableLines[table] = t.line;
-      if (!r.tryPunct(",")) {
-        r.expectPunct("}", `closing serviceRoles.${name}.tables`);
-        break;
-      }
-    }
-    if (tables.length === 0) fail(r.peek().line, `serviceRoles.${name}.tables must grant at least one table.`);
-    fields.tables = tables.sort((a, b) => a.table < b.table ? -1 : a.table > b.table ? 1 : 0);
-    lines.set(fields.tables, tableLines);
-  });
-  return byName(entries.map(({ name, fields }) => {
-    const role = { name, tables: fields.tables };
-    lines.set(role, lines.get(fields));
-    return role;
-  }));
-}
-function validateBindings(input, tableInfo, errors) {
-  const at = (entry, field) => `line ${lines.get(entry)?.[field] ?? lines.get(entry)?.[""] ?? 0}: `;
-  const rowTable = (entry, kind) => {
-    const info = tableInfo(entry.table);
-    if (!info) {
-      errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", which is not declared in db/schema.ts.`);
-      return null;
-    }
-    if (!info.privateUser) errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", whose scope is not owner(), member(), anyOf(), group(), appRole() or parent(). It binds rows a signed-in user holds; other tables are reached from server functions.`);
-    if (!info.key) errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", which needs exactly one id() key.`);
-    return info;
-  };
-  const reachesAllOf = (node) => !!node && (node.kind === "all_of" || node.kind === "parent" && reachesAllOf(node.policy));
-  for (const p of input.payments ?? []) {
-    const info = rowTable(p, "payment binding");
-    if (!info) continue;
-    if (info.table.scope.kind === "policy" && reachesAllOf(info.table.scope.policy)) {
-      errors.push(`${at(p, "table")}payment binding "${p.name}" names table "${p.table}", which uses allOf(); allOf tables take payments from server functions, not payment bindings.`);
-      continue;
-    }
-    const column = (name) => info.table.columns.find((c) => c.name === name);
-    const checks = [
-      ["amount", p.amount, "integer", "a required integer() column holding the amount in minor units (cents)"],
-      ["currency", p.currency, "text", "a required text() column holding the currency code"],
-      ["onPaid", p.status.column, "text", "a required text() status column"]
-    ];
-    for (const [field, name, helper, what] of checks) {
-      const c = column(name);
-      if (!c) {
-        errors.push(`${at(p, field)}payment binding "${p.name}" names "${name}", which is not a declared column of "${p.table}".`);
-        continue;
-      }
-      if (c.helper !== helper || c.nullable) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" must be ${what}.`);
-      if (info.identity.includes(name)) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" is the table's access column; a payment never moves a row.`);
-      const writable = [...info.table.client?.create ?? [], ...info.table.client?.update ?? [], ...info.table.client?.intake?.fields ?? []];
-      if (writable.includes(name)) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" is browser-writable through client.create, client.update or client.intake, and a payment binding requires it not to be; the server sets prices and the payment sets the status.`);
-    }
-    if ((                new Set([p.amount, p.currency, p.status.column])).size !== 3) errors.push(`${at(p, "")}payment binding "${p.name}" must name three different columns for amount, currency and status.`);
-    const status = column(p.status.column);
-    if (status && !(status.hasDefault && typeof status.default === "string" && p.status.from.includes(status.default))) {
-      errors.push(`${at(p, "onPaid")}payment binding "${p.name}": "${p.table}"."${p.status.column}" must declare a default that is one of its unpaid from states (${p.status.from.join(", ")}), so a new row starts unpaid.`);
-    }
-  }
-  for (const j of input.jobs ?? []) rowTable(j, "job binding");
-  const taken =                 new Set([...BUILT_IN_GROUP_ROLES, ...input.groups?.roles ?? [], ...(input.appRoles ?? []).map((role) => role.name)]);
-  for (const s of input.serviceRoles ?? []) {
-    if (taken.has(s.name)) errors.push(`${at(s, "")}service role "${s.name}" has the name of a group or app role. Service roles are a separate namespace for unattended work, so the name must differ.`);
-    const tableLines = lines.get(s.tables) ?? {};
-    for (const grant of s.tables) {
-      if (!tableInfo(grant.table)) errors.push(`line ${tableLines[grant.table] ?? 0}: service role "${s.name}" grants table "${grant.table}", which is not declared in db/schema.ts.`);
-    }
-  }
-}
-
-
 var ROLE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 var EMAIL_DOMAIN_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 function validRoleDomainMap(value) {
@@ -5782,7 +5560,7 @@ var BINDING_IDENT = /^[a-z_][a-z0-9_]{0,63}$/;
 var BINDING_OPS = ["read", "create", "update", "delete"];
 function bakedBindingsFromDeclared(declaration) {
   const roomTables = declaration.tables.filter((t) => t.rooms);
-  if (!declaration.payments?.length && !declaration.jobs?.length && !declaration.serviceRoles?.length && !roomTables.length) return null;
+  if (!declaration.payments?.length && !declaration.serviceRoles?.length && !roomTables.length) return null;
   const rowKey = (table) => {
     const t = declaration.tables.find((candidate) => candidate.name === table);
     const keys = t?.columns.filter((column) => column.helper === "id") ?? [];
@@ -5796,13 +5574,6 @@ function bakedBindingsFromDeclared(declaration) {
       amount: p.amount,
       currency: p.currency,
       status: { c: p.status.column, from: [...p.status.from], to: p.status.to }
-    }]));
-  }
-  if (declaration.jobs?.length) {
-    out.jobs = Object.fromEntries(declaration.jobs.map((j) => [j.name, {
-      ...rowKey(j.table),
-      o: j.operations.filter((op) => op !== "create"),
-      maxSeconds: j.maxDurationSeconds
     }]));
   }
   if (declaration.serviceRoles?.length) {
@@ -5839,9 +5610,9 @@ var statusValue = (v) => typeof v === "string" && v.length >= 1 && v.length <= 6
 function validBakedBindings(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const keys = Object.keys(value);
-  if (keys.length === 0 || keys.some((key) => !["payments", "jobs", "serviceRoles", "rooms"].includes(key))) return false;
+  if (keys.length === 0 || keys.some((key) => !["payments", "serviceRoles", "rooms"].includes(key))) return false;
   const v = value;
-  return (v.payments === void 0 || validNamed(v.payments, (p) => closedKeys(p, ["t", "pk", "kt", "amount", "currency", "status"]) && validRowKey(p) && typeof p.amount === "string" && BINDING_IDENT.test(p.amount) && typeof p.currency === "string" && BINDING_IDENT.test(p.currency) && closedKeys(p.status, ["c", "from", "to"]) && typeof p.status.c === "string" && BINDING_IDENT.test(p.status.c) && (                new Set([p.amount, p.currency, p.status.c])).size === 3 && Array.isArray(p.status.from) && p.status.from.length > 0 && p.status.from.every(statusValue) && p.status.from.every((x, i, all) => i === 0 || all[i - 1] < x) && statusValue(p.status.to) && !p.status.from.includes(p.status.to))) && (v.jobs === void 0 || validNamed(v.jobs, (j) => closedKeys(j, ["t", "pk", "kt", "o", "maxSeconds"]) && validRowKey(j) && canonicalOps(j.o, BINDING_OPS.filter((op) => op !== "create")) && Number.isSafeInteger(j.maxSeconds) && j.maxSeconds >= 1 && j.maxSeconds <= MAX_JOB_BINDING_SECONDS)) && (v.rooms === void 0 || !!v.rooms && typeof v.rooms === "object" && !Array.isArray(v.rooms) && Object.keys(v.rooms).length > 0 && Object.entries(v.rooms).every(([table, b]) => BINDING_IDENT.test(table) && closedKeys(b, ["t", "pk", "kt", "save", "referee"]) && validRowKey(b) && b.t === table && b.save !== b.pk && (b.save === null || typeof b.save === "string" && BINDING_IDENT.test(b.save)) && (b.referee === null || typeof b.referee === "string" && b.referee.length <= 200 && /^\/api\/[A-Za-z0-9_\-]+(?:\/[A-Za-z0-9_\-.]+)*$/.test(b.referee) && !b.referee.split("/").some((part) => part === "." || part === "..")))) && (v.serviceRoles === void 0 || validNamed(v.serviceRoles, (s) => closedKeys(s, ["tables"]) && !!s.tables && typeof s.tables === "object" && !Array.isArray(s.tables) && Object.keys(s.tables).length > 0 && Object.entries(s.tables).every(([table, ops]) => BINDING_IDENT.test(table) && canonicalOps(ops, BINDING_OPS))));
+  return (v.payments === void 0 || validNamed(v.payments, (p) => closedKeys(p, ["t", "pk", "kt", "amount", "currency", "status"]) && validRowKey(p) && typeof p.amount === "string" && BINDING_IDENT.test(p.amount) && typeof p.currency === "string" && BINDING_IDENT.test(p.currency) && closedKeys(p.status, ["c", "from", "to"]) && typeof p.status.c === "string" && BINDING_IDENT.test(p.status.c) && (                new Set([p.amount, p.currency, p.status.c])).size === 3 && Array.isArray(p.status.from) && p.status.from.length > 0 && p.status.from.every(statusValue) && p.status.from.every((x, i, all) => i === 0 || all[i - 1] < x) && statusValue(p.status.to) && !p.status.from.includes(p.status.to))) && (v.rooms === void 0 || !!v.rooms && typeof v.rooms === "object" && !Array.isArray(v.rooms) && Object.keys(v.rooms).length > 0 && Object.entries(v.rooms).every(([table, b]) => BINDING_IDENT.test(table) && closedKeys(b, ["t", "pk", "kt", "save", "referee"]) && validRowKey(b) && b.t === table && b.save !== b.pk && (b.save === null || typeof b.save === "string" && BINDING_IDENT.test(b.save)) && (b.referee === null || typeof b.referee === "string" && b.referee.length <= 200 && /^\/api\/[A-Za-z0-9_\-]+(?:\/[A-Za-z0-9_\-.]+)*$/.test(b.referee) && !b.referee.split("/").some((part) => part === "." || part === "..")))) && (v.serviceRoles === void 0 || validNamed(v.serviceRoles, (s) => closedKeys(s, ["tables"]) && !!s.tables && typeof s.tables === "object" && !Array.isArray(s.tables) && Object.keys(s.tables).length > 0 && Object.entries(s.tables).every(([table, ops]) => BINDING_IDENT.test(table) && canonicalOps(ops, BINDING_OPS))));
 }
 
 
@@ -6784,7 +6555,7 @@ function canonicalFileCollectionsJson(collections) {
 }
 
 
-var BUILT_IN_GROUP_ROLES2 = ["owner", "admin", "member"];
+var BUILT_IN_GROUP_ROLES = ["owner", "admin", "member"];
 var ROLE_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 function isPrototypeName(name) {
   return name === "prototype" || Object.prototype.hasOwnProperty.call(Object.prototype, name);
@@ -6808,7 +6579,7 @@ function roleVocabularyErrors(policy) {
   dupes(policy.adminGrantableGroupRoles, "groups.adminGrantableRoles");
   dupes(policy.appRoles, "appRoles");
   for (const role of policy.groupRoles) {
-    if (BUILT_IN_GROUP_ROLES2.includes(role)) errors.push(`"${role}" is a built-in group role; groups.roles lists only additional roles.`);
+    if (BUILT_IN_GROUP_ROLES.includes(role)) errors.push(`"${role}" is a built-in group role; groups.roles lists only additional roles.`);
   }
   for (const role of policy.adminGrantableGroupRoles) {
     if (!policy.groupRoles.includes(role)) errors.push(`groups.adminGrantableRoles names "${role}", which is not in groups.roles.`);
@@ -6896,7 +6667,7 @@ function readGroupScope(r, tableName, line, fail) {
 }
 var sorted = (list) => [...list].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
 function resolveGroupScopes(tables, vocabulary, errors) {
-  const allRoles = [...BUILT_IN_GROUP_ROLES2, ...vocabulary?.roles ?? []];
+  const allRoles = [...BUILT_IN_GROUP_ROLES, ...vocabulary?.roles ?? []];
   for (const t of tables) {
     if (t.scope.kind !== "policy") continue;
     const root = t.scope.policy;
@@ -7383,6 +7154,204 @@ function emailDomainRoleErrors(appRoles) {
 }
 
 
+var BINDING_OPERATIONS = ["read", "create", "update", "delete"];
+var NAME = /^[a-z][a-z0-9_]{0,63}$/;
+var BUILT_IN_GROUP_ROLES2 = ["admin", "member", "owner"];
+var lines =                 new WeakMap();
+var byName = (list) => list.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+function readString(r, fail, ctx) {
+  const t = r.next();
+  if (t.kind !== "string") fail(t.line, `${ctx} must be a quoted literal string.`);
+  return t;
+}
+function readStrings(r, fail, ctx) {
+  const open = r.next();
+  if (open.kind !== "punct" || open.value !== "[") fail(open.line, `${ctx} must be a list of quoted literal strings, such as ['read'].`);
+  const out = [];
+  while (!r.tryPunct("]")) {
+    const t = r.next();
+    if (t.kind !== "string") fail(t.line, `${ctx} must be a list of quoted literal strings.`);
+    if (out.some((seen) => seen.value === t.value)) fail(t.line, `${ctx} lists "${t.value}" twice.`);
+    out.push(t);
+    if (!r.tryPunct(",")) {
+      r.expectPunct("]", `closing ${ctx}`);
+      break;
+    }
+  }
+  return out;
+}
+function readOperations(r, fail, ctx, allowed) {
+  const list = readStrings(r, fail, ctx);
+  if (list.length === 0) fail(r.peek().line, `${ctx} must name at least one operation.`);
+  for (const t of list) {
+    if (!allowed.includes(t.value)) fail(t.line, `${ctx} has an unknown operation "${t.value}". Allowed: ${allowed.join(", ")}.`);
+  }
+  const ops = BINDING_OPERATIONS.filter((op) => list.some((t) => t.value === op));
+  if (!ops.includes("read") && (ops.includes("update") || ops.includes("delete"))) {
+    fail(list[0].line, `${ctx} allows ${ops.filter((op) => op !== "create").join(" and ")} without read. Update and delete return the existing row, so they also need read; create alone is allowed because it returns only the row it created.`);
+  }
+  return ops;
+}
+function readNamed(r, fail, option, kind, keys, readField) {
+  r.expectPunct("{", `opening schema option ${option}`);
+  const out = [];
+  while (!r.tryPunct("}")) {
+    const key = r.readKey(`for a ${kind} name`);
+    if (!NAME.test(key.name)) fail(key.line, `${kind} name "${key.name}" must be lowercase letters, digits and underscores, starting with a letter (at most 64).`);
+    if (out.some((entry) => entry.name === key.name)) fail(key.line, `${kind} "${key.name}" is declared twice.`);
+    r.expectPunct(":", `after ${kind} "${key.name}"`);
+    r.expectPunct("{", `opening ${kind} "${key.name}"`);
+    const fields = {};
+    const fieldLines = { "": key.line };
+    const seen =                 new Set();
+    while (!r.tryPunct("}")) {
+      const opt = r.readKey(`for an option of ${kind} "${key.name}"`);
+      if (!keys.includes(opt.name)) fail(opt.line, `${kind} "${key.name}" has an unknown option "${opt.name}". Allowed: ${keys.join(", ")}.`);
+      if (seen.has(opt.name)) fail(opt.line, `${kind} "${key.name}" declares ${opt.name} twice.`);
+      seen.add(opt.name);
+      r.expectPunct(":", `after ${option}.${key.name}.${opt.name}`);
+      fieldLines[opt.name] = r.peek().line;
+      readField(opt.name, fields, key.name);
+      if (!r.tryPunct(",")) {
+        r.expectPunct("}", `closing ${kind} "${key.name}"`);
+        break;
+      }
+    }
+    const missing = keys.filter((k) => !seen.has(k));
+    if (missing.length) fail(key.line, `${kind} "${key.name}" is missing ${missing.join(", ")}.`);
+    lines.set(fields, fieldLines);
+    out.push({ name: key.name, line: key.line, fields });
+    if (!r.tryPunct(",")) {
+      r.expectPunct("}", `closing schema option ${option}`);
+      break;
+    }
+  }
+  return out;
+}
+function readPaymentBindings(r, fail) {
+  const entries = readNamed(r, fail, "payments", "payment binding", ["table", "amount", "currency", "onPaid"], (key, fields, name) => {
+    if (key !== "onPaid") {
+      fields[key] = readString(r, fail, `payments.${name}.${key}`).value.toLowerCase();
+      return;
+    }
+    r.expectPunct("{", `opening payments.${name}.onPaid, which takes one transition: { status: { from: [...], to: '...' } }`);
+    const column = r.readKey(`for the status column in payments.${name}.onPaid`);
+    r.expectPunct(":", `after payments.${name}.onPaid.${column.name}`);
+    r.expectPunct("{", `opening payments.${name}.onPaid.${column.name}, which takes { from: [...], to: '...' }`);
+    const transition = {};
+    while (!r.tryPunct("}")) {
+      const opt = r.readKey(`for an option of payments.${name}.onPaid.${column.name}`);
+      if (opt.name !== "from" && opt.name !== "to") fail(opt.line, `payments.${name}.onPaid.${column.name} has an unknown option "${opt.name}". Allowed: from, to.`);
+      if (transition[opt.name]) fail(opt.line, `payments.${name}.onPaid.${column.name} declares ${opt.name} twice.`);
+      r.expectPunct(":", `after ${opt.name}`);
+      if (opt.name === "from") transition.from = readStrings(r, fail, `payments.${name}.onPaid.${column.name}.from`);
+      else transition.to = readString(r, fail, `payments.${name}.onPaid.${column.name}.to`);
+      if (!r.tryPunct(",")) {
+        r.expectPunct("}", `closing payments.${name}.onPaid.${column.name}`);
+        break;
+      }
+    }
+    if (!transition.from || !transition.to) fail(column.line, `payments.${name}.onPaid.${column.name} needs both from and to.`);
+    r.tryPunct(",");
+    if (!r.tryPunct("}")) {
+      const extra = r.peek();
+      fail(extra.line, `payments.${name}.onPaid declares one status transition only; this one has a second entry. Other paid effects run from the signed payment event.`);
+    }
+    const values = [...transition.from, transition.to];
+    for (const t of values) {
+      if (t.value.length < 1 || t.value.length > 64 || /[\u0000-\u001f]/.test(t.value)) fail(t.line, `payments.${name}.onPaid.${column.name} status values must be 1 to 64 characters, without control characters.`);
+    }
+    if (transition.from.length === 0) fail(column.line, `payments.${name}.onPaid.${column.name}.from must list at least one unpaid state.`);
+    if (transition.from.some((t) => t.value === transition.to.value)) fail(transition.to.line, `payments.${name}.onPaid.${column.name}.to must differ from every from state.`);
+    fields.status = { column: column.name.toLowerCase(), from: transition.from.map((t) => t.value).sort(), to: transition.to.value };
+  });
+  return byName(entries.map(({ name, fields }) => {
+    const binding = { name, ...fields };
+    lines.set(binding, lines.get(fields));
+    return binding;
+  }));
+}
+function readServiceRoles(r, fail) {
+  const entries = readNamed(r, fail, "serviceRoles", "service role", ["tables"], (_key, fields, name) => {
+    r.expectPunct("{", `opening serviceRoles.${name}.tables, which takes { table: ['read', ...] }`);
+    const tables = [];
+    const tableLines = {};
+    while (!r.tryPunct("}")) {
+      const t = r.readKey(`for a table in serviceRoles.${name}.tables`);
+      const table = t.name.toLowerCase();
+      if (tables.some((entry) => entry.table === table)) fail(t.line, `serviceRoles.${name}.tables names "${t.name}" twice.`);
+      r.expectPunct(":", `after serviceRoles.${name}.tables.${t.name}`);
+      tables.push({ table, operations: readOperations(r, fail, `serviceRoles.${name}.tables.${t.name}`, BINDING_OPERATIONS) });
+      tableLines[table] = t.line;
+      if (!r.tryPunct(",")) {
+        r.expectPunct("}", `closing serviceRoles.${name}.tables`);
+        break;
+      }
+    }
+    if (tables.length === 0) fail(r.peek().line, `serviceRoles.${name}.tables must grant at least one table.`);
+    fields.tables = tables.sort((a, b) => a.table < b.table ? -1 : a.table > b.table ? 1 : 0);
+    lines.set(fields.tables, tableLines);
+  });
+  return byName(entries.map(({ name, fields }) => {
+    const role = { name, tables: fields.tables };
+    lines.set(role, lines.get(fields));
+    return role;
+  }));
+}
+function validateBindings(input, tableInfo, errors) {
+  const at = (entry, field) => `line ${lines.get(entry)?.[field] ?? lines.get(entry)?.[""] ?? 0}: `;
+  const rowTable = (entry, kind) => {
+    const info = tableInfo(entry.table);
+    if (!info) {
+      errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", which is not declared in db/schema.ts.`);
+      return null;
+    }
+    if (!info.privateUser) errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", whose scope is not owner(), member(), anyOf(), group(), appRole() or parent(). It binds rows a signed-in user holds; other tables are reached from server functions.`);
+    if (!info.key) errors.push(`${at(entry, "table")}${kind} "${entry.name}" names table "${entry.table}", which needs exactly one id() key.`);
+    return info;
+  };
+  const reachesAllOf = (node) => !!node && (node.kind === "all_of" || node.kind === "parent" && reachesAllOf(node.policy));
+  for (const p of input.payments ?? []) {
+    const info = rowTable(p, "payment binding");
+    if (!info) continue;
+    if (info.table.scope.kind === "policy" && reachesAllOf(info.table.scope.policy)) {
+      errors.push(`${at(p, "table")}payment binding "${p.name}" names table "${p.table}", which uses allOf(); allOf tables take payments from server functions, not payment bindings.`);
+      continue;
+    }
+    const column = (name) => info.table.columns.find((c) => c.name === name);
+    const checks = [
+      ["amount", p.amount, "integer", "a required integer() column holding the amount in minor units (cents)"],
+      ["currency", p.currency, "text", "a required text() column holding the currency code"],
+      ["onPaid", p.status.column, "text", "a required text() status column"]
+    ];
+    for (const [field, name, helper, what] of checks) {
+      const c = column(name);
+      if (!c) {
+        errors.push(`${at(p, field)}payment binding "${p.name}" names "${name}", which is not a declared column of "${p.table}".`);
+        continue;
+      }
+      if (c.helper !== helper || c.nullable) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" must be ${what}.`);
+      if (info.identity.includes(name)) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" is the table's access column; a payment never moves a row.`);
+      const writable = [...info.table.client?.create ?? [], ...info.table.client?.update ?? [], ...info.table.client?.intake?.fields ?? []];
+      if (writable.includes(name)) errors.push(`${at(p, field)}payment binding "${p.name}": "${p.table}"."${name}" is browser-writable through client.create, client.update or client.intake, and a payment binding requires it not to be; the server sets prices and the payment sets the status.`);
+    }
+    if ((                new Set([p.amount, p.currency, p.status.column])).size !== 3) errors.push(`${at(p, "")}payment binding "${p.name}" must name three different columns for amount, currency and status.`);
+    const status = column(p.status.column);
+    if (status && !(status.hasDefault && typeof status.default === "string" && p.status.from.includes(status.default))) {
+      errors.push(`${at(p, "onPaid")}payment binding "${p.name}": "${p.table}"."${p.status.column}" must declare a default that is one of its unpaid from states (${p.status.from.join(", ")}), so a new row starts unpaid.`);
+    }
+  }
+  const taken =                 new Set([...BUILT_IN_GROUP_ROLES2, ...input.groups?.roles ?? [], ...(input.appRoles ?? []).map((role) => role.name)]);
+  for (const s of input.serviceRoles ?? []) {
+    if (taken.has(s.name)) errors.push(`${at(s, "")}service role "${s.name}" has the name of a group or app role. Service roles are a separate namespace for unattended work, so the name must differ.`);
+    const tableLines = lines.get(s.tables) ?? {};
+    for (const grant of s.tables) {
+      if (!tableInfo(grant.table)) errors.push(`line ${tableLines[grant.table] ?? 0}: service role "${s.name}" grants table "${grant.table}", which is not declared in db/schema.ts.`);
+    }
+  }
+}
+
+
 function readSchemaOptions(reader, fail, fileErrors) {
   const o = {};
   if (!reader.tryPunct(",") || reader.peek().kind === "punct" && reader.peek().value === ")") return o;
@@ -7404,9 +7373,8 @@ function readSchemaOptions(reader, fail, fileErrors) {
     } else if (option.name === "payments" && !o.payments) {
       after();
       o.payments = readPaymentBindings(reader, fail);
-    } else if (option.name === "jobs" && !o.jobs) {
-      after();
-      o.jobs = readJobBindings(reader, fail);
+    } else if (option.name === "jobs") {
+      fail(option.line, 'the schema option "jobs" was removed: row-bound jobs no longer exist. Remove jobs: { \u2026 } from db/schema.ts; a job reads and writes rows with sw.db.server.');
     } else if (option.name === "serviceRoles" && !o.serviceRoles) {
       after();
       o.serviceRoles = readServiceRoles(reader, fail);
@@ -7418,7 +7386,7 @@ function readSchemaOptions(reader, fail, fileErrors) {
       reader.expectPunct(")", "closing search: owner()");
       o.managedSearch = { kind: "owner" };
     } else {
-      fail(option.line, `unknown schema option "${option.name}". The schema-level options are search: owner(), files: { \u2026 }, groups: { \u2026 }, appRoles: { \u2026 }, payments: { \u2026 }, jobs: { \u2026 } and serviceRoles: { \u2026 }, each at most once.`);
+      fail(option.line, `unknown schema option "${option.name}". The schema-level options are search: owner(), files: { \u2026 }, groups: { \u2026 }, appRoles: { \u2026 }, payments: { \u2026 } and serviceRoles: { \u2026 }, each at most once.`);
     }
     if (!reader.tryPunct(",")) {
       reader.expectPunct("}", "closing schema options");
@@ -8751,7 +8719,7 @@ function extractSchemaTs(source, options = {}) {
     const fail = (line, message) => {
       throw new SchemaTsError(`line ${line}: ${message}`);
     };
-    const { managedSearch, fileCollections, groupRoles, groupsClient, appRoles: declaredAppRoles, payments, jobs, serviceRoles } = readSchemaOptions(reader, fail, fileErrors);
+    const { managedSearch, fileCollections, groupRoles, groupsClient, appRoles: declaredAppRoles, payments, serviceRoles } = readSchemaOptions(reader, fail, fileErrors);
     const appOwnerErrors = [];
     for (const role of declaredAppRoles ?? []) {
       if (role.name === APP_OWNER_ROLE_NAME) appOwnerErrors.push(`appRoles declares "${APP_OWNER_ROLE_NAME}", which is built in: use appOwner() in a table's scope for the app's owner.`);
@@ -8821,7 +8789,7 @@ function extractSchemaTs(source, options = {}) {
       }, errors);
     }
     if (groupRoles || appRoles) errors.push(...validateDeclaredRoles(groupRoles, appRoles));
-    validateBindings({ payments, jobs, serviceRoles, groups: groupRoles, appRoles }, (name) => {
+    validateBindings({ payments, serviceRoles, groups: groupRoles, appRoles }, (name) => {
       const t = tableByName.get(name);
       return t ? { table: t, key: fileParentTarget(t).key, privateUser: fileParentTarget(t).privateUserPolicy, identity: declaredScopeIdentityColumns(t.scope) } : null;
     }, errors);
@@ -8838,7 +8806,6 @@ function extractSchemaTs(source, options = {}) {
         ...groupsClient ? { groupsClient } : {},
         ...appRoles ? { appRoles } : {},
         ...payments ? { payments } : {},
-        ...jobs ? { jobs } : {},
         ...serviceRoles ? { serviceRoles } : {}
       }
     };
@@ -9837,6 +9804,9 @@ function identityColumns(table, shape) {
   return out;
 }
 function managedBindingsIssue(bindings, schema, declared) {
+  if (bindings && typeof bindings === "object" && Object.prototype.hasOwnProperty.call(bindings, "jobs")) {
+    return 'this release declares the schema option "jobs", which was removed (row-bound jobs no longer exist); deploy without jobs: { \u2026 } in db/schema.ts';
+  }
   if (!validBakedBindings(bindings)) return "bindings are not in the closed release shape";
   if (!schema) return "bindings need the release managed schema";
   const tables = new Map(declared.map((table) => [table.table, table]));
@@ -9862,10 +9832,6 @@ function managedBindingsIssue(bindings, schema, declared) {
       if (writable.includes(field) || access.includes(field) || field === p.pk) return `payment binding "${name}" column "${p.t}"."${field}" is browser-writable or an access column`;
     }
     if (column(shape, p.status.c).d !== 1) return `payment binding "${name}" status "${p.t}"."${p.status.c}" has no declared default`;
-  }
-  for (const [name, j] of Object.entries(bindings.jobs ?? {})) {
-    const shape = rowTable("job binding", name, j);
-    if (typeof shape === "string") return shape;
   }
   for (const [table, room] of Object.entries(bindings.rooms ?? {})) {
     const declaredTable = tables.get(room.t);
@@ -9917,7 +9883,7 @@ function liveViewRefusal(code, message) {
   return { code, message: "Invalid live list declaration: " + message };
 }
 function bindingsRefusal(err) {
-  return { code: "BINDINGS_INVALID", message: "The declared payment/job bindings do not match this release schema: " + err.message + "." };
+  return { code: "BINDINGS_INVALID", message: "The declared bindings do not match this release schema: " + err.message + "." };
 }
 function staticReleaseRefusal(functionSources, authority, bindings, written) {
   const declaredTables = declaredTablesFrom(authority.userScopes, authority.userTableIntents, authority.userSchema);

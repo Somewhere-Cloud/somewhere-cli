@@ -3,7 +3,7 @@ import { runtimeRefusalMessage } from '../lib/runtime-refusals.js';
 import { Command } from 'commander';
 import { ApiClient } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
-import { dim, error, printJsonLine, red, teal, yellow } from '../lib/output.js';
+import { dim, error, printJsonLine, red, teal, warn, yellow } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { terminalContinuation, terminalSafe } from '../lib/terminal-text.js';
@@ -76,6 +76,7 @@ export function registerLogs(program: Command) {
       try {
         const result = await client.call<{
           logs: LogRow[];
+          has_more?: boolean;
         }>('GET', '/logs', undefined, query);
 
         const initialLogs = (result.logs ?? []).map(describeFunctionRefusal);
@@ -103,6 +104,12 @@ export function registerLogs(program: Command) {
             console.log(`  ${dim(`[${levelStr}]`)}  ${dim(time)}  ${terminalSafe(log.message)}`);
             if (traceId) printStack(log);
           }
+        }
+
+        // Fewer lines than --tail asked for while the platform says older ones exist: one call's cap was reached.
+        // Said on stderr, so --json output stays parseable.
+        if (initialLogs.length < Number(opts.tail) && result.has_more === true) {
+          warn(`Stopped at ${initialLogs.length} lines, the most one call returns; older matching lines exist and are not shown. Narrow with --level, --source, --function or --trace to reach them.`);
         }
 
         if (opts.follow) {

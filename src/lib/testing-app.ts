@@ -108,6 +108,8 @@ export interface TestApp {
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
+  /** Runs action when app.done() cleans up. The label names the step when its cleanup cannot be confirmed. */
+  onCleanup(action: () => Promise<void>): void;
   onCleanup(label: string, action: () => Promise<void>): void;
   /** Production only: deletes the one row of a declared table with this id, with the app's own authority, so a test
    *  removes a row its app's routes made without the app needing a delete route. Use it at once or inside
@@ -207,7 +209,10 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     actors.add(actor);
     return actor;
   };
-  const onCleanup = (label: string, action: () => Promise<void>) => {
+  const onCleanup = (first: string | (() => Promise<void>), second?: () => Promise<void>) => {
+    const label = second === undefined ? 'an onCleanup action with no label' : first;
+    const action = second === undefined ? first : second;
+    if (typeof label !== 'string' || typeof action !== 'function') throw new Error('Use app.onCleanup(action) or app.onCleanup(label, action): label is text and action is an async function.');
     open();
     cleanupSteps.push({ label, action });
   };

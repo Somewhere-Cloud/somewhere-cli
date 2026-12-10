@@ -449,6 +449,9 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async users(...args: unknown[]): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
       if (typeof args[0] === 'number') return makeUsers(args[0], () => []);
+      if (args.length > 1 && args.some((arg) => typeof arg === 'object' && arg !== null)) {
+        throw new Error('users() takes names or one object, not both: users(\'owner\', \'member\'), or users({ owner: {}, agent: { roles: [\'staff\'] } }). No user was created.');
+      }
       const spec: UserSpec = typeof args[0] === 'object' && args[0] !== null
         ? args[0] as UserSpec
         : Object.fromEntries(args.map((name) => [String(name), {}]));

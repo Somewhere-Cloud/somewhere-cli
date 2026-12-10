@@ -72,11 +72,13 @@ test('a preview run gives test users the roles the preview declares, through the
       const { agent, customer } = await app.users({ agent: { roles: ['staff'] }, customer: {} });
       console.log('ROLES', JSON.stringify([agent.roles, customer.roles]));
       try { await app.users({ ghost: { roles: ['ghost'] } }); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
+      try { await app.users('a', 'b', { c: { roles: ['staff'] } }); console.log('NO THROW'); } catch (error) { console.log('MIXED', error.message); }
       await app.done();
     `);
     assert.equal(code, 0, out);
     assert.match(out, /Testing the preview at/);
     assert.match(out, /ROLES \[\["staff"\],\[\]\]/);
+    assert.match(out, /MIXED users\(\) takes names or one object, not both: /);
     assert.match(out, /THROW This preview's db\/schema\.ts declares no app role "ghost"\. Declared: staff\. No user was created\./);
     const creates = stub.seen.filter((r) => r.path === '/v1/preview-tools/users' && r.method === 'POST').map((r) => r.body);
     assert.deepEqual(creates, [{ roles: ['staff'] }, {}, { roles: ['ghost'] }], 'roles go with the create; a user without roles sends none');

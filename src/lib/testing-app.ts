@@ -441,7 +441,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       // What the kit opened is closed here, also when cleanup left something: its preview browser session too.
       await control?.close().catch(() => {});
       const rows = !routeWrites ? '' : control ? ' Rows your app\'s routes created stay in the preview and go with it.'
-        : ' Rows your app\'s routes created that the test did not delete stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
+        : ' If your test did not delete them, rows your app\'s routes created stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
       endFinishedScript('app.done()');

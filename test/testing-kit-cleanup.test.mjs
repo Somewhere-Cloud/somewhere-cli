@@ -245,7 +245,7 @@ test('refuse() checks every user against every request in parallel, one line eac
     assert.match(out, /RESULT true false/);
     assert.ok(out.includes(`PASS live ${origin}/notes answers`), 'a label naming the app\'s own address prints it unchanged');
     assert.doesNotMatch(out, /PRIVATE/);
-    assert.match(out, /Test users deleted\. Rows your app's routes created that the test did not delete stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
+    assert.match(out, /Test users deleted\. If your test did not delete them, rows your app's routes created stay in its tables: remove each with app\.deleteRow\(table, id\), at once or in app\.onCleanup\(\)\./);
   } finally { await stub.close(); await new Promise((resolve) => app.close(resolve)); }
 });
 

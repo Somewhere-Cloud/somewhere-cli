@@ -24,6 +24,7 @@ test('the app\'s own pages keep their path; the query, fragment and credential-s
     assert.equal(scrub('page 1: https://crew.somewhere.site/teams. Then'), 'page 1: https://crew.somewhere.site/teams. Then', 'trailing punctuation stays outside the URL');
   } finally { if (before === undefined) delete process.env.SW_TEST_ORIGIN; else process.env.SW_TEST_ORIGIN = before; }
   assert.equal(scrub('https://crew.somewhere.site/teams'), 'https://crew.somewhere.site/[redacted-url]', 'with no app origin known, every path is hidden');
+  assert.equal(scrub('live https://crew.somewhere.site does not find it'), 'live https://crew.somewhere.site does not find it', 'a bare address has nothing to hide');
 });
 
 test('the background reference check is reported only when it found warnings or did not run', async () => {

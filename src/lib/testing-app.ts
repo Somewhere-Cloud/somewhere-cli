@@ -147,6 +147,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const control = tool ? previewControl(tool, target) : undefined;
   const inbox = control ?? productionControl(client!, target, { liveInboxOnly: true });
   const origin = target.origin;
+  // Labels and failures keep this app's own address and page paths (test-diagnostics scrub); other addresses stay hidden.
+  process.env.SW_TEST_ORIGIN = origin;
   // One line before any check, so a run never leaves doubt about which app it tested.
   console.log(control ? `Testing the preview at ${origin} (production is not touched).` : `Testing the live app at ${origin}.`);
   // Both origins come from the linked project's routes. Preview adds one -dev suffix.
@@ -439,7 +441,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       // What the kit opened is closed here, also when cleanup left something: its preview browser session too.
       await control?.close().catch(() => {});
       const rows = !routeWrites ? '' : control ? ' Rows your app\'s routes created stay in the preview and go with it.'
-        : ' Rows your app\'s routes created during the run, if any, stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
+        : ' Rows your app\'s routes created that the test did not delete stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
       console.log(`${results.passed} passed, ${results.failed} failed${left ? `. ${left}` : '. Test users deleted.'}${rows}`);
       process.exitCode = left ? 2 : results.failed ? 1 : 0;
       endFinishedScript('app.done()');

@@ -366,8 +366,8 @@ test('private-data schema compiles through the platform parser to an owner() tab
   // An id() key is an integer, so the candidate generator types it as number (not number | string).
   assert.match(client.declaration, /update\(id: number, values: \{ "body"\?: string; "title"\?: string \}\)/);
   assert.match(schema, /scope: owner\(\)/);
-  assert.match(schema, /identity: 'authenticated'/);
-  assert.doesNotMatch(schema, /publicRead: true|shared\(\)|serverOnly\(\)/);
+  // owner() already means signed-in callers; a written identity only draws a deploy notice.
+  assert.doesNotMatch(schema, /identity:|publicRead: true|shared\(\)|serverOnly\(\)/);
 });
 
 test('notes service validates, reports zero-change updates and maps a vanished row', async (t) => {

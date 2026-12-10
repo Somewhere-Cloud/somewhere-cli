@@ -56,7 +56,7 @@ test('one table per declared table tried, one row per caller, each cell judged a
   assert.ok(text.includes('notes'));
   assert.ok(text.some((l) => /^ {2}signed-in stranger +no +- +no +no$/.test(l)), text.join('\n'));
   assert.ok(text.some((l) => /^ {2}signed-out visitor +no +- +- +-$/.test(l)), text.join('\n'));
-  assert.ok(text.some((l) => /^2 of 3 declared tables tried\./.test(l)));
+  assert.ok(text.some((l) => /^2 of 3 declared tables tried\. .* privacy says who can read each table\.$/.test(l)), text.join('\n'));
   assert.deepEqual(JSON.parse(text.at(-1)), { outcome: 'passed', counts: { passed: 11, failed: 0, could_not_check: 0, warnings: 0 }, source: 'after_deploy' });
 });
 

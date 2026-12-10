@@ -1,4 +1,5 @@
 import type { ApiClient } from './client.js';
+import { cliInvocation } from './cli-invocation.js';
 import type { CheckSummary } from './check-summary.js';
 import {
   awaitDeployChecks, deployChecksSummary, lineOutcome, resultEvidence, runChecksNow, TEST_CHECKS_WAIT_MS,
@@ -118,7 +119,7 @@ export function formatAccessReport(check: AccessCheck | null, source: AccessGrid
       lines.push(`Could not check cleanup: ${finding.left_behind ?? `A test row in ${finding.table ?? 'a table'} may remain.`}`);
     }
     if (grid.declared_tables !== null && grid.declared_tables > grid.tables.length) {
-      lines.push(`${grid.tables.length} of ${grid.declared_tables} declared tables tried. The others have no private rows to refuse here: public reads, shared(), or functions only.`);
+      lines.push(`${grid.tables.length} of ${grid.declared_tables} declared tables tried. The others have no private rows to refuse here (public reads, shared(), or functions only); ${cliInvocation()} privacy says who can read each table.`);
     }
   }
   lines.push(...grid.not_tried.map((item) => `Not tried: ${item}.`.replace(/\.\.$/, '.')));

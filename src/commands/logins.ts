@@ -80,7 +80,7 @@ export function registerLogins(program: Command): void {
       '',
       `  ${cliInvocation()} logins                    list every login; this terminal's is marked`,
       `  ${cliInvocation()} logins revoke <id>        sign one login out`,
-      `  ${cliInvocation()} logins revoke --others    sign out every login except this terminal's`,
+      `  ${cliInvocation()} logins revoke --others    sign out every other login this list shows`,
       '',
       'A login limited to some apps cannot list or manage logins.',
     ].join('\n'))
@@ -102,7 +102,7 @@ export function registerLogins(program: Command): void {
   logins
     .command('revoke [id]')
     .description('Sign out one login by its id, or every other login with --others')
-    .option('--others', "Sign out every login except this terminal's")
+    .option('--others', 'Sign out every other login that `logins` lists; this terminal stays signed in')
     .option('--json', 'Print the result as JSON')
     .action(async (id: string | undefined, _opts: unknown, cmd: Command) => {
       // --json may land on `logins` or on `revoke`, depending on where it is typed.

@@ -62,7 +62,7 @@ function run(args, config = { token: 'smt_fixture', refresh_token: 'smtr_x', use
 }
 
 const SESSIONS = [
-  { id: 'key_this', label: 'laptop', status: 'active', current: true, scope: null, last_used_at: '2026-12-10 09:12:00',
+  { id: 'key_this', label: 'laptop', status: 'active', current: true, scope: null, last_used_at: '2026-12-10T09:12:00.000Z',
     idle_days: 10, stops_working_at: '2026-12-20T09:12:00.000Z' },
   { id: 'key_ci', label: 'build-box', status: 'active', current: false, scope: { projects: ['p1', 'p2'] }, last_used_at: null,
     idle_days: 0, stops_working_at: null },
@@ -86,6 +86,13 @@ test('logins lists each login: name, reach, last use, expiry, and which one is t
   assert.match(out, /stolen\n\s+id key_gone · all apps · never used · signed out 2026-12-08 10:00 UTC/);
   assert.match(out, /logins revoke <id>/);
   assert.match(out, /logins revoke --others/);
+});
+
+test('server times read as ISO or as zoneless database text', async () => {
+  const { formatServerTime } = await import(join(repoRoot, 'dist', 'commands', 'logins.js'));
+  assert.equal(formatServerTime('2026-12-10T09:12:00.000Z'), '2026-12-10 09:12 UTC');
+  assert.equal(formatServerTime('2026-12-10 09:12:00'), '2026-12-10 09:12 UTC');
+  assert.equal(formatServerTime('soon'), 'soon');
 });
 
 test('logins --json prints the list the platform sent', async () => {
@@ -179,6 +186,9 @@ test('whoami adds the expiry to the session line only when the platform sends it
   routes = whoami({ id: 'key_this', label: 'laptop', expires_at: null, scope: null, idle_days: 10, stops_working_at: '2026-12-20T09:12:00.000Z' });
   const withExpiry = await run(['whoami']);
   assert.match(withExpiry.stdout, /session laptop · access: all projects · expires if unused by 2026-12-20 09:12 UTC/);
+  routes = whoami({ id: 'key_this', label: 'laptop', expires_at: null, scope: { projects: ['p1'] }, idle_days: 0, stops_working_at: null });
+  const never = await run(['whoami']);
+  assert.match(never.stdout, /session laptop · access: 1 project only \(p1\).* · never expires/);
   routes = whoami({ id: 'key_this', label: 'laptop', expires_at: null, scope: null });
   const without = await run(['whoami']);
   assert.match(without.stdout, /session laptop · access: all projects\n/);

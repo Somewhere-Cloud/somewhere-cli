@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.227
+
+- Failed test specs show their own output. Test cleanup reports rows a test left behind.
+- `somewhere db rows` identifies the rows as the live app's data.
+
 ## 0.38.226
 
 - Preview tests can assign the roles declared by the preview.

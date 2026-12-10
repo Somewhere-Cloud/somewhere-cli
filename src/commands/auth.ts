@@ -243,6 +243,14 @@ async function verifyImportedKey(token: string): Promise<CliConfig> {
     );
     return { token, user: { email: me.email ?? '', username: me.username ?? '' } };
   } catch (err) {
+    // A login limited to some apps may not read the account profile, but whoami names the same person. Such a
+    // login is never a temporary workspace.
+    if (err instanceof CliApiError && err.code === 'LOGIN_SCOPE_FORBIDDEN') {
+      const me = await client.call<{ user?: { email?: string; username?: string | null } }>(
+        'GET', '/auth/whoami', undefined, undefined, { refresh: false },
+      );
+      return { token, user: { email: me.user?.email ?? '', username: me.user?.username ?? '' } };
+    }
     // The full account profile excludes temporary deploy keys. Their account
     // overview accepts them and gives deploy the expiry and claim information.
     if (!(err instanceof CliApiError) || err.statusCode !== 401 || err.code !== 'AUTH_INVALID_CREDS') throw err;
@@ -311,13 +319,19 @@ export function registerAuth(program: Command) {
       try {
         if (config && !temporaryConfigExpired(config)) {
           const client = new ApiClient(config.token);
-          await client.call('POST', '/auth/cli-logout', {
-            refresh_token: config.refresh_token,
-          }, undefined, { timeoutMs: 5_000 });
+          // With no refresh token (a paired key) the body is {}: the login's own key ends it.
+          await client.call('POST', '/auth/cli-logout',
+            config.refresh_token ? { refresh_token: config.refresh_token } : {}, undefined, { timeoutMs: 5_000 });
           revokedOnServer = true;
         }
-      } catch {
-        warn('Server revocation could not be confirmed; local credentials will still be removed. Revoke this device under Settings → Devices & sessions if it should not stay signed in.');
+      } catch (err) {
+        // A login with no refresh token on disk (a paired key) ends itself with its own key. A hand-made key cannot
+        // be ended this way, and the platform says so with INVALID_REFRESH_TOKEN.
+        if (config && !config.refresh_token && err instanceof CliApiError && err.code === 'INVALID_REFRESH_TOKEN') {
+          warn(`The platform ended no login for this key: it is a hand-made key, or its login had already ended. A hand-made key works until it is revoked: \`${cliInvocation()} api GET /v1/keys\` finds its id and \`${cliInvocation()} api DELETE /v1/keys/<id>\` revokes it.`);
+        } else {
+          warn('Server revocation could not be confirmed; local credentials will still be removed. Revoke this device under Settings → Devices & sessions if it should not stay signed in.');
+        }
       } finally {
         process.off('SIGINT', clearOnInterrupt);
         process.off('SIGTERM', clearOnTermination);

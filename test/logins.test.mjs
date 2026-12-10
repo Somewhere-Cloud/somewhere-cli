@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +34,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const apiUrl = `http://127.0.0.1:${server.address().port}/v1`;
 test.after(() => server.close());
 
+let lastConfigDir;
 function configDir(config) {
   const home = mkdtempSync(join(tmpdir(), 'sw-logins-'));
   const dir = join(home, '.somewhere');
@@ -42,15 +43,16 @@ function configDir(config) {
   return { home, dir };
 }
 
-function run(args, config = { token: 'smt_fixture', refresh_token: 'smtr_x', user: { email: 'fixture@example.invalid', username: '' } }) {
+function run(args, config = { token: 'smt_fixture', refresh_token: 'smtr_x', user: { email: 'fixture@example.invalid', username: '' } }, extraEnv = {}) {
   const { home, dir } = configDir(config);
+  lastConfigDir = dir;
   requests.length = 0;
   return new Promise((resolvePromise) => {
     const child = spawn(process.execPath, [distIndex, ...args], {
       cwd: home,
       env: {
         ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', SOMEWHERE_API_URL: apiUrl, SOMEWHERE_CONFIG_DIR: dir,
-        SOMEWHERE_NO_BROWSER: '1', SOMEWHERE_NO_UPDATE_CHECK: '1', CI: '1', NO_PROXY: '127.0.0.1',
+        SOMEWHERE_NO_BROWSER: '1', SOMEWHERE_NO_UPDATE_CHECK: '1', CI: '1', NO_PROXY: '127.0.0.1', ...extraEnv,
       },
     });
     let stdout = '';
@@ -236,4 +238,52 @@ test('login help no longer carries the 90-day sentence and points at logins', as
   const r = await run(['login', '--help'], null);
   assert.doesNotMatch(r.stdout, /90 days/);
   assert.match(r.stdout, /somewhere logins` lists your logins/);
+});
+
+const paired = { token: 'smt_paired', user: { email: 'fixture@example.invalid', username: '' } };
+
+test('logout with no refresh token on disk ends the login with its own key and an empty body', async () => {
+  routes = { 'POST /v1/auth/cli-logout': { status: 200, body: { ok: true, data: { logged_out: true } } } };
+  const r = await run(['logout'], paired);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(requests.map((q) => [q.key, q.auth, q.body]), [['POST /v1/auth/cli-logout', 'Bearer smt_paired', {}]]);
+  assert.match(r.stdout, /session was revoked on the server/);
+  assert.equal(existsSync(join(lastConfigDir, 'config.json')), false);
+});
+
+test('logout with a hand-made key says the key still works and how to revoke it', async () => {
+  routes = { 'POST /v1/auth/cli-logout': { status: 401, body: { ok: false, error: 'INVALID_REFRESH_TOKEN', message: 'Refresh token is invalid or unavailable.' } } };
+  const r = await run(['logout'], paired);
+  assert.equal(r.status, 0, r.stderr);
+  const out = r.stdout + r.stderr;
+  assert.match(out, /ended no login for this key: it is a hand-made key/);
+  assert.match(out, /api DELETE \/v1\/keys\/<id>/);
+  assert.match(out, /Logged out locally/);
+  assert.equal(existsSync(join(lastConfigDir, 'config.json')), false);
+});
+
+test('auth set saves a key limited to some apps: the account profile is refused, whoami names the person', async () => {
+  routes = {
+    'GET /v1/auth/platform-me': { status: 403, body: { ok: false, error: 'LOGIN_SCOPE_FORBIDDEN', message: LIMITED } },
+    'GET /v1/auth/whoami': { status: 200, body: { ok: true, data: {
+      user: { email: 'fixture@example.invalid', username: null }, session: { id: 'key_p', scope: { projects: ['p1'] } },
+    } } },
+  };
+  const r = await run(['auth', 'set'], null, { SOMEWHERE_TOKEN: 'smt_limited' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(requests.map((q) => q.key), ['GET /v1/auth/platform-me', 'GET /v1/auth/whoami']);
+  const saved = JSON.parse(readFileSync(join(lastConfigDir, 'config.json'), 'utf8'));
+  assert.equal(saved.token, 'smt_limited');
+  assert.equal(saved.user.email, 'fixture@example.invalid');
+  assert.equal(saved.temporary, undefined);
+});
+
+test('an account-wide command on a limited login shows the platform sentence as is', async () => {
+  routes = { 'GET /v1/github/app/installations': { status: 403, body: { ok: false, error: 'LOGIN_SCOPE_FORBIDDEN', message: LIMITED } },
+    'GET /v1/projects/p1': { status: 200, body: { ok: true, data: { id: 'p1', name: 'one' } } } };
+  const r = await run(['git', 'connect', 'owner/repo', '--project', 'p1', '--json']);
+  assert.equal(r.status, 1);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.error, 'LOGIN_SCOPE_FORBIDDEN');
+  assert.equal(out.message, LIMITED);
 });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.226
+
+- Preview tests can assign the roles declared by the preview.
+- `somewhere deploy` shows the next steps the platform returns.
+
 ## 0.38.225
 
 - The starter's email verification screen asks for the sign-up code first.

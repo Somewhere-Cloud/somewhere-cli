@@ -61,6 +61,10 @@ interface StatusApproved {
     scope?: DeviceSessionScope | null;
     session_id?: string;
     merged_project_count?: number;
+    /** What the approval page named this login (null: the lists show the hostname). */
+    name?: string | null;
+    /** Days unused before this login expires, as the approval page chose it; 0 = never. */
+    idle_days?: number;
   };
 }
 interface StatusExpired {
@@ -136,6 +140,9 @@ export interface DeviceLoginResult {
   config: CliConfig;
   scope: DeviceSessionScope | null;
   mergedProjectCount?: number;
+  /** The login's name and expiry choice from the approval page; absent from an older platform. */
+  name?: string | null;
+  idleDays?: number;
 }
 
 export async function deviceLogin(callbacks: DeviceLoginCallbacks, temporaryToken?: string): Promise<DeviceLoginResult> {
@@ -213,7 +220,11 @@ export async function deviceLogin(callbacks: DeviceLoginCallbacks, temporaryToke
       };
       if (status.data.refresh_token) config.refresh_token = status.data.refresh_token;
       if (status.data.expires_at) config.access_expires_at = status.data.expires_at;
-      return { config, scope: status.data.scope ?? null, mergedProjectCount: status.data.merged_project_count };
+      return {
+        config, scope: status.data.scope ?? null, mergedProjectCount: status.data.merged_project_count,
+        name: typeof status.data.name === 'string' ? status.data.name : null,
+        idleDays: typeof status.data.idle_days === 'number' ? status.data.idle_days : undefined,
+      };
     }
   }
   throw new DeviceLoginTimeout();

@@ -247,15 +247,14 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     if (control) {
       const out: TestActor[] = [];
       for (let i = 0; i < count; i++) {
-        if (rolesOf(i).length) throw new Error('Roles are granted in production test runs only. In a preview, your app grants roles through its own server code.');
-        const user = await control.createManagedUser!();
+        const user = await control.createManagedUser!(rolesOf(i));
         ids.add(user.id);
         rememberSecrets(user.password);
         const session = new UserSession(origin, { target, storageState: emptyState });
         const login = await session.post('/api/auth/login', { email: user.email, password: user.password });
         if (!login.ok) throw new Error(`Could not sign in preview test user ${user.id} (HTTP ${login.status}).`);
         managedRecipients.set(user.email.toLowerCase(), { id: user.id, since });
-        out.push(add(user.id, user.email, session, [], nameOf(i)));
+        out.push(add(user.id, user.email, session, rolesOf(i), nameOf(i)));
       }
       return out;
     }

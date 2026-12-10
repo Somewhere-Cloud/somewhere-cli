@@ -254,8 +254,8 @@ function runner() {
 /**
  * newUser in a preview run: a managed test user made with the preview's developer tool (its
  * password is returned once and never printed), signed in through the app's own auth route on the
- * preview, and deleted by id at the end. App roles are assigned by the app's own server code in a
- * preview (sw.auth.server.setRoles), so `{ role }` is refused rather than granted some other way.
+ * preview, and deleted by id at the end. `{ role }` is granted in the preview's own copy; it must be a
+ * role the preview's schema declares.
  */
 async function previewNewUser(control: TestControl, args: { browser: import('@playwright/test').Browser; viewport: PlaywrightTestOptions['viewport']; isMobile: boolean; hasTouch: boolean },
   use: (create: (options?: NewUserOptions) => Promise<TestUser>) => Promise<void>, info: TestInfo): Promise<void> {
@@ -265,10 +265,7 @@ async function previewNewUser(control: TestControl, args: { browser: import('@pl
   const contexts: BrowserContext[] = [];
   const inflight = new Set<Promise<unknown>>();
   const create = async (options: NewUserOptions = {}): Promise<TestUser> => {
-    if (options.role !== undefined) {
-      throw new Error('newUser({ role }) is not available in a preview: a preview grants roles only through your app\'s own server code (sw.auth.server.setRoles). Sign the person up and let the app grant it, or test the role in production.');
-    }
-    const user = await timed(info, 'test-user creation', () => control.createManagedUser!());
+    const user = await timed(info, 'test-user creation', () => control.createManagedUser!(options.role !== undefined ? [options.role] : []));
     ids.push(user.id);
     const context = await args.browser.newContext({ baseURL: origin, viewport: args.viewport, isMobile: args.isMobile, hasTouch: args.hasTouch, extraHTTPHeaders: { Origin: origin } });
     contexts.push(context);

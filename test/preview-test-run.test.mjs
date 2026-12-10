@@ -26,7 +26,7 @@ const CREDENTIAL = `swpt.${PROJECT}.${DRAFT}.${'s'.repeat(10)}${randomUUID().rep
 const COOKIE = 'sw_draft_cap'; // the platform names it; on an http test origin it cannot be __Host-
 
 // ── Shared state: the preview's store, mail and sessions; every secret seen ─────────────────────
-const state = { candidate: CANDIDATE, dead: false, requests: [], production: [], users: new Map(), sessions: new Map(), mail: [], notes: new Map(), teams: new Map(), mailCalls: [], secrets: new Set([CREDENTIAL]) };
+const state = { candidate: CANDIDATE, dead: false, requests: [], production: [], users: new Map(), sessions: new Map(), mail: [], notes: new Map(), teams: new Map(), mailCalls: [], grantedRoles: [], secrets: new Set([CREDENTIAL]) };
 /** The platform's rule (DESIGN.md slice 3a follow-ups, part B): delete the listed accounts together, with the
  *  teams whose every member is listed; the only owner of a team with a member outside the list is kept. */
 function deleteTogether(ids, { option, kindOf }) {
@@ -99,6 +99,10 @@ const platform = createServer(async (req, res) => {
     return json(res, 200, { ok: true, data: { ended: Boolean(s) } });
   }
   if (req.method === 'POST' && path === '/users') {
+    // As the platform does (3848): every role must be one the preview declares, or no user is made.
+    const undeclared = (body.roles ?? []).filter((role) => role !== 'staff');
+    if (undeclared.length) return json(res, 400, { ok: false, error: 'ROLE_UNKNOWN', message: `This preview's db/schema.ts declares no app role ${undeclared.map((r) => `"${r}"`).join(', ')}. Declared: staff. No user was created.` });
+    state.grantedRoles.push(...(body.roles ?? []));
     const id = 'pvu_' + randomUUID(), email = `preview-${id.slice(4, 12)}@e5.test.somewhere.site`, password = 'Pv-managed-' + randomUUID();
     state.users.set(id, { id, email, password, test: true, verified: true }); state.secrets.add(password);
     return json(res, 201, { ok: true, data: { preview_session_id: DRAFT, user: { id, email, email_verified: true }, password } });
@@ -248,8 +252,9 @@ test('a managed preview test user is signed in', async ({ newUser, anonymous }) 
   expect((await (await user.request.fetch('/api/auth/me')).json()).user.email).toBe(user.email);
   expect((await (await anonymous.fetch('/api/auth/me')).json()).user).toBe(null);
 });
-test('newUser({ role }) is refused in a preview, never granted another way', async ({ newUser }) => {
-  await expect(newUser({ role: 'staff' })).rejects.toThrow(/not available in a preview/);
+test('newUser({ role }) gives a role the preview declares, and an undeclared one is refused by name', async ({ newUser }) => {
+  await newUser({ role: 'staff' });
+  await expect(newUser({ role: 'ghost' })).rejects.toThrow(/declares no app role "ghost"/);
 });
 `;
 const FAILS = `import { test, expect } from '@somewhere-cloud/cli/testing';
@@ -426,7 +431,7 @@ function leaked(output) {
   const texts = [output, ...files(root).map((path) => readFileSync(path).toString('latin1'))];
   return [...state.secrets].filter((secret) => texts.some((text) => text.includes(secret))).map((secret) => `${secret.slice(0, 4)}…(${secret.length})`);
 }
-const reset = () => { state.requests.length = 0; state.production.length = 0; state.mailCalls.length = 0; };
+const reset = () => { state.requests.length = 0; state.production.length = 0; state.mailCalls.length = 0; state.grantedRoles.length = 0; };
 
 before(async () => {
   await new Promise((resolve) => platform.listen(0, '127.0.0.1', resolve));
@@ -451,6 +456,7 @@ test('somewhere test --preview runs the journey on the preview with its own cred
   assert.deepEqual(state.production, [], 'no production call of any kind');
   assert.ok(state.requests.every((line) => line.includes('/v1/preview-tools/')));
   assert.ok(state.requests.includes('GET /v1/preview-tools/target') && state.requests.includes('POST /v1/preview-tools/users') && state.requests.includes('POST /v1/preview-tools/signups/delete'));
+  assert.deepEqual(state.grantedRoles, ['staff'], 'newUser({ role }) asked the preview tool for that role, and only that one');
   // Part D2: captured mail is read with one server-side wait per code, always for one address.
   const waits = state.mailCalls.filter((c) => c.waitMs > 0);
   assert.ok(waits.length >= 1 && state.mailCalls.every((c) => c.address), JSON.stringify(state.mailCalls));

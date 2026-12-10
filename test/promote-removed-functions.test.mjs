@@ -7,13 +7,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// `somewhere promote` keeps production functions the preview does not include
-// and lists them; `--prune` asks the platform to remove them (replace_functions).
+// `somewhere promote` makes production exactly the preview: the platform removes
+// production functions the preview does not include, and the CLI names them.
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const distIndex = join(repoRoot, 'dist', 'index.js');
 const SESSION = 'draft_11111111-1111-4111-8111-111111111111';
-const PREVIEW = 'rel_candidate_prune';
+const PREVIEW = 'rel_candidate_removed';
 
 function run(args, { cwd, env }) {
   return new Promise((resolvePromise) => {
@@ -50,7 +50,7 @@ function fixture() {
   return { home, dir };
 }
 
-/** A platform whose promote answers like the live one: kept or removed, by flag. */
+/** A platform whose promote answers like the live one: it removed two functions the preview lacked. */
 async function promoteAgainstPlatform(args) {
   const { home, dir } = fixture();
   const bodies = [];
@@ -71,9 +71,7 @@ async function promoteAgainstPlatform(args) {
             has_functions: true,
             counts: { static: 2, binary: 0, functions: 3 },
             url: 'https://prune.example.test',
-            ...(parsed.replace_functions === true
-              ? { removed_functions: orphans }
-              : { preserved_functions: orphans }),
+            removed_functions: orphans,
           },
         });
         return;
@@ -94,23 +92,28 @@ async function promoteAgainstPlatform(args) {
   }
 }
 
-test('default promote sends no replace_functions and lists the production functions it kept', async () => {
+test('promote sends no replace_functions and names the production functions it removed', async () => {
   const { result, bodies } = await promoteAgainstPlatform([]);
   assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
   assert.equal(bodies.length, 1);
   assert.equal(Object.hasOwn(bodies[0], 'replace_functions'), false);
   assert.match(
-    result.stdout,
-    /Kept 2 production function\(s\) the preview did not include: api\/legacy-webhook, api\/old-report \(pass --prune to remove them\)/,
+    result.stderr,
+    /Removed 2 production function\(s\) the preview did not include: api\/legacy-webhook, api\/old-report\./,
   );
-  assert.doesNotMatch(result.stdout + result.stderr, /Removed \d+ production function/);
+  assert.doesNotMatch(result.stdout + result.stderr, /--prune|Kept \d+ production function/);
 
   const json = await promoteAgainstPlatform(['--json']);
   assert.equal(json.result.status, 0, json.result.stderr);
-  assert.equal(Object.hasOwn(json.bodies[0], 'replace_functions'), false);
   const parsed = JSON.parse(json.result.stdout);
-  assert.deepEqual(parsed.preserved_functions, ['api/legacy-webhook', 'api/old-report']);
-  assert.equal(parsed.removed_functions, undefined);
+  assert.deepEqual(parsed.removed_functions, ['api/legacy-webhook', 'api/old-report']);
+});
+
+test('promote --prune is no longer an option', async () => {
+  const { result, bodies } = await promoteAgainstPlatform(['--prune']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /unknown option '--prune'/);
+  assert.equal(bodies.length, 0, 'nothing was sent');
 });
 
 test('promote gives a runnable rollback command in a non-interactive shell', async () => {
@@ -120,23 +123,4 @@ test('promote gives a runnable rollback command in a non-interactive shell', asy
   const other = await promoteAgainstPlatform(['--project', 'another-app']);
   assert.equal(other.result.status, 0, other.result.stderr);
   assert.ok(other.result.stdout.includes('Version 6 is kept to go back to: somewhere rollback --project another-app --yes.'));
-});
-
-test('promote --prune sends replace_functions: true and lists the production functions it removed', async () => {
-  const { result, bodies } = await promoteAgainstPlatform(['--prune']);
-  assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-  assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].replace_functions, true);
-  assert.match(
-    result.stderr,
-    /Removed 2 production function\(s\) the preview did not include: api\/legacy-webhook, api\/old-report\./,
-  );
-  assert.doesNotMatch(result.stdout, /Kept \d+ production function/);
-
-  const json = await promoteAgainstPlatform(['--prune', '--json']);
-  assert.equal(json.result.status, 0, json.result.stderr);
-  assert.equal(json.bodies[0].replace_functions, true);
-  const parsed = JSON.parse(json.result.stdout);
-  assert.deepEqual(parsed.removed_functions, ['api/legacy-webhook', 'api/old-report']);
-  assert.equal(parsed.preserved_functions, undefined);
 });

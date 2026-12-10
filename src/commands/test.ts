@@ -8,6 +8,7 @@ import { mark, markProcessStart } from '../lib/test-timeline.js';
 import { referenceCheckNote } from '../lib/reference-check-note.js';
 import { checksJsonReport, deployChecksSummary, formatChecksReport, partialCheckUnavailable, runChecksNow, type AccessCheck } from '../lib/deploy-checks.js';
 import { checkSummaryExitCode } from '../lib/check-summary.js';
+import { accessCheckNow, accessGrid, accessOnly, accessSummary, formatAccessReport } from '../lib/access-grid.js';
 import { describeScriptResults, expandScriptFolders, hasSpecFiles, isScript, lastFailedScripts, listScripts, recordScriptResults, runScripts, scriptBrowserEnv } from '../lib/test-scripts.js';
 import { TEST_PREVIEW_ENV } from '../lib/test-preview-env.js';
 
@@ -17,7 +18,7 @@ export function registerTest(program: Command): void {
     .option('--preview', 'Test this folder\'s open preview (its own users, data copy and captured mail), pinned to the version saved when the run starts. Production is never touched.')
     .option('--workers <count>', 'Parallel workers', '5')
     .option('--again', 'Start a fresh run of the checks on the live release instead of reading the result of the last deploy\'s run')
-    .option('--only <check>', 'Run just access, crawl, or one saved check, e.g. checks/add-note.json')
+    .option('--only <check>', 'Run just access, crawl, or one saved check, e.g. checks/add-note.json. --only access prints, per declared table, what a signed-in stranger and a signed-out visitor could read, create, update and delete against the schema; it reads the live release\'s after-deploy run unless --again')
     .option('--failed', 'Rerun what failed last time: each failed tests/*.mjs or *.cjs script, all its checks (specs: only the failed tests)')
     .option('--fail-fast', 'Stop app-check scripts at their first failed check')
     .option('--grep <name>', 'Filter test names (subset)')
@@ -45,6 +46,20 @@ export function registerTest(program: Command): void {
       if (opts.only !== undefined || (!files.length && !opts.preview && !opts.failed && !hasSpecFiles(root))) {
         const unsupported = [opts.phone && '--phone', opts.grep && '--grep', opts.workers !== '5' && '--workers', opts.failFast && '--fail-fast'].filter(Boolean);
         if (unsupported.length) throw new Error(`${unsupported.join(', ')} apply to Playwright specs and scripts; the platform runs checks/*.json as saved.`);
+        if (opts.only === 'access') {
+          let result: Awaited<ReturnType<typeof accessCheckNow>>;
+          try {
+            result = await accessCheckNow(new ApiClient(getToken(), projectId), projectId, { again: opts.again === true });
+          } catch (cause) {
+            const sentence = cause instanceof Error ? cause.message : 'The platform could not start the access check.';
+            result = { check: partialCheckUnavailable('access', sentence), source: opts.again ? 'run_now' : 'after_deploy' };
+          }
+          mark('cli:exit');
+          if (opts.json) printJsonLine({ ...checksJsonReport(accessOnly(result.check)), access: accessGrid(result.check, result.source) });
+          else process.stdout.write(formatAccessReport(result.check, result.source).join('\n') + '\n');
+          process.exitCode = checkSummaryExitCode(accessSummary(result.check));
+          return;
+        }
         let check: AccessCheck | null;
         try {
           check = await runChecksNow(new ApiClient(getToken(), projectId), projectId, { again: opts.again === true, only: opts.only });

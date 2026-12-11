@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.230
+
+- Tests can register cleanup with `app.onCleanup(action)`. Test output explains unfinished awaits, invalid user setup, and rows left behind.
+- `somewhere logs` warns when older matching lines exist beyond the returned page. `somewhere pull` explains how to recover local-only files.
+- `somewhere init --json` reports when an existing app folder skips starter files. Generated starters omit the redundant identity setting.
+
 ## 0.38.229
 
 - Use `somewhere logins` to list your CLI logins and sign out individual logins.

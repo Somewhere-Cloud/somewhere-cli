@@ -143,6 +143,9 @@ test('authenticated text setup reports project-local hook activation', async () 
   const result = await run(['--name', 'fixture'], { token: 'smt_fixture' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Project created/);
+  // init creates the project before any deploy: the output says it exists now, by name, and how to remove it.
+  assert.match(result.stdout, /Project created: Fixture\. It exists on your account now, before the first deploy\./);
+  assert.match(result.stdout, /To remove it: \S+ project delete fixture-project\n/);
   if (result.events.length) assert.equal(result.events[0]?.project_id, project.id);
   assert.deepEqual(requests, ['POST /projects', 'GET /projects/fixture-project/urls']);
   assertInitGuidance(result);

@@ -278,6 +278,9 @@ export function registerPull(program: Command) {
       if (!opts.json) {
         success(`Pulled ${written.length} file${written.length === 1 ? '' : 's'} from ${teal(envSlot)} (v${body.version}) to ${teal(outDir)}`);
       }
+      if (!opts.json && !existsSync(join(outDir, 'tests'))) {
+        info(dim('Pulled the deployed files only. A deploy leaves out tests/, scripts/ and other local-only files unless you include them, so they are not on Somewhere: restore them from your own copy or git.'));
+      }
       if (removed.removed.length > 0 && !opts.json) {
         info(dim(`Removed ${removed.removed.length} file${removed.removed.length === 1 ? '' : 's'} deleted remotely.`));
       }

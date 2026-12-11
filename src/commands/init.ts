@@ -345,7 +345,9 @@ export async function runInit(opts: InitOptions, command: Command): Promise<void
       });
       return;
     }
-    success(`Project created: ${teal(project.name)}`);
+    // The project exists on the account from this moment, before any deploy: say so, with the command that removes it.
+    success(`Project created: ${teal(project.name)}. It exists on your account now, before the first deploy.`);
+    info(`To remove it: ${cliInvocation()} project delete ${project.id}`);
 
     saveProjectConfig(dir, {
       project_id: project.id,

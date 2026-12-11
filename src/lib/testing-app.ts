@@ -89,8 +89,12 @@ export interface TestApp {
   /** PASS when the reply's status is one of `status`; returns the reply's JSON body either way. A FAIL shows the
    *  status, request id and the body's error code and message; `{ show: true }` also prints the body, scrubbed. */
   expect(reply: Reply, status: number | readonly number[], label: string, options?: ShowOptions): any; // eslint-disable-line @typescript-eslint/no-explicit-any
-  /** Sends every request as every user in parallel and records one PASS or FAIL per pair: PASS when the answer is
-   *  a refusal (401, 403 or 404 unless `status` says otherwise) and contains none of `lacks`. Returns whether all passed. */
+  /** Sends every request as every user in parallel and records one PASS or FAIL per pair. A write (POST, PUT, PATCH,
+   *  DELETE, data create, update or delete) passes only when the answer is a refusal (401, 403 or 404 unless `status`
+   *  says otherwise) and contains none of `lacks`. A read (GET, data get or list) passes on the same answer, and also
+   *  on two answers that hide the data without refusing: with `lacks`, a 2xx answer that contains none of it; and,
+   *  for a data read with no `status`, a 200 answer with no rows that contains none of `lacks`. Returns whether all
+   *  passed. */
   refuse(who: Caller | readonly Caller[], requests: readonly RefusedRequest[], options?: RefuseOptions): Promise<boolean>;
   /** A Playwright page on `path`, signed in as `user` (or signed out with null), after the app's sign-in state settles. */
   page(user: TestActor | null, path?: string): Promise<import('@playwright/test').Page>;
@@ -404,6 +408,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         ? caller.data(request[1], request[2])
         : (caller[request[0].toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete'] as (path: string, body?: unknown) => Promise<Reply>)(request[1], request[2]);
       const named = (request: RefusedRequest) => request[0] === 'DATA' ? `data ${request[1]} ${request[2].operation}` : `${request[0]} ${request[1]}`;
+      const reads = (request: RefusedRequest) => request[0] === 'GET' || (request[0] === 'DATA' && (request[2].operation === 'get' || request[2].operation === 'list'));
       // A scoped data read answers 200 with nothing in it: that is the refusal. DATA_CONTRACT_* means it never ran.
       const empty = (reply: Reply) => reply.status === 200 && reply.body && typeof reply.body === 'object'
         && (reply.body.data === null || (Array.isArray(reply.body.data) && reply.body.data.length === 0));
@@ -416,17 +421,19 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
         const reply = settled.value;
         const leaked = lacks.findIndex((text) => text && reply.text.includes(text));
-        // With lacks, an own-data answer (2xx) that leaves all of it out counts as hidden.
-        const refused = allowed.includes(reply.status) || (request[0] === 'DATA' && options.status === undefined && empty(reply))
-          || (lacks.length > 0 && reply.ok && leaked < 0);
+        // A read can also be answered without a refusal status and still show nothing: a scoped data read with no
+        // rows, or, with lacks, an own-data answer (2xx) that leaves all of it out. A write that was answered 2xx
+        // was allowed, whatever its answer leaves out, so it passes only on a refusal status.
+        const refused = allowed.includes(reply.status) || (reads(request)
+          && ((request[0] === 'DATA' && options.status === undefined && empty(reply)) || (lacks.length > 0 && reply.ok && leaked < 0)));
         if (!refused) { results.expect(reply, allowed, line); all = false; return; }
         if (!results.check(line, leaked < 0, `answered ${reply.status} but contains lacks[${leaked}]`)) all = false;
       });
       if (options.control) {
-        const reads = requests.filter((request) => request[0] === 'GET' || (request[0] === 'DATA' && (request[2].operation === 'get' || request[2].operation === 'list')));
-        const controls = await Promise.allSettled(reads.map((request) => send(options.control!, request)));
+        const controlled = requests.filter(reads);
+        const controls = await Promise.allSettled(controlled.map((request) => send(options.control!, request)));
         controls.forEach((settled, i) => {
-          const line = `${label}: control ${options.control!.name} was allowed ${named(reads[i])}`;
+          const line = `${label}: control ${options.control!.name} was allowed ${named(controlled[i])}`;
           if (settled.status === 'rejected') { all = results.check(line, false, settled.reason) && all; return; }
           const ok = settled.value.ok && !empty(settled.value);
           if (!results.check(line, ok, ok ? undefined : settled.value)) all = false;

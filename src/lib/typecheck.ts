@@ -403,14 +403,16 @@ export function parseTscOutput(output: string): TypeError[] {
   return errors;
 }
 
-/** Recognize the generated browser list overload and its numeric limit
- * diagnostic together. Other overloads forbid limit too (e.g. auth lookups). */
+/** Recognize a generated table list overload whose limit is out of range and its
+ * numeric limit diagnostic together. Every table's list() prints
+ * `limit?: undefined; after?: string` there (`number` for an integer key),
+ * whatever its access rule. Other overloads forbid limit too (e.g. auth
+ * lookups); they have no `after`. */
 export const PAGE_LIMIT_EXPLANATION =
   'A data list call reads at most 100 rows: limit must be a number from 1 to 100. Read further pages with { after: page.next } while page.has_more is true.';
 export function explainPageLimit(message: string, overload: string, detail: string): string {
   if (message.includes(PAGE_LIMIT_EXPLANATION)
-    || !/\blimit\?: undefined; after\?: string\b/.test(overload)
-    || !/\bownerOnly\?: true\b.*\bcan\??:/.test(overload)
+    || !/\blimit\?: undefined; after\?: (?:string|number)\b/.test(overload)
     || !/Type '(?:number|[\d.]+)' is not assignable to type 'undefined'\./.test(detail)) return message;
   return `${message} ${PAGE_LIMIT_EXPLANATION}`;
 }

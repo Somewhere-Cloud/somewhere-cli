@@ -607,7 +607,6 @@ export default schema({
         create: ['title', 'body'],
         update: ['title', 'body'],
         delete: true,
-        identity: 'authenticated',
       },
     },
   ),

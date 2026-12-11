@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.229
+
+- Use `somewhere logins` to list your CLI logins and sign out individual logins.
+
 ## 0.38.228
 
 - Adds `somewhere test --only access` to show what a stranger and a signed-out visitor can do on each table.

@@ -1,12 +1,12 @@
 {
   "name": "@somewhere-cloud/cli",
-  "version": "0.38.231",
+  "version": "0.38.232",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@somewhere-cloud/cli",
-      "version": "0.38.231",
+      "version": "0.38.232",
       "license": "MIT",
       "bin": {
         "somewhere": "bin/somewhere.js",

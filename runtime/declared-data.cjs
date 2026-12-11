@@ -2535,9 +2535,10 @@ interface SomewhereFsView {
   signedUrl(path: string, options?: SomewhereFsSignedUrlOptions | null): Promise<SomewhereFsSignedUrlResult>;
   public_url(path: string, options?: SomewhereFsPublicUrlOptions | null): Promise<SomewhereFsPublicUrlResult>;
   publicUrl(path: string, options?: SomewhereFsPublicUrlOptions | null): Promise<SomewhereFsPublicUrlResult>;
-  // null resets ownership to the project. On sw.fs.server, { collection, group? }
-  // adopts an existing file under that collection's folder into the collection.
-  setOwner(path: string, user: string | { readonly id: string } | null, options?: { collection: string; group?: string | number } | null): Promise<SomewhereFsSetOwnerResult>;
+  // null resets ownership to the project. On sw.fs.server, { collection, group? | parent? }
+  // adopts an existing file under that collection's folder into the collection: group
+  // for a memberOf collection, parent (the row's key) for a parent() one.
+  setOwner(path: string, user: string | { readonly id: string } | null, options?: { collection: string; group?: string | number; parent?: string | number } | null): Promise<SomewhereFsSetOwnerResult>;
   uploadFromRequest(req: Request, options: SomewhereFsUploadFromRequestOptions): Promise<SomewhereFsUploadFromRequestResult>;
 }
 interface SomewhereRuntimeFs extends SomewhereFsView { readonly server: SomewhereFsView }
@@ -3230,6 +3231,10 @@ interface SomewhereAgentOptions extends Omit<SomewhereAiChatOptions, 'messages' 
   onStepFinish?: (event: SomewhereAgentStepEvent) => unknown;
   stopWhen?: (event: SomewhereAgentStepEvent) => __SomewhereMaybePromise<boolean | string | null | undefined>;
   onStep?: (event: SomewhereAgentOnStepEvent) => unknown;
+  // Streaming hooks (provider 'anthropic' only): either one streams each model call. onText receives each piece of
+  // the reply's text as it arrives; onToolStart receives a tool's name when the model starts writing that call.
+  onText?: (text: string) => void;
+  onToolStart?: (name: string) => void;
 }
 interface SomewhereAiChatWithToolsOptions extends SomewhereAgentOptions {
   executeTools: (calls: SomewhereAgentToolCall[]) => __SomewhereMaybePromise<readonly SomewhereAgentToolResultRow[]>;
@@ -4575,9 +4580,16 @@ var require_checker_contract = __commonJS({
       if (typeShape.has(number)) return "type";
       return null;
     }
-    function diagnosticMessage(code, message) {
+    function diagnosticMessage(code, message, source, start) {
       const number = diagnosticNumber(code);
-      if (number === 2554 && /Expected 4 arguments, but got 2/.test(message)) return message + "\nHint: If assigning an app role from server code, use sw.auth.server.setRoles(userId, { add: [role] }); sw.groups.appRoles.grant requires a request and acts as its signed-in caller.";
+      if (number === 2554 && /Expected 3 arguments, but got 2/.test(message) && typeof source === "string") {
+        const method = /^(grant|revoke)\b/.exec(source.slice(start, start + 7))?.[1];
+        if (method && /\bgroups\s*\??\.\s*appRoles\s*\??\.\s*$/.test(source.slice(Math.max(0, start - 200), start))) {
+          const [verb, change] = method === "grant" ? ["assign", "add"] : ["remove", "remove"];
+          return message + `
+Hint: sw.groups.appRoles.${method} takes (request, userId, role) and acts as the signed-in user. To ${verb} a role from server code instead, declare the role assignedBy: 'server' in db/schema.ts and call sw.auth.server.setRoles(userId, { ${change}: [role] }).`;
+        }
+      }
       if (message.includes("updateUser") || message.includes("appRoles")) return message + "\nHint: Assign declared server roles with sw.auth.server.setRoles(userId, { add: [role], remove: [] }); updateUser does not assign app roles. sw.groups.appRoles.grant acts as a signed-in caller.";
       if ((number === 2322 || number === 2345) && message.includes("'string[]'") && /readonly \(\s*["'][^"']+["'](?:\s*\|\s*["'][^"']+["'])*\s*\)\[\]/.test(message)) {
         return message + "\nHint: For a fixed list, declare the array with `as const` so its values stay literal. For dynamic values, validate and narrow them to the allowed values; do not cast arbitrary strings.";
@@ -4697,8 +4709,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 73,
-      digest: "1ded873a54d4ca56f03de05ed23b16efd91bcbf6aabe116de9d01fb3324a608d"
+      version: 74,
+      digest: "87345c5100133e1688c52676f3c7e1da2de35954d46d722b1f6b8ad26dbd5d43"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -5186,6 +5198,68 @@ var PLATFORM_COMPILE_CODES = new Set(PLATFORM_COMPILE_RETRY_CODES);
 var COMPILE_UNAVAILABLE_REALERT_MS = 60 * 60 * 1e3;
 
 
+init_console_privacy();
+var IO_BINDINGS = Object.freeze({
+
+  PLATFORM_DB: "database_statements",
+  TELEMETRY_DB: "database_statements",
+  CONTROL_DB: "database_statements",
+  API_KEYS_KV: "key_value",
+  FILES_BUCKET: "object_store",
+  CUSTOMER_FILES_BUCKET: "object_store",
+  CUSTOMER_FILES_FALLBACK_BUCKET: "object_store",
+  ACCOUNT_ADMISSION: "coordinator",
+  APP_RATE_LIMITS: "coordinator",
+  BROWSER_POOL: "coordinator",
+  CACHE_PURGE_COORDINATOR: "coordinator",
+  COMPILE_CONTAINER_LOCKED: "coordinator",
+  DB_STALL_CANARY: "coordinator",
+  JOB_CONTAINER: "coordinator",
+  OAUTH_STATE: "coordinator",
+  PREVIEW_AUTH: "coordinator",
+  MAILBOX: "coordinator",
+  REALTIME_CHANNEL: "coordinator",
+  RELEASE_COORDINATOR: "coordinator",
+  ROOMS: "coordinator",
+  JOBS_QUEUE: "queue",
+  LOGS_QUEUE: "queue",
+  TELEMETRY_FAILURE_QUEUE: "queue",
+  TELEMETRY_PURGE_QUEUE: "queue",
+  WEB_USAGE_QUEUE: "queue",
+  TELEMETRY_QUEUE: "queue",
+  WEBHOOK_RESYNC_QUEUE: "queue",
+  APP_MCP_SITE: "service",
+  CONTROL: "service",
+  CONTROL_NATIVE: "service",
+  CONTROL_OPERATIONS: "service",
+  FILES_OPERATIONS: "service",
+  HOSTED_SITE: "service",
+  TELEMETRY_PURGE_AUTHORITY: "service",
+  PLATFORM_AUTH_DISPATCH: "dispatch",
+  PLATFORM_DATA_DISPATCH: "dispatch",
+  RELEASE_VERIFY_DISPATCH: "dispatch",
+  RELEASE_STARTUP_DISPATCH: "dispatch",
+  ROOMS_REFEREE_DISPATCH: "dispatch",
+  CODE_RUN_DISPATCH: "dispatch",
+  JOB_WORKFLOW: "workflow",
+  APP_LOGIN_ACCOUNT_RATE_LIMIT: "rate_limiter",
+  APP_LOGIN_SOURCE_RATE_LIMIT: "rate_limiter",
+  AI: "ai",
+  VECTORIZE: "vector_index",
+  IMAGES: "images",
+
+  BROWSER: "unwrapped",
+
+  ANALYTICS: "unwrapped",
+  COMPILE_WARMTH: "unwrapped",
+  CONTROL_DB_PROBE: "unwrapped",
+  D1_REST_TELEMETRY: "unwrapped",
+  EXECUTOR_TELEMETRY: "unwrapped",
+  LIVE_DELIVERY_TELEMETRY: "unwrapped",
+  CF_VERSION_METADATA: "unwrapped"
+});
+
+
 var SAFE_SCOPE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 function bakedChildAuthor(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -5254,7 +5328,6 @@ var MAX_PARENT_EDGES = 4;
 function pinShape(policy) {
   return policy.k === "g" || policy.k === "r" ? { ...policy, generation: 1 } : policy.k === "p" ? { ...policy, p: pinShape(policy.p) } : policy.k === "a" ? { ...policy, p: [pinShape(policy.p[0]), pinShape(policy.p[1])] } : policy.k === "n" ? { ...policy, g: pinShape(policy.g), w: pinShape(policy.w) } : policy;
 }
-var ALLOF_POLICY_ADMITTED = true;
 function sameAllOfRelation(gate, x) {
   const lower = (value) => String(value).toLowerCase();
   if (x.k === "r") return true;
@@ -5278,7 +5351,7 @@ function validBakedPolicy(value, root = true, edges = 0) {
     return (exactKeys(node, ["k", "p"]) || edges === 0 && exactKeys(node, ["k", "p", "reads"]) && validBranchReads(node.reads)) && Array.isArray(node.p) && node.p.length === 2 && node.p[0]?.k === "o" && validBakedPolicy(node.p[0], false) && (!(node.p[1]?.k === "m" && node.p[1].m?.og) || node.p[0].c === "user_id") && (second === "m" ? validBakedPolicy(node.p[1], false) : (second === "g" || second === "r") && validBakedPolicy(node.p[1], true));
   }
   if (root && node.k === "n") {
-    if (!ALLOF_POLICY_ADMITTED || !exactKeys(node, ["k", "g", "w"])) return false;
+    if (!exactKeys(node, ["k", "g", "w"])) return false;
     const gate = node.g;
     const who = node.w;
     if (!gate || !who) return false;

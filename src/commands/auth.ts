@@ -38,6 +38,7 @@ import { getDeviceId, getDeviceKeyName } from '../lib/device.js';
 import { formatNextActions, nextActions } from '../lib/next-actions.js';
 import { bold, dim, error, info, noteFailure, printJson, printJsonError, success, teal, warn } from '../lib/output.js';
 import { isRecord, resolveProjectRef } from '../lib/platform-command.js';
+import { describeLoginExpiry } from './logins.js';
 
 const PASSWORD_EXPORT_REQUEST = "The app's owner can request bcrypt password hashes at migration@somewhere.cloud.";
 
@@ -242,6 +243,14 @@ async function verifyImportedKey(token: string): Promise<CliConfig> {
     );
     return { token, user: { email: me.email ?? '', username: me.username ?? '' } };
   } catch (err) {
+    // A login limited to some apps may not read the account profile, but whoami names the same person. Such a
+    // login is never a temporary workspace.
+    if (err instanceof CliApiError && err.code === 'LOGIN_SCOPE_FORBIDDEN') {
+      const me = await client.call<{ user?: { email?: string; username?: string | null } }>(
+        'GET', '/auth/whoami', undefined, undefined, { refresh: false },
+      );
+      return { token, user: { email: me.user?.email ?? '', username: me.user?.username ?? '' } };
+    }
     // The full account profile excludes temporary deploy keys. Their account
     // overview accepts them and gives deploy the expiry and claim information.
     if (!(err instanceof CliApiError) || err.statusCode !== 401 || err.code !== 'AUTH_INVALID_CREDS') throw err;
@@ -274,7 +283,7 @@ export function registerAuth(program: Command) {
       'No person to approve (CI): save an smt_ key once with',
       `  printf %s "$SOMEWHERE_TOKEN" | ${cliInvocation()} auth set`,
       '  Setting SOMEWHERE_TOKEN alone does not sign commands in; `auth set` saves it to ~/.somewhere/config.json.',
-      `  A key not used for 90 days can stop working; \`${cliInvocation()} api GET /v1/keys\` shows each key's stops_working_at.`,
+      `\`${cliInvocation()} logins\` lists your logins, what each can reach and when it expires if unused.`,
     ].join('\n'))
     .option('--browser-callback', 'Sign in with Google in the browser and receive the key on a localhost port, instead of entering a device code')
     .option('--signup', 'Create a new account instead — opens the sign-up page')
@@ -310,13 +319,19 @@ export function registerAuth(program: Command) {
       try {
         if (config && !temporaryConfigExpired(config)) {
           const client = new ApiClient(config.token);
-          await client.call('POST', '/auth/cli-logout', {
-            refresh_token: config.refresh_token,
-          }, undefined, { timeoutMs: 5_000 });
+          // With no refresh token (a paired key) the body is {}: the login's own key ends it.
+          await client.call('POST', '/auth/cli-logout',
+            config.refresh_token ? { refresh_token: config.refresh_token } : {}, undefined, { timeoutMs: 5_000 });
           revokedOnServer = true;
         }
-      } catch {
-        warn('Server revocation could not be confirmed; local credentials will still be removed. Revoke this device under Settings → Devices & sessions if it should not stay signed in.');
+      } catch (err) {
+        // A login with no refresh token on disk (a paired key) ends itself with its own key. A hand-made key cannot
+        // be ended this way, and the platform says so with INVALID_REFRESH_TOKEN.
+        if (config && !config.refresh_token && err instanceof CliApiError && err.code === 'INVALID_REFRESH_TOKEN') {
+          warn(`The platform ended no login for this key: it is a hand-made key, or its login had already ended. A hand-made key works until it is revoked: \`${cliInvocation()} api GET /v1/keys\` finds its id and \`${cliInvocation()} api DELETE /v1/keys/<id>\` revokes it.`);
+        } else {
+          warn('Server revocation could not be confirmed; local credentials will still be removed. Revoke this device under Settings → Devices & sessions if it should not stay signed in.');
+        }
       } finally {
         process.off('SIGINT', clearOnInterrupt);
         process.off('SIGTERM', clearOnTermination);
@@ -348,7 +363,10 @@ export function registerAuth(program: Command) {
             effective_tier: string;
           };
           stats: { api_keys?: number; projects?: number };
-          session?: { id: string; label: string; expires_at: string | null; scope: DeviceSessionScope | null } | null;
+          session?: {
+            id: string; label: string; expires_at: string | null; scope: DeviceSessionScope | null;
+            idle_days?: number | null; stops_working_at?: string | null;
+          } | null;
         }>('GET', '/auth/whoami');
 
         if (opts.json) {
@@ -371,7 +389,8 @@ export function registerAuth(program: Command) {
         }
         info(dim(`key ${config.token.slice(0, 12)}…`));
         if (r.session) {
-          info(dim(`session ${r.session.label} · access: ${describeScope(r.session.scope)}`));
+          const expiry = describeLoginExpiry(r.session);
+          info(dim(`session ${r.session.label} · access: ${describeScope(r.session.scope)}${expiry ? ` · ${expiry}` : ''}`));
         }
       } catch (err) {
         // Agents gate on `whoami` to validate the token — a stored-but-dead token
@@ -673,7 +692,7 @@ async function runDeviceLogin(temporaryToken?: string): Promise<void> {
   installCancelHandler(() => spinner);
 
   try {
-    const { config, scope, mergedProjectCount } = await deviceLogin({
+    const { config, scope, mergedProjectCount, name, idleDays } = await deviceLogin({
       onPrompt: ({ code, approvalUrl, expiresIn }) => {
         console.log(`  Code: ${teal(code)}`);
         const minutes = expiresIn % 60 === 0 ? expiresIn / 60 : null;
@@ -702,8 +721,12 @@ async function runDeviceLogin(temporaryToken?: string): Promise<void> {
     if (mergedProjectCount && mergedProjectCount > 0) {
       info(`Added ${mergedProjectCount} temporary project${mergedProjectCount === 1 ? '' : 's'} to ${config.user.email}.`);
     }
-    success(`Device: ${getDeviceKeyName()}`);
+    success(name ? `Name: ${name}` : `Device: ${getDeviceKeyName()}`);
     success(`Access: ${describeScope(scope)}`);
+    // What the approval page chose; an older platform sends no choice and nothing is printed.
+    if (idleDays !== undefined) {
+      success(idleDays === 0 ? 'Expires: never' : `Expires: when unused for ${idleDays} day${idleDays === 1 ? '' : 's'}`);
+    }
     printPostLoginNext();
     process.exit(0);
   } catch (err) {

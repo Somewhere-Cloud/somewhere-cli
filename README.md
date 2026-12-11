@@ -96,6 +96,8 @@ For optional after-edit checking, explicitly run `somewhere hooks install --host
 | `somewhere auth roles grant <user> <role>` | Give an app user an app role declared in `db/schema.ts` `appRoles` (user = sign-up address or app user id); `revoke` and `list` alongside |
 | `somewhere logout` | Clear stored credentials |
 | `somewhere whoami` | Show current user and project count |
+| `somewhere logins` | List your logins: what each can reach, when it was last used, when it expires if unused (`--json` supported) |
+| `somewhere logins revoke <id>` | Sign one login out (`--others`: every login except this terminal's) |
 | `somewhere init` | Write a starter; signed-in runs also create and link a project |
 | `somewhere init --link --project <id>` | Link a folder that already holds the app’s source, or scaffold an unpublished project in an empty folder |
 | `somewhere projects` | List all projects with status |
@@ -144,8 +146,9 @@ approve the code. Use `--browser-callback` for Google sign-in with a localhost
 callback. Credentials are saved in `~/.somewhere/config.json` with mode 600.
 
 To connect Claude Code, run `somewhere mcp install claude-code`. The command registers the stdio bridge (`somewhere mcp`). The bridge reads the saved credentials when it
-starts. Refreshable credentials can renew automatically; if renewal fails,
-follow the reported sign-in instructions.
+starts. A login renews itself while it is used. When it goes unused for the
+days chosen on the approval page, it expires and the CLI prints how to sign
+in again. `somewhere logins` lists your logins and when each expires.
 
 ## Init flow
 

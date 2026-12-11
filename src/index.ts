@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Command, CommanderError, Option } from 'commander';
 import { registerAuth } from './commands/auth.js';
+import { registerLogins } from './commands/logins.js';
 import { registerInit } from './commands/init.js';
 import { registerLink } from './commands/link.js';
 import { registerProject } from './commands/project.js';
@@ -194,6 +195,7 @@ export async function runCli(): Promise<void> {
   }
 
   registerAuth(program);
+  registerLogins(program);
   registerInit(program);
   registerLink(program);
   registerProject(program);

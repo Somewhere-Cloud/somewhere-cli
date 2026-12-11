@@ -75,23 +75,19 @@ export class ApiClient {
     const target = `/projects/${encodeURIComponent(id)}`;
     if (path !== target && !path.startsWith(target + '/') && query?.project_id !== id
       && !(body && typeof body === 'object' && 'project_id' in body && body.project_id === id)) return error;
-    const excludesLink = await this.call<{ sessions?: Array<{ current?: boolean; scope?: { projects?: unknown } }> }>(
-      'GET', '/keys/sessions', undefined, undefined, { timeoutMs: 3000, refresh: false },
-    ).then((answer) => {
-      const projects = answer?.sessions?.find((session) => session.current === true)?.scope?.projects;
-      return Array.isArray(projects) && projects.every((project) => typeof project === 'string') && !projects.includes(id);
-    }).catch(() => false);
-    if (excludesLink) {
+    // whoami, not the logins list: a login limited to some apps may not list logins, but whoami names its own scope.
+    const me = await this.call<{ user?: { email?: unknown }; session?: { scope?: { projects?: unknown } | null } | null }>(
+      'GET', '/auth/whoami', undefined, undefined, { timeoutMs: 3000, refresh: false },
+    ).catch(() => null);
+    const projects = me?.session?.scope?.projects;
+    if (Array.isArray(projects) && projects.every((project) => typeof project === 'string') && !projects.includes(id)) {
       error.linkedProjectGrantExcluded = true;
       error.message = `This CLI session's grant does not include the project this folder is linked to. Run \`${cliInvocation()} login\` and include this project or choose All projects.`;
       return error;
     }
-    const identity = await this.call<{ user?: { email?: unknown } }>('GET', '/auth/whoami', undefined, undefined, { timeoutMs: 3000, refresh: false })
-      .then((answer) => {
-        if (typeof answer?.user?.email !== 'string') return '';
-        const match = /^([a-z0-9])[^@\s]*@([a-z0-9])[^@\s]*$/i.exec(answer.user.email);
-        return match ? ` Signed in as ${match[1]}…@${match[2]}….` : '';
-      }).catch(() => '');
+    const email = me?.user?.email;
+    const match = typeof email === 'string' ? /^([a-z0-9])[^@\s]*@([a-z0-9])[^@\s]*$/i.exec(email) : null;
+    const identity = match ? ` Signed in as ${match[1]}…@${match[2]}….` : '';
     error.message = `This sign-in cannot open the project in this folder's .somewhere.json.${identity} Check whether the folder was linked with a different account or CLI configuration.`;
     return error;
   }
@@ -302,10 +298,12 @@ export class ApiClient {
         timeoutMs === undefined ? undefined : { timeoutMs },
       );
     } catch (err) {
+      // LOGIN_EXPIRED_UNUSED (the login went unused for the days chosen when it was approved) passes through with the
+      // platform's own sentence and is not retried.
       if (err instanceof CliApiError && err.code === 'INVALID_REFRESH_TOKEN') {
         throw new CliApiError(
           'SESSION_EXPIRED',
-          `Your CLI session has expired (refresh token is no longer valid). Run \`${cliInvocation()} login\` to sign in again.`,
+          `This login can no longer renew itself: it was signed out, replaced by a newer sign-in, or expired. Run \`${cliInvocation()} login\` to sign in again.`,
           401,
         );
       }
@@ -642,6 +640,9 @@ export function responseRefusal(
       if (Number.isFinite(retryAt)) meta.retryAfterMs = Math.max(0, retryAt - Date.now());
     }
   }
+  // A login unused for its window: the API keeps INVALID_API_KEY on top (so no client tries a refresh) and names the
+  // cause in `code`; the refresh route answers LOGIN_EXPIRED_UNUSED itself. The CLI reports one code for both.
+  const loginExpiredUnused = (extra as Record<string, unknown>).code === 'LOGIN_EXPIRED_UNUSED';
   const agentSignIn = `Run \`${cliInvocation()} login\` and ask the account owner to approve it.`;
   const agentMessage = error === 'PROJECT_AGENT_OPERATION_FORBIDDEN'
     ? `This app connection cannot use that feature. ${agentSignIn}`
@@ -649,7 +650,7 @@ export function responseRefusal(
       ? `This app is outside this connection or no longer available. ${agentSignIn}`
       : undefined;
   return new CliApiError(
-    error ?? 'UNKNOWN',
+    loginExpiredUnused ? 'LOGIN_EXPIRED_UNUSED' : error ?? 'UNKNOWN',
     agentMessage ?? (error === undefined && message === undefined
       ? unclassifiedResponseMessage(status, text)
       : message ?? 'Unknown error'),

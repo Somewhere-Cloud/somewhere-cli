@@ -19,7 +19,7 @@ const requests = [];
 let sessionAnswer;
 const server = createServer((req, res) => {
   requests.push(`${req.method} ${req.url}`);
-  const selected = req.url.endsWith('/keys/sessions') && sessionAnswer ? sessionAnswer : answer;
+  const selected = req.url.endsWith('/auth/whoami') && sessionAnswer ? sessionAnswer : answer;
   res.statusCode = selected.status;
   res.setHeader('Content-Type', 'application/json');
   res.end(JSON.stringify(selected.body));
@@ -87,10 +87,10 @@ test('signed in, linked project not found, --json: same code plus linked_project
 
 test('a linked deploy with an excluded grant explains the scope without inferring existence', async () => {
   answer = notFound;
-  sessionAnswer = { status: 200, body: { ok: true, data: { sessions: [
-    { current: false, scope: { projects: [link.project_id] } },
-    { current: true, scope: { projects: ['fixture-granted-id'] } },
-  ] } } };
+  // whoami names the calling login's own scope; a limited login may not list the account's logins.
+  sessionAnswer = { status: 200, body: { ok: true, data: {
+    user: { email: 'dev@example.com' }, session: { id: 'key_this', scope: { projects: ['fixture-granted-id'] } },
+  } } };
   try {
     const { app, configDir } = fixture({ config: account, withLink: true });
     const result = await run(['deploy', '--json'], app, configDir);

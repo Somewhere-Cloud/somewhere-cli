@@ -92,6 +92,24 @@ test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() 
   } finally { await stub.close(); }
 });
 
+test('onCleanup(action) runs with a default label, and a call with no action is refused at the call', async () => {
+  const stub = await platform();
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp();
+      await app.users('a');
+      let calls = 0;
+      app.onCleanup(async () => { calls++; });
+      let refused = '';
+      try { app.onCleanup('no action'); } catch (error) { refused = error.message; }
+      app.onCleanup(async () => { throw new Error('refused'); });
+      await app.done(); console.log('EXIT1', process.exitCode, 'CALLS', calls, refused);
+      process.exitCode = 0;`);
+    assert.match(out, /Could not confirm cleanup of an onCleanup action with no label \(Error: refused\)\.\nEXIT1 2 CALLS 1 Use app\.onCleanup\(action\) or app\.onCleanup\(label, action\)/);
+    assert.doesNotMatch(out, /TypeError/);
+  } finally { await stub.close(); }
+});
+
 test('a partial deletion receipt still checks which identities remain', async () => {
   const stub = await platform((req, url, body, res, answer, live) => {
     if (url.pathname !== '/v1/auth/test-users' || req.method !== 'DELETE') return false;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.231
+
+- `app.refuse()` checks that a write received a refusal status.
+- Typecheck explains the 100-row limit on table list queries.
+- The bundled guide explains when a verification code expires after wrong attempts.
+
 ## 0.38.230
 
 - Tests can register cleanup with `app.onCleanup(action)`. Test output explains unfinished awaits, invalid user setup, and rows left behind.

@@ -4709,8 +4709,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 74,
-      digest: "87345c5100133e1688c52676f3c7e1da2de35954d46d722b1f6b8ad26dbd5d43"
+      version: 75,
+      digest: "622f708f2086db2f66cb580495dc24707e4b0e47ab99b7af0c3374638432a43d"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -6048,6 +6048,12 @@ function matchingClose(tokens, open) {
     }
   }
   return -1;
+}
+
+
+var ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+function isIsoTimestampText(value) {
+  return ISO_TIMESTAMP_RE.test(value) && !Number.isNaN(Date.parse(value.replace(" ", "T")));
 }
 
 
@@ -7745,12 +7751,16 @@ var Reader = class {
     );
   }
 
-  readLiteralObject(context) {
+
+  readLiteralObject(context, refuse) {
     this.expectPunct("{", context);
     const out =                 new Map();
     while (!this.tryPunct("}")) {
       const key = this.readKey(`for an option key ${context}`);
       this.expectPunct(":", `after "${key.name}" ${context}`);
+      const found = this.peek();
+      const instead = refuse?.(key.name, found);
+      if (instead) throw new SchemaTsError(`line ${found.line}: ${instead}`);
       const value = this.readLiteral(`for "${key.name}" ${context}`);
       if (out.has(key.name)) throw new SchemaTsError(`line ${key.line}: option "${key.name}" appears twice ${context}.`);
       out.set(key.name, { value, line: key.line });
@@ -7837,6 +7847,14 @@ function checkDeclaredName(kind, raw, line) {
   }
   return name;
 }
+function isJsonText(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function readColumn(r, tableName, rawName, line) {
   const helperTok = r.expectIdent(`for column "${tableName}"."${rawName}"`);
   const helper = helperTok.value;
@@ -7858,7 +7876,7 @@ function readColumn(r, tableName, rawName, line) {
   r.expectPunct("(", `after "${helper}"`);
   let opts =                 new Map();
   if (!r.tryPunct(")")) {
-    opts = r.readLiteralObject(`in ${helper}() options for "${tableName}"."${rawName}"`);
+    opts = r.readLiteralObject(`in ${helper}() options for "${tableName}"."${rawName}"`, (key, found) => helper === "json" && key === "default" && found.kind === "punct" && (found.value === "{" || found.value === "[") ? `the default for json column "${tableName}"."${rawName}" is written as JSON text in quotes: default: '{}' for an empty object, default: '[]' for an empty list. An object or array written directly is not read.` : null);
     r.tryPunct(",");
     r.expectPunct(")", `closing ${helper}()`);
   }
@@ -7905,7 +7923,7 @@ function readColumn(r, tableName, rawName, line) {
         const okType = value === null || t === "boolean" && typeof value === "boolean" || (t === "number" || t === "integer") && typeof value === "number" || (t === "text" || t === "timestamp" || t === "json" || t === "bigint") && typeof value === "string";
         if (!okType) {
           throw new SchemaTsError(
-            `line ${optLine}: the default for "${tableName}"."${rawName}" (${t}) must be ${t === "boolean" ? "true or false" : t === "number" || t === "integer" ? "a number" : t === "bigint" ? "a whole number written as a string, like '9007199254740993'" : t === "blob" ? "omitted \u2014 blob columns cannot declare a default" : "a string"} or null.`
+            `line ${optLine}: the default for "${tableName}"."${rawName}" (${t}) must be ${t === "boolean" ? "true or false" : t === "number" || t === "integer" ? "a number" : t === "bigint" ? "a whole number written as a string, like '9007199254740993'" : t === "blob" ? "omitted \u2014 blob columns cannot declare a default" : t === "json" ? "JSON text in quotes, like '{}' or '[]'," : "a string"} or null.`
           );
         }
         if (t === "integer" && typeof value === "number" && !Number.isSafeInteger(value)) {
@@ -7913,6 +7931,12 @@ function readColumn(r, tableName, rawName, line) {
         }
         if (t === "bigint" && typeof value === "string" && !isCanonicalBigintText(value)) {
           throw new SchemaTsError(`line ${optLine}: the default for bigint column "${tableName}"."${rawName}" must be a whole number between -9223372036854775808 and 9223372036854775807, written as a string with no sign other than a leading minus and no leading zeros.`);
+        }
+        if (t === "timestamp" && typeof value === "string" && !isIsoTimestampText(value)) {
+          throw new SchemaTsError(`line ${optLine}: the default for timestamp column "${tableName}"."${rawName}" is not a timestamp. Write default: 'now' for the time of the insert, or an ISO-8601 timestamp in quotes, like default: '2026-01-31T09:30:00Z'.`);
+        }
+        if (t === "json" && typeof value === "string" && !isJsonText(value)) {
+          throw new SchemaTsError(`line ${optLine}: the default for json column "${tableName}"."${rawName}" is not valid JSON. Write JSON text in quotes: default: '{}' for an empty object, default: '[]' for an empty list, default: '"open"' for a string (the double quotes are part of the JSON).`);
         }
         col.hasDefault = true;
         col.default = value;

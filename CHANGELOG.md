@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.232
+
+- Refreshes the schema and typechecking contract to 74.
+
 ## 0.38.231
 
 - `app.refuse()` checks that a write received a refusal status.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.233
+
+- Refreshes the schema and typechecking contract to 75.
+- When `somewhere init` creates a project on your account, it prints the command to remove it.
+
 ## 0.38.232
 
 - Refreshes the schema and typechecking contract to 74.

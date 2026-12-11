@@ -24,14 +24,15 @@
     "worker/src/utils/db-schema-deploy/extract-schema-parents.ts": "28abdbc43687ba61c00c5cadb4722b494edfcfc7906eb38c511b395729f0101f",
     "worker/src/utils/db-schema-deploy/extract-schema-relations.ts": "f5deac350ee915758f61d4be33711d23bad51ab20abcf153a463f0c90bfc3e27",
     "worker/src/utils/db-schema-deploy/extract-schema-roles.ts": "57b446a8856fe6200f8339d01287c8750128fa0d952f63fcd4c6b6d524e35bb8",
-    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "c4174fcdc40c788966b5256d2ab7fd2e43f80fe9d0655125327acbff1c017f0d",
+    "worker/src/utils/db-schema-deploy/extract-schema-ts.ts": "4596bd67e4d65f4674d4d192ce34be2b8e0bb82a04b9258c30060e5bd7c0ca06",
     "worker/src/utils/db-schema-deploy/schema-constants.ts": "9742bc649f494963af4ae2039a1d6062cc6dbe087285bdf470f6ee71d9f76aac",
     "worker/src/utils/db-schema-deploy/schema-ownership.ts": "e6c811a87bc657707be3518dfe547c6d97718ac073108b126eb7f791c9c08202",
+    "worker/src/utils/db-schema-deploy/timestamp-text.ts": "ff026486afdcc70d070b06e40500f445ac77b1a243392f4270a2a80192b3d9f7",
     "worker/src/utils/deploy-classify.ts": "2d23a8dbb72c88de73ad0d2212be12944133057662eed7c57544a50277e08fb9",
     "worker/src/utils/function-route.ts": "3e4af1b655f96133e143c2e5a8d56fddc6848dca9730e0c30edc32fa64606097",
     "worker/src/utils/managed-groups/errors.ts": "18d952edd7f46bb7e459d4e6678226f4bd6e040ab40073ee5a8d0802be2f3721",
     "worker/src/utils/managed-groups/policy.ts": "2c5b48479a2925bea9a820022c63ca5fa827e2ff5531fe1ab6c0b058b7212b39"
   },
-  "sha256": "435ee6a4d94247cb343855ef62c68fbdb93a8313c2821eb77d9716953855655d",
+  "sha256": "236fcd11c9b6590f2e7b481f980d66b0543d76e2fee92aeb3a93d19f0fa54622",
   "fixtures_sha256": "908827d1430f4af5a83cae59ed476abc51dc9648757eac0089fe6e6db95f66c5"
 }

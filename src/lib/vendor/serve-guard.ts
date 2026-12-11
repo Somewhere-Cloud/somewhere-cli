@@ -27,7 +27,6 @@ export function isRootDatabaseProjectPath(sourcePath: string): boolean {
 
 
 
-
 export function isBlockedStaticPath(filePath: string): boolean {
   const f = filePath.replace(/^\/+/, '');
   return isDatabaseFilePath(f) || isSecurityReviewArtifactPath(f) || /(^|\/)_source\//.test(f) ||

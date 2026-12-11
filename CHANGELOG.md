@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.234
+
+- Refreshes the schema and typechecking contract to 76.
+
 ## 0.38.233
 
 - Refreshes the schema and typechecking contract to 75.

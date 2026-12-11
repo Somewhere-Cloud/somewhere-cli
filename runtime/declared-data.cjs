@@ -3080,9 +3080,10 @@ type SomewhereAiEvaluateOptions<Q extends Record<string, SomewhereAiEvaluateQues
   state: string | SomewhereJsonObject | readonly unknown[];
   questions: Q;
 } & (
-  // Text routes to jev and images to clef-flash when model is omitted; jev reads text only.
+  // Text routes to jev and images to clef when model is omitted; jev reads text only. Each name is a family:
+  // it runs the family's newest version, and provider_model in the result says which version ran.
   | { model: 'jev'; images?: never }
-  | { model?: 'clef-flash'; images?: readonly SomewhereAiEvaluateImage[] }
+  | { model?: 'clef' | 'clef-flash'; images?: readonly SomewhereAiEvaluateImage[] }
 );
 interface SomewhereAiEvaluateNoulAnswer { type: 'noul'; noul: number }
 interface SomewhereAiEvaluateChoiceAnswer<O extends string = string> {
@@ -3097,7 +3098,7 @@ type SomewhereAiEvaluateAnswer<Q> =
   : Q extends { type: 'score' } ? SomewhereAiEvaluateScoreAnswer
   : never;
 interface SomewhereAiEvaluateResult<Q extends Record<string, SomewhereAiEvaluateQuestion>> {
-  model: 'clef-flash' | 'jev';
+  model: 'clef' | 'clef-flash' | 'jev';
   provider_model: string;
   routed_by: 'model' | 'images' | 'text';
   answers: { [K in keyof Q]: SomewhereAiEvaluateAnswer<Q[K]> };
@@ -4709,8 +4710,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 75,
-      digest: "622f708f2086db2f66cb580495dc24707e4b0e47ab99b7af0c3374638432a43d"
+      version: 76,
+      digest: "91eeea9429d4991047e23019c587603c4864f2741f9ad915911fb13ae2694c0e"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

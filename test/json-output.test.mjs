@@ -830,7 +830,7 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
       env,
     });
     assert.equal(preserved.status, 0, `stdout:\n${preserved.stdout}\nstderr:\n${preserved.stderr}`);
-    assert.deepEqual(assertInitCreated(preserved.stdout, project), { ...project, app_url: null });
+    assert.deepEqual(assertInitCreated(preserved.stdout, project), { ...project, app_url: null, starter: 'skipped (directory not empty)' });
     assert.equal(readFileSync(join(existing, 'app.ts'), 'utf8'), 'export const mine = true;\n');
     assert.throws(() => readFileSync(join(existing, 'package.json')), /ENOENT/);
     assert.throws(() => readFileSync(join(existing, 'AGENTS.md')), /ENOENT/);

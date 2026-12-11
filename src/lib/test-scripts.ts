@@ -85,6 +85,9 @@ export function failureReason(output: string): string | null {
   const detail = lines.filter((line) => !/^\s*(?:hint:|Usage details:|Platform bug reports:|PASS\b)/i.test(line));
   const error = detail.find((line) => /^\s*(?:[\w.]*Error|[\w.]*Exception)(?: \[[^\]]+\])?:/.test(line))
     ?? detail.find((line) => /(?:assert|Timeout|refused|ECONN|closed)/i.test(line));
+  // Node stops a script (exit 13) whose top-level await never finishes. Its warning names the line; nothing else does.
+  const unsettled = /Detected unsettled top-level await at \S*?([^/\s]+:\d+)/.exec(output);
+  if (!error && unsettled) return `the script ended while still waiting at ${unsettled[1]}: that await never finished`;
   return (error ?? detail.at(-1) ?? null)?.trim().slice(0, 300) ?? null;
 }
 

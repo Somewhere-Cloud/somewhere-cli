@@ -250,6 +250,24 @@ test('cron create points to a runnable immediate check only when it received a t
   assert.deepEqual(calls, Array(4).fill('cron_create'), 'create never runs the handler');
 });
 
+test('cron update distinguishes a saved edit from resuming a schedule after ownership changes', async () => {
+  const home = credentialHome('sw-cron-blocked-');
+  const calls = [];
+  await withFixture((params) => {
+    calls.push(params.name);
+    return toolSuccess({ cron_id: 'cron_old', enabled: true, blocked_reason: 'owner_changed', runs_if_active_30d: 30 });
+  }, async (url) => {
+    const result = await run(['cron', 'update', 'cron_old', '--enable'], {
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /updated.*cron_old/);
+    assert.match(result.stdout, /previous owner/i);
+    assert.doesNotMatch(result.stdout, /requests 30 runs|cron run/);
+  });
+  assert.deepEqual(calls, ['cron_update']);
+});
+
 //  item 3: `cron list` labelled every schedule UTC and `cron update
 // --help` called the expression UTC, while a trigger keeps the zone it was
 // created in. The list now shows each stored zone; update documents and can

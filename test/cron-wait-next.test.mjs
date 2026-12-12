@@ -203,6 +203,14 @@ test('wait-next lets admitted credential rotation persist after deadline and nev
     }, { expiringCredentials: true, onRefresh: () => { rotations++; } });
 });
 
+test('wait-next stops before polling for a schedule blocked by an ownership change', async t => {
+  await withTransport(t, () => success({ crons: [{ ...baseCron, blocked_reason: 'owner_changed' }] }), async (env, calls) => {
+    const result = await run(['--wait-next', '--timeout', '2', '--json'], env);
+    assert.equal(JSON.parse(result.stdout).error, 'PROJECT_OWNER_CHANGED');
+    assert.deepEqual(calls.map(c => c.name), ['cron_list']);
+  });
+});
+
 test('wait-next refuses missing/disabled initial cron and usage errors before read transport', async t => {
   for (const rows of [[], [{ ...baseCron, enabled: false }]]) {
     await withTransport(t, () => success({ crons: rows }), async (env, calls) => {

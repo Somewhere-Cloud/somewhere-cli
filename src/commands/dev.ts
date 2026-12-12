@@ -494,7 +494,7 @@ export function registerPreview(program: Command) {
     .option('--preview-session <id>', 'Which preview (its preview_session_id); default: this folder\'s')
     .option('--json', 'Print the run (and its result) as JSON')
     .addHelpText('after', '\nThe run uses the preview\'s own code, data, files, users and mail; it has no signed-in user (like a scheduled\n'
-      + 'run in production). It runs once. Nothing in your live app runs or changes.\n'
+      + 'run in production). External requests can reach real services. Use sandbox credentials and test inputs.\n'
       + `To run a production schedule\'s handler and payload this way: ${cliInvocation()} cron run <name> --preview\n`)
     .action(async (handlerPath: string, _opts: unknown, cmd: Command) => {
       const opts = cmd.optsWithGlobals() as { payload?: string; wait?: boolean; timeout?: string; project?: string; previewSession?: string; json?: boolean };
@@ -1253,7 +1253,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     // promoted or expires; `somewhere preview link` mints another link.
     console.log('');
     printPreviewHandoff(initialHandoff, initialWarnings);
-    console.log(`   Test it: ${cliInvocation()} test --preview (your tests run against this preview; production is not touched)`);
+    console.log(`   Test it: ${cliInvocation()} test --preview (targets this preview, so use test inputs for any external calls)`);
     console.log(dim('   private to you. The preview stays open until you promote it or it expires.'));
     console.log(dim(`   Each link works once; mint another with: ${cliInvocation()} preview link`));
     process.exit(0);

@@ -172,7 +172,7 @@ export function registerDb(program: Command) {
 
   db
     .command('dump')
-    .description(`Export the database as SQL (schema + every row). Pipe to a file: ${cliInvocation()} db dump > backup.sql. Tables declared in db/schema.ts: --plane managed (project owner only); what each plane holds: --manifest`)
+    .description(`Export one database as SQL. Use --manifest to see where tables live. For a mixed project, save two files with --plane raw for SQL tables and --plane managed for declared tables (project owner only).`)
     .option('--project <id>', 'Project ID (defaults to .somewhere.json)')
     .option('--plane <plane>', 'raw (SQL tables) or managed (tables declared in db/schema.ts; owner only). Default: raw, or the declared tables when the raw database has none')
     .option('--manifest', 'Print the export manifest (tables per plane, name collisions, schema and access) as JSON')

@@ -51,3 +51,25 @@ test('test help distinguishes live work, saved results and preview targets', () 
   assert.match(text, /--preview.*Playwright.*scripts.*external services/i);
   assert.doesNotMatch(text, /production is never touched/i);
 });
+
+test('mixed data projects can discover both exports', () => {
+  const dump = help('db', 'dump');
+  assert.match(dump, /one database/i);
+  assert.match(dump, /--plane raw/);
+  assert.match(dump, /--plane managed/);
+  assert.doesNotMatch(dump, /every row/i);
+});
+
+test('manual and preview jobs distinguish production from external calls', () => {
+  const manual = help('cron', 'run');
+  assert.match(manual, /production.*disabled/i);
+  assert.match(manual, /--preview/);
+  assert.match(manual, /timeout.*(history|runs)/i);
+  assert.match(help('preview', 'run-job'), /external.*(real|live)/i);
+});
+
+test('GitHub connection help covers committed files and retained handlers', () => {
+  const connect = help('git', 'connect');
+  assert.match(connect, /committed.*\.somewhereignore/);
+  assert.match(connect, /function.*live/i);
+});

@@ -604,7 +604,7 @@ export function registerCron(program: Command): void {
 
   cron
     .command('run [cron-id-or-name]')
-    .description('Run a scheduled task now without changing its schedule; omit the name when your project has exactly one task')
+    .description('Run a scheduled task now without changing its schedule. The default runs production work even when the schedule is disabled. Omit the name when your project has exactly one task.')
     .option('-p, --project <project>', 'Project slug or ID used to resolve a task name; defaults to the linked project')
     .option('--wait', 'Wait for the queued job to finish and print its result; exits non-zero on failure or timeout')
     .option('--preview', 'Run the task\'s handler and payload once in this folder\'s open preview instead (its code, data, files and mail); the production schedule never changes')
@@ -613,8 +613,8 @@ export function registerCron(program: Command): void {
     .option('--json', 'Print the complete response as JSON')
     .addHelpText(
       'after',
-      '\nWithout --wait the command returns as soon as the job is queued; the task has not run yet,\n'
-        + 'so anything it writes may not be visible for a few seconds. Pass --wait before reading its effects.\n',
+      '\nWithout --wait the command reports queue admission. Pass --wait to see the result.\n'
+        + 'A timeout stops waiting. Check run history before starting another job.\n',
     )
     .action(async (target: string | undefined, opts: CronRunOptions) => {
       let queued = false;

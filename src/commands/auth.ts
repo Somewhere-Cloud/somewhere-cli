@@ -607,7 +607,7 @@ function registerAuthRoles(auth: Command): void {
 
   roles
     .command('revoke <user> <role>')
-    .description('Take an app role away from an app user, whoever granted it')
+    .description('Remove an explicit role grant. A verified email domain can still confer the role')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--json', 'Print the result as JSON')
     .action(async (user: string, role: string, opts: { project?: string; json?: boolean }) => {
@@ -617,17 +617,18 @@ function registerAuthRoles(auth: Command): void {
         const result = await client.call<{ user_id: string; email: string | null; role: string; revoked: boolean }>('POST', '/auth/app-roles/revoke', { project_id, ...appUserTarget(user), role });
         if (opts.json) { printJson(result); return; }
         const who = result.email ? `${result.email} (${result.user_id})` : result.user_id;
-        if (result.revoked) success(`${who} no longer holds the ${result.role} role.`);
-        else info(`${who} did not hold the ${result.role} role; nothing changed.`);
+        if (result.revoked) success(`Removed the explicit ${result.role} grant for ${who}.`);
+        else info(`No explicit ${result.role} grant for ${who}.`);
+        info(dim('A verified email domain can still give this user the role.'));
       } catch (cause) { failRoles(opts, cause); }
     });
 
   roles
     .command('list')
-    .description('Who holds which app role; filter by --user or --role')
+    .description('List explicit role grants by user or role. Domain-based roles are excluded')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option('--user <user>', 'Only this app user (sign-up address or app user id)')
-    .option('--role <role>', 'Only holders of this declared app role')
+    .option('--role <role>', 'Only explicit grants of this role')
     .option('--json', 'Print the page as JSON')
     .action(async (opts: { project?: string; user?: string; role?: string; json?: boolean }) => {
       try {
@@ -645,9 +646,10 @@ function registerAuthRoles(auth: Command): void {
           cursor = page.next_cursor ?? undefined;
         } while (cursor);
         if (opts.json) { printJson({ items, declared_roles: declared }); return; }
+        info(dim('Explicit grants only. Roles from verified email domains are excluded.'));
         if (!items.length) {
           info(declared.length
-            ? `No app roles granted yet. Declared roles: ${declared.join(', ')}. Grant one: ${cliInvocation()} auth roles grant <user> <role>`
+            ? `No matching grants. Declared roles: ${declared.join(', ')}`
             : 'This project declares no app roles. Add appRoles to db/schema.ts and deploy.');
           return;
         }

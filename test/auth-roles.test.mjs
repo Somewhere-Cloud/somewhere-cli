@@ -90,7 +90,7 @@ test('grant by user id uses user_id; a repeat is reported as already held; --jso
   });
 });
 
-test('revoke: POST /auth/app-roles/revoke; revoked:false says nothing changed', async () => {
+test('revoke: POST /auth/app-roles/revoke; both outcomes distinguish explicit grants from domain access', async () => {
   let n = 0;
   await withServer(async (req, res) => {
     await readBody(req);
@@ -100,14 +100,17 @@ test('revoke: POST /auth/app-roles/revoke; revoked:false says nothing changed', 
     const env = { HOME: home({ token: 'smt_fixture' }), SOMEWHERE_CONFIG_DIR: `${home({ token: 'smt_fixture' })}/.somewhere`, SOMEWHERE_API_URL: base };
     const a = await run(['auth', 'roles', 'revoke', 'ann@example.test', 'staff', '-p', 'my-app'], { env });
     assert.equal(a.status, 0, a.stderr);
-    assert.match(a.stdout, /no longer holds the staff role/);
+    assert.match(a.stdout, /removed.*explicit.*staff/i);
+    assert.match(a.stdout, /verified.*domain/i);
+    assert.doesNotMatch(a.stdout, /no longer holds/i);
     const b = await run(['auth', 'roles', 'revoke', 'ann@example.test', 'staff', '-p', 'my-app'], { env });
     assert.equal(b.status, 0, b.stderr);
-    assert.match(b.stdout, /did not hold the staff role; nothing changed/);
+    assert.match(b.stdout, /no explicit.*staff/i);
+    assert.match(b.stdout, /verified.*domain/i);
   });
 });
 
-test('list: GET /auth/app-roles with filters, follows next_cursor, prints every holder and the declared roles', async () => {
+test('list: GET /auth/app-roles with filters, follows next_cursor, prints explicit grants and the declared roles', async () => {
   const urls = [];
   await withServer(async (req, res) => {
     urls.push(req.url);
@@ -129,6 +132,8 @@ test('list: GET /auth/app-roles with filters, follows next_cursor, prints every 
     assert.match(r.stdout, /ann@example\.test \(unverified\)/);
     assert.match(r.stdout, /bob@example\.test/);
     assert.match(r.stdout, /Declared roles: staff/);
+    assert.match(r.stdout, /explicit grants/i);
+    assert.match(r.stdout, /verified.*domain/i);
   });
 });
 

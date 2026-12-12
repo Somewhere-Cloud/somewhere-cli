@@ -183,7 +183,7 @@ test('cron create uses the linked project and explicit project overrides it', as
     const inferred = await run(['cron', 'create', '0 9 * * *', '/api/tick'], env, project);
     assert.equal(inferred.status, 0, inferred.stderr);
     assert.match(inferred.stdout, /somewhere cron run cron_new --project linked-project --wait/);
-    assert.match(inferred.stdout, /Run it now; do not wait for its scheduled time/);
+    assert.match(inferred.stdout, /manual run.*production/i);
     const explicit = await run(['cron', 'create', '0 9 * * *', '/api/tick', '-p', 'explicit-project'], env, project);
     assert.equal(explicit.status, 0, explicit.stderr);
     assert.match(explicit.stdout, /somewhere cron run cron_new --project explicit-project --wait/);
@@ -232,16 +232,22 @@ test('cron create points to a runnable immediate check only when it received a t
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /--wait/);
 
-    receipt = { runs_if_active_30d: null };
+    const disabled = await run([...args, '--disabled'], env);
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.match(disabled.stdout, /requests 30 runs in the next 30 days/);
+    assert.match(disabled.stdout, /schedule is disabled/i);
+    assert.doesNotMatch(disabled.stdout, /cron run|Run it now/);
+    receipt = { cron_id: 'cron_new', runs_if_active_30d: null };
     const unknown = await run([...args, '--disabled'], env);
     assert.equal(unknown.status, 0, unknown.stderr);
     assert.match(unknown.stdout, /30-day run estimate is unavailable/);
+    assert.doesNotMatch(unknown.stdout, /cron run|Run it now/);
     receipt = {};
     const missing = await run(args, env);
     assert.equal(missing.status, 0, missing.stderr);
     assert.doesNotMatch(missing.stdout, /cron run/);
   });
-  assert.deepEqual(calls, ['cron_create', 'cron_create', 'cron_create'], 'create only suggests a run');
+  assert.deepEqual(calls, Array(4).fill('cron_create'), 'create never runs the handler');
 });
 
 //  item 3: `cron list` labelled every schedule UTC and `cron update

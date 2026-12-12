@@ -73,7 +73,7 @@ function server({ prestart = 'held' } = {}) {
         deployArrived();
         const parsed = JSON.parse(body);
         if (parsed.dry_run) { sendJson(res, 200, { ok: true, data: { dry_run: true, added: [], removed: [], modified: [], unchanged: 1 } }); return; }
-        sendJson(res, 200, { ok: true, data: { version: 4, files: 1, url: 'https://prestart-site.somewhere.site', has_functions: false, release_id: 'rel_live_4', active_release_id: 'rel_live_4' } });
+        sendJson(res, 200, { ok: true, data: { project_id: UUID, release_publish: true, version: 4, files: 1, url: 'https://prestart-site.somewhere.site', has_functions: false, release_id: 'rel_live_4', active_release_id: 'rel_live_4' } });
         return;
       }
       sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
@@ -138,5 +138,28 @@ test('--dry-run sends no prestart (nothing compiles)', async () => {
   await withServer(srv.handler, async (apiUrl) => {
     await run(['deploy', '--dry-run', '--json'], { cwd: f.dir, env: env(f, apiUrl) });
     assert.deepEqual(srv.prestarts, []);
+  });
+});
+
+test('only a confirmed full repeat defers warm-up and every deploy still reaches intake', async () => {
+  const f = fixture();
+  const srv = server();
+  await withServer(srv.handler, async apiUrl => {
+    const publish = async (...args) => {
+      const r = await run(['deploy', '--json', ...args], {cwd:f.dir, env:env(f, apiUrl)});
+      assert.equal(r.status, 0, r.stderr + r.stdout);
+    };
+    await publish();
+    await publish();
+    await publish();
+    assert.equal(srv.prestarts.length, 1);
+    await publish('--scope', 'static');
+    await publish();
+    assert.equal(srv.prestarts.length, 3);
+    writeFileSync(join(f.dir, 'index.html'), '<p>updated</p>');
+    await publish();
+    await publish('--force', '--yes');
+    assert.equal(srv.prestarts.length, 5);
+    assert.equal(srv.log.filter(row => row.req === 'POST /v1/deploy').length, 7);
   });
 });

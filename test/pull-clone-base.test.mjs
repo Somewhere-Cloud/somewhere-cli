@@ -122,3 +122,34 @@ test('pull in a clone when the base list cannot be read says so and compares wit
     assert.ok(!existsSync(join(app, '.somewhere/base-files.json')));
   });
 });
+
+for (const mode of ['kept', 'conflict', 'no hashes']) {
+  test('pull after a scoped deploy protects unsent source (' + mode + ')', async () => {
+    await fixture(async ({app, env, state}) => {
+      await cloneAtV1(app, env);
+      mkdirSync(join(app, '.somewhere'));
+      const ledger = join(app, '.somewhere/base-files.json');
+      writeFileSync(ledger, JSON.stringify({project_id:'proj_clone', release_id:'rel_v1', files:{}, partial:true}));
+      const local = 'export const value = 17; // unsent edit\n';
+      writeFileSync(join(app, 'src/value.ts'), local);
+      const live = moveLiveToV2(state);
+      if (mode === 'conflict') live.static_files['src/value.ts'] = 'export const value = 20;\n';
+      state.hashesAvailable = mode !== 'no hashes';
+      const pulled = await run(['pull','proj_clone'], app, env);
+      assert.deepEqual(state.hashReads, [['proj_clone','rel_v1']]);
+      assert.equal(readFileSync(join(app, 'src/value.ts'), 'utf8'), local);
+      const base = JSON.parse(readFileSync(ledger, 'utf8'));
+      if (mode === 'kept') {
+        assert.equal(pulled.status, 0, pulled.output);
+        assert.equal(base.release_id, 'rel_v2');
+        assert.equal(base.partial, undefined);
+        assert.equal(base.files['src/value.ts'], sha(v1.static_files['src/value.ts']));
+      } else {
+        assert.equal(pulled.status, 1, pulled.output);
+        assert.match(pulled.output, mode === 'conflict' ? /changed both/ : /no saved base/);
+        assert.equal(base.release_id, 'rel_v1');
+        assert.equal(readFileSync(join(app,'index.html'),'utf8'), v1.static_files['index.html']);
+      }
+    });
+  });
+}

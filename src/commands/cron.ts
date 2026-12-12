@@ -505,6 +505,11 @@ function printCronMutation(verb: string, value: unknown): void {
       ? data.cron_id
       : null;
   success(`${verb}${id ? ` ${id}` : ''}.`);
+  if (!isRecord(data) || !('runs_if_active_30d' in data)) return;
+  const runs = data.runs_if_active_30d;
+  console.log(dim(typeof runs === 'number'
+    ? `If enabled on a deployed app, this schedule requests ${runs.toLocaleString('en-US')} runs in the next 30 days.`
+    : 'The 30-day run estimate is unavailable.'));
 }
 
 /** `cron run <task> --preview`: the task's handler and payload, once, in this folder's open preview, through the
@@ -599,7 +604,7 @@ export function registerCron(program: Command): void {
 
   cron
     .command('run [cron-id-or-name]')
-    .description('Run a scheduled task now without changing its schedule; omit the name when your project has exactly one task')
+    .description('Run a scheduled task now without changing its schedule. The default runs production work even when the schedule is disabled. Omit the name when your project has exactly one task.')
     .option('-p, --project <project>', 'Project slug or ID used to resolve a task name; defaults to the linked project')
     .option('--wait', 'Wait for the queued job to finish and print its result; exits non-zero on failure or timeout')
     .option('--preview', 'Run the task\'s handler and payload once in this folder\'s open preview instead (its code, data, files and mail); the production schedule never changes')
@@ -608,8 +613,8 @@ export function registerCron(program: Command): void {
     .option('--json', 'Print the complete response as JSON')
     .addHelpText(
       'after',
-      '\nWithout --wait the command returns as soon as the job is queued; the task has not run yet,\n'
-        + 'so anything it writes may not be visible for a few seconds. Pass --wait before reading its effects.\n',
+      '\nWithout --wait the command reports queue admission. Pass --wait to see the result.\n'
+        + 'A timeout stops waiting. Check run history before starting another job.\n',
     )
     .action(async (target: string | undefined, opts: CronRunOptions) => {
       let queued = false;
@@ -751,7 +756,8 @@ export function registerCron(program: Command): void {
   cron
     .command('create <schedule> <handler>')
     .description('Create a scheduled trigger (5-field cron expression, read in UTC unless --timezone says otherwise)')
-    .addHelpText('after', '\nHandler is a deployed route such as /api/tick, not a source filename such as api/tick.js.\n')
+    .addHelpText('after', '\nHandler is a deployed route such as /api/tick, not a source filename such as api/tick.js.\n'
+      + 'For refreshes, consider a webhook or a cached read. Use --disabled to see the 30-day run estimate before enabling the schedule.\n')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option(
       '--timezone <iana>',

@@ -228,10 +228,13 @@ test('deploy-check help distinguishes compile-only mode from explicit --run exec
   const help = command.helpInformation();
   assert.match(help, /no\s+deploy, promote, or runtime request/);
   assert.match(help, /does not exercise functions,\s+auth, data access, or browser flows/);
-  assert.match(help, /--run <path>[\s\S]+Check one handler from collected function source\s+\(default\s+GET\)/);
-  assert.match(help, /static\/client files are not checked/i);
-  assert.match(help, /no\s+database\s+and\s+no\s+network\s+access,\s+so\s+database\s+calls\s+are\s+refused/);
-  assert.match(help, /can\s+write\s+data\s+or\s+call\s+services/);
+  const runHelp = help.slice(help.indexOf('--run <path>', help.indexOf('Options:'))).replace(/\s+/g, ' ');
+  assert.match(runHelp, /one handler.*default GET/i);
+  assert.match(runHelp, /linked project or --project/);
+  assert.match(runHelp, /static\/client files are not checked/i);
+  assert.match(runHelp, /no database, outbound HTTP or rate-limit evaluation/i);
+  assert.doesNotMatch(runHelp, /can write data or call services|development database/i);
+  assert.match(runHelp, /preview.*managed writes/);
   assert.match(help, /Exits\s+nonzero\s+for\s+handler\s+preparation\s+errors,\s+handler\s+errors,\s+and\s+HTTP\s+4xx\/5xx/);
   assert.doesNotMatch(help, /safe to deploy|oracle/i);
 });

@@ -41,3 +41,35 @@ test('preview help lists --once and the link subcommand; browser help lists --cl
   assert.match(browser, /end after 5 min idle or 10 min in total/);
   assert.match(browser, /--url only sets where a NEW session starts/);
 });
+
+test('test help distinguishes live work, saved results and preview targets', () => {
+  const text = help('test');
+  assert.match(text, /live app/i);
+  assert.match(text, /write live data/i);
+  assert.match(text, /run schedules/i);
+  assert.match(text, /access_check.*GET \/v1\/deploy\/log/);
+  assert.match(text, /--preview.*Playwright.*scripts.*external services/i);
+  assert.doesNotMatch(text, /production is never touched/i);
+});
+
+test('mixed data projects can discover both exports', () => {
+  const dump = help('db', 'dump');
+  assert.match(dump, /one database/i);
+  assert.match(dump, /--plane raw/);
+  assert.match(dump, /--plane managed/);
+  assert.doesNotMatch(dump, /every row/i);
+});
+
+test('manual and preview jobs distinguish production from external calls', () => {
+  const manual = help('cron', 'run');
+  assert.match(manual, /production.*disabled/i);
+  assert.match(manual, /--preview/);
+  assert.match(manual, /timeout.*(history|runs)/i);
+  assert.match(help('preview', 'run-job'), /external.*(real|live)/i);
+});
+
+test('GitHub connection help covers committed files and retained handlers', () => {
+  const connect = help('git', 'connect');
+  assert.match(connect, /committed.*\.somewhereignore/);
+  assert.match(connect, /function.*live/i);
+});

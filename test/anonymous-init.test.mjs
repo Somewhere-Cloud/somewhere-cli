@@ -69,6 +69,10 @@ for (const selection of [[], ['--template', 'minimal'], ['--features', 'private-
     assert.equal(existsSync(join(result.cwd, 'install-called')), true);
     assert.equal(existsSync(join(result.base, '.claude.json')), false);
     assertInitGuidance(result, body.hooks);
+    const guide = readFileSync(join(result.cwd, 'AGENTS.md'), 'utf8');
+    assert.match(guide, /webhook/i);
+    assert.match(guide, /without visitors/i);
+    assert.match(guide, /somewhere docs cron/);
     const collected = collectFiles(result.cwd);
     assert.ok(Object.keys(collected.files).every(path => !/^\.(claude|codex|cursor)\//.test(path)), 'hook configs are never deployed');
     assert.ok(collected.files['index.html']); assert.ok(Object.keys(collected.files).some(p => p.endsWith('.tsx')));

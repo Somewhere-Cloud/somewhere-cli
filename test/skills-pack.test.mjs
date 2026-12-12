@@ -94,6 +94,10 @@ test('init on an empty directory writes the pack, links it for Claude, and pins 
   writeInitScaffold(dir, createGreenTemplate());
   const result = await writeInitSkills(dir);
   assert.equal(result.version, BUNDLED_SKILLS_PACK.version);
+  const refresh = readFileSync(join(dir, '.agents/skills/realtime-and-background/SKILL.md'), 'utf8');
+  assert.match(refresh, /webhook/i);
+  assert.match(refresh, /runs_if_active_30d/);
+  assert.match(refresh, /cron_create\(/);
   for (const name of NAMES) {
     const file = join(dir, '.agents/skills', name, 'SKILL.md');
     assert.ok(existsSync(file), `${name} written`);

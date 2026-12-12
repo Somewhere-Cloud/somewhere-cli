@@ -218,7 +218,7 @@ export function registerGit(program: Command) {
 
   git
     .command('connect [repo]')
-    .description('Connect a repository, deploy HEAD now, and deploy future pushes')
+    .description('Connect a repository, deploy HEAD now, and deploy future pushes. GitHub sync checks committed files without applying .somewhereignore or .gitignore. A function removed from Git can stay live. Check the deployed files after sync.')
     .option('-p, --project <id-or-slug>', 'Project ID or slug (defaults to .somewhere.json)')
     .option('-b, --branch <branch>', 'Branch to deploy (defaults to the repository default branch)')
     .option('--root <directory>', 'Repository subdirectory to deploy')

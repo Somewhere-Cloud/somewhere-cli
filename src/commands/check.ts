@@ -320,7 +320,7 @@ export function registerCheck(program: Command) {
     .option('--project <ref>', 'Project to check against (defaults to the linked project).')
     .option(
       '--run <path>',
-      'Check one handler from collected function source (default GET) without deploying. Once the project is deployed, or when your plan does not include preview, the handler runs with no database and no network access, so database calls are refused; otherwise it runs against the development database and can write data or call services. Static/client files are not checked. Exits nonzero for handler preparation errors, handler errors, and HTTP 4xx/5xx.',
+      'Run one handler from this folder without deploying (default GET). Requires a linked project or --project. No database, outbound HTTP or rate-limit evaluation. Use a saved preview to test managed writes. Static/client files are not checked. Exits nonzero for handler preparation errors, handler errors, and HTTP 4xx/5xx.',
     )
     .option('-X, --method <method>', 'HTTP method for --run (default GET).')
     .option('-d, --body <json>', 'Request body for --run.')

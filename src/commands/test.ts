@@ -14,11 +14,11 @@ import { TEST_PREVIEW_ENV } from '../lib/test-preview-env.js';
 
 export function registerTest(program: Command): void {
   program.command('test [files...]')
-    .description("Run the deployed app's checks: your check lists in checks/*.json (requests as named test users the platform makes), saved browser flows, and the platform's own access and page checks. Prints PASS or FAIL per step with the request ID. A named file runs that script; a named folder runs every .mjs and .cjs script in it.")
-    .option('--preview', 'Test this folder\'s open preview (its own users, data copy and captured mail), pinned to the version saved when the run starts. Production is never touched.')
+    .description("Run app checks. The default target is the live app. Without file arguments, Playwright specs take priority over hosted checks. A named file runs that script and a named folder runs its .mjs and .cjs scripts.")
+    .option('--preview', 'Target this folder\'s open preview. With no filename, run Playwright specs if present, otherwise test scripts. Hosted check lists are skipped. Hard-coded URLs and external services can still receive real requests.')
     .option('--workers <count>', 'Parallel workers', '5')
-    .option('--again', 'Start a fresh run of the checks on the live release instead of reading the result of the last deploy\'s run')
-    .option('--only <check>', 'Run just access, crawl, or one saved check, e.g. checks/add-note.json. --only access prints, per declared table, what a signed-in stranger and a signed-out visitor could read, create, update and delete against the schema; it reads the live release\'s after-deploy run unless --again')
+    .option('--again', 'Start fresh hosted checks on the live release, even when saved results are available.')
+    .option('--only <check>', 'Run access, crawl, or one saved list such as checks/add-note.json. --only access shows what a signed-in stranger and a signed-out visitor can do on each declared table. It uses a complete saved access result when available, or runs the access check now. --again always requests a fresh check.')
     .option('--failed', 'Rerun what failed last time: each failed tests/*.mjs or *.cjs script, all its checks (specs: only the failed tests)')
     .option('--fail-fast', 'Stop app-check scripts at their first failed check')
     .option('--grep <name>', 'Filter test names (subset)')
@@ -26,7 +26,7 @@ export function registerTest(program: Command): void {
     .option('--phone', 'Run every test again in a 390x844 phone viewport ([phone] in results)')
     .option('--json', 'Print structured results')
     .option('--verbose', 'Also print where the full result file is when everything passed')
-    .addHelpText('after', '\nWrite what to prove as a check list in checks/<name>.json: {"users": ["alice", "bob"], "steps": [{"as": "bob", "delete": "/api/tasks/{task}", "expect": 403}]}. The platform runs every checks/*.json after each deploy and `somewhere test` reads the latest result; --again starts a fresh run and --only checks/<name>.json runs one. See somewhere docs test. The last line of a platform run is JSON with outcome and counts.\n')
+    .addHelpText('after', '\nWrite what to prove as a check list in checks/<name>.json: {"users": ["alice", "bob"], "steps": [{"as": "bob", "delete": "/api/tasks/{task}", "expect": 403}]}. Hosted checks can run now when results are missing or a list was skipped after deploy. This can write live data and run schedules. To inspect saved results only, read access_check in GET /v1/deploy/log?project_id=<id>. Use --only checks/<name>.json to run one list. See somewhere docs test. The last line of a platform run is JSON with outcome and counts.\n')
     .action(async (named: string[], opts: { workers: string; again?: boolean; only?: string; failed?: boolean; failFast?: boolean; grep?: string; url?: string; json?: boolean; phone?: boolean; preview?: boolean; verbose?: boolean }) => {
       markProcessStart('cli');
       mark('cli:action');

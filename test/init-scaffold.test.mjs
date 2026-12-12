@@ -114,6 +114,12 @@ test('writer preflights every target and never partially overwrites a project', 
   assert.throws(() => readFileSync(join(dir, 'new.txt')), /ENOENT/);
 });
 
+function assertTestGuidance(guide) {
+  for (const command of ['tests/starter.mjs', 'npm test', 'somewhere test --preview', 'project_deploy_log', 'access_check']) {
+    assert.ok(guide.includes(command), `starter guide covers ${command}`);
+  }
+}
+
 test('minimal starter is a typed page, auth handler and test without sample data', () => {
   const { dir, result } = generateGreen();
   assert.deepEqual(result.created.sort(), [
@@ -166,11 +172,7 @@ test('minimal starter is a typed page, auth handler and test without sample data
   const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf8');
   assert.equal(agents, INIT_AGENTS_MD);
   assert.doesNotMatch(agents, /src\/(?:routes\.ts|auth\/hooks\.ts|config\.ts)/);
-  // The check list leads the testing guidance: one example, run by somewhere test and after every deploy.
-  assert.match(agents, /Prove the brief with the testing kit in `tests\/starter\.mjs`\. Put each new feature's checks in their own `tests\/<feature>\.mjs`[\s\S]*`npm test`[^.]*runs every `\.mjs` file in `tests\/` once[\s\S]*check lists saved in `checks\/`/);
-  assert.match(agents, /After every deploy the platform runs its own smoke check/);
-  // One way to test a preview: somewhere test --preview runs the starter's script too.
-  assert.match(agents, /test it with `somewhere test --preview`: it runs your `tests\/` files and any Playwright specs against the preview/);
+  assertTestGuidance(agents);
   assert.doesNotMatch(agents, /preview: true/);
   assert.match(agents, /app\.refuse\(\[outsider, app\.signedOut\]/);
   assert.match(agents, /preserve edits when a late response arrives/);
@@ -274,8 +276,7 @@ test('the starter teaches one way to test: tests/starter.mjs on the kit, no samp
     for (const id of ['note-title', 'note-save', 'note-item']) assert.match(board, new RegExp(`data-testid="${id}"`), `${ui}: board carries ${id}`);
     const guide = readFileSync(join(dir, 'AGENTS.md'), 'utf8');
     assert.doesNotMatch(guide, /"steps"|"actions"|add-a-note/, 'no check-list or browser-flow tutorial');
-    assert.match(guide, /check lists saved in `checks\/`; `somewhere test` shows the result/);
-    assert.match(guide, /For an app with real customers, open a preview/);
+    assertTestGuidance(guide);
     assert.match(guide, /Keep test IDs when restyling/);
   }
 });
@@ -531,8 +532,7 @@ test('one generated template consumes the SDK auth adapter and server data/files
   assert.doesNotMatch(guide, /node tests\/app-check\.mjs/, 'one way to run the tests');
   assert.doesNotMatch(guide, /You do not need a separate browser script/);
   assert.doesNotMatch(guide, /allow-type-errors/);
-  // What the platform checks after every deploy, and where a journey goes.
-  assert.match(guide, /Prove the brief with the testing kit in `tests\/starter\.mjs`\. Put each new feature's checks in their own `tests\/<feature>\.mjs`[\s\S]*`npm test`[^.]*runs every `\.mjs` file in `tests\/` once[\s\S]*check lists saved in `checks\/`/);
+  assertTestGuidance(guide);
   // One round trip for routine edits; a dry run first for removals and wider reads.
   assert.match(guide, /a routine edit needs no separate check first/);
   assert.match(guide, /If a later step fails, the answer says which version is live/);

@@ -225,6 +225,21 @@ test('an overdue next run says whether that occurrence has a recorded run', asyn
   });
 });
 
+test('cron runs keeps past jobs visible without reporting a missed run after ownership changes', async () => {
+  const home = credentialHome('sw-cron-runs-home-');
+  const blocked = cronRow({ blocked_reason: 'owner_changed', next_run_at: PAST });
+  await withFixture(fixture(blocked, [scheduledJob, manualJob], []), async (url) => {
+    const out = await run(['cron', 'runs', 'cron_digest'], {
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url,
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /blocked .*owner changed/i);
+    assert.match(out.stdout, /job_sched/);
+    assert.match(out.stdout, /job_manual/);
+    assert.doesNotMatch(out.stdout, /overdue|No matching run/i);
+  });
+});
+
 test('cron list shows the next run, marks a past one overdue, and a disabled trigger paused', async () => {
   const home = credentialHome('sw-cron-runs-home-');
   let out;
@@ -232,6 +247,7 @@ test('cron list shows the next run, marks a past one overdue, and a disabled tri
     cronRow({ cron_id: 'cron_future' }),
     cronRow({ cron_id: 'cron_past', next_run_at: PAST }),
     cronRow({ cron_id: 'cron_off', enabled: false, next_run_at: PAST }),
+    cronRow({ cron_id: 'cron_old', blocked_reason: 'owner_changed', next_run_at: PAST }),
   ] }), async (url) => {
     out = await run(['cron', 'list', '--project', 'platform'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
   });
@@ -242,6 +258,8 @@ test('cron list shows the next run, marks a past one overdue, and a disabled tri
   assert.match(line('cron_past'), /2020-01-01T00:05:00Z \(overdue\)/);
   assert.match(line('cron_off'), /paused\s*$/);
   assert.doesNotMatch(line('cron_off'), /overdue/);
+  assert.match(line('cron_old'), /owner changed/i);
+  assert.doesNotMatch(line('cron_old'), /overdue|2020-/);
 });
 
 test('cron runs rejects an invalid --limit before calling the platform', async () => {

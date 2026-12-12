@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.238
+
+- When a schedule still belongs to a previous owner, `cron list`, `cron runs` and `cron update` show why it is blocked. `cron runs --wait-next` reports the ownership change immediately.
+
 ## 0.38.237
 
 - Local typechecking recognizes a paid booking that lost its slot, the number of transactions omitted from a page and a push send that stopped early.

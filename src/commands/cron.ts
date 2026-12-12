@@ -219,9 +219,14 @@ interface ScheduledObservation {
   job: JobView | null;
 }
 
+const OWNER_CHANGED_MESSAGE = 'This schedule belongs to a previous owner and remains blocked. Review the handler and payload with the current owner before replacing it.';
+
 function observedCronConfig(cron: CronRow & { cron_id: string }): string {
   if (typeof cron.schedule !== 'string' || typeof cron.handler !== 'string' || typeof cron.enabled !== 'boolean') {
     throw new Error('CRON_NOT_FOUND: The schedule could not be read; no scheduled run can be observed.');
+  }
+  if (cron.blocked_reason === 'owner_changed') {
+    throw new Error(`PROJECT_OWNER_CHANGED: ${OWNER_CHANGED_MESSAGE}`);
   }
   if (!cron.enabled) throw new Error('CRON_DISABLED: The schedule is disabled; waiting stopped.');
   // next_run_at and last-run fields advance during normal dispatch, not configuration changes.
@@ -440,6 +445,7 @@ async function findCronRow(target: string, explicit: string | undefined, signal?
  *  enabled trigger is overdue: the schedule has not advanced it yet. Whether a
  *  run was recorded for it is only known from the run history (`cron runs`). */
 export function nextRunLabel(row: Record<string, unknown>, now = Date.now()): string {
+  if (row.blocked_reason === 'owner_changed') return 'blocked (owner changed)';
   if (row.enabled === false) return 'paused';
   if (typeof row.next_run_at !== 'string' || !row.next_run_at) return '—';
   const shown = isoSeconds(row.next_run_at);
@@ -447,7 +453,7 @@ export function nextRunLabel(row: Record<string, unknown>, now = Date.now()): st
 }
 
 function isOverdue(row: Record<string, unknown>, now: number): boolean {
-  if (row.enabled === false || typeof row.next_run_at !== 'string') return false;
+  if (row.blocked_reason === 'owner_changed' || row.enabled === false || typeof row.next_run_at !== 'string') return false;
   const at = Date.parse(row.next_run_at);
   return Number.isFinite(at) && at <= now;
 }
@@ -505,7 +511,12 @@ function printCronMutation(verb: string, value: unknown): void {
       ? data.cron_id
       : null;
   success(`${verb}${id ? ` ${id}` : ''}.`);
-  if (!isRecord(data) || !('runs_if_active_30d' in data)) return;
+  if (!isRecord(data)) return;
+  if (data.blocked_reason === 'owner_changed') {
+    console.log(dim(OWNER_CHANGED_MESSAGE));
+    return;
+  }
+  if (!('runs_if_active_30d' in data)) return;
   const runs = data.runs_if_active_30d;
   console.log(dim(typeof runs === 'number'
     ? `If enabled on a deployed app, this schedule requests ${runs.toLocaleString('en-US')} runs in the next 30 days.`

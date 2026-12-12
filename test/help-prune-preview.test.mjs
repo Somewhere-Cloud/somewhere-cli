@@ -41,3 +41,13 @@ test('preview help lists --once and the link subcommand; browser help lists --cl
   assert.match(browser, /end after 5 min idle or 10 min in total/);
   assert.match(browser, /--url only sets where a NEW session starts/);
 });
+
+test('test help distinguishes live work, saved results and preview targets', () => {
+  const text = help('test');
+  assert.match(text, /live app/i);
+  assert.match(text, /write live data/i);
+  assert.match(text, /run schedules/i);
+  assert.match(text, /access_check.*GET \/v1\/deploy\/log/);
+  assert.match(text, /--preview.*Playwright.*scripts.*external services/i);
+  assert.doesNotMatch(text, /production is never touched/i);
+});

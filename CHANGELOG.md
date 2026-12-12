@@ -3,6 +3,7 @@
 ## 0.38.235
 
 - New projects explain when to use a webhook, a cached read or a schedule.
+- Help for `test`, `preview` and `deploy-check --run` explains which checks can write live data, which use preview data and which run without a database.
 - `somewhere cron create` and `somewhere cron update` show how many runs to expect over the next 30 days. Create a schedule with `--disabled` to see the estimate before it runs.
 
 ## 0.38.234

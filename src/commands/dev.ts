@@ -326,23 +326,16 @@ export function registerPreview(program: Command) {
   const preview = program
     .command('preview')
     .description(
-      'Run your app on the platform instead of your machine. Every save goes to a private URL, '
-        + 'reachable only by you until you share the link. The build is the one production would get; '
-        + 'the database starts as a separate copy of your production data, so nothing you try here can '
-        + 'change production rows. Nothing your users see changes — production keeps serving what you last '
-        + 'promoted, until you promote a preview. Reach for this when you want your change running on the platform '
-        + 'against a copy of your data, or when your agent reaches the platform over MCP and cannot serve on localhost. '
-        + `A preview starts with no users: sign up in it, or add test users with \`${cliInvocation()} preview user-add\`; its sign-in `
-        + `mail is captured, never sent (\`${cliInvocation()} preview mail\`). Copied rows private to a production user are not visible `
-        + 'to new preview users. Server code can list the preview\'s users and set their roles (sw.auth.server), and '
-        + 'built-in teams work with the preview\'s own users (invitations are captured). '
-        + `Test it with \`${cliInvocation()} test --preview\`: it runs your tests/*.mjs scripts (the starter's tests/starter.mjs) and Playwright specs against the preview. `
-        + 'Schedules, rooms, saved AI conversations and AI user memory run on the live app; other AI calls run in the preview '
-        + 'and count toward the same monthly AI cap '
-        + `(${cliInvocation()} docs dev-environments lists what runs in production). `
-        + 'It continues the preview this folder opened while that is open; --new opens a fresh one. '
-        + 'The plans that include it are listed at https://somewhere.cloud/pricing; '
-        + `\`${cliInvocation()} dev\` provides frontend hot reload against the deployed backend.`,
+      'Run the frontend and functions together at a private URL. Every plan includes previews for signed-in accounts. See https://somewhere.cloud/pricing for limits. '
+        + 'A preview starts with its own users and a separate copy of managed data. Use test credentials for outside services, since HTTP requests can have real effects. '
+        + 'The CLI starts from a published release. --publish-first publishes this folder to production. '
+        + 'Use --once for one build, --watch to sync each save, or --new to open a separate session. '
+        + `Sign up in the preview or add test users with \`${cliInvocation()} preview user-add\`. Read captured sign-in mail with \`${cliInvocation()} preview mail\`. `
+        + 'New users cannot see rows private to a production user. '
+        + `\`${cliInvocation()} test --preview\` runs Playwright specs if present, otherwise test scripts. `
+        + `Preview schedules run only on demand with \`${cliInvocation()} cron run <name> --preview\`. AI calls count toward the monthly cap. `
+        + `See \`${cliInvocation()} docs dev-environments\` for supported services. `
+        + `\`${cliInvocation()} dev\` hot reloads only the frontend and calls the live backend.`,
     )
     .option('--project <id>', 'Override project ID')
     .option(

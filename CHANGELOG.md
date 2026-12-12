@@ -3,6 +3,7 @@
 ## 0.38.236
 
 - `somewhere cron create --disabled` shows the estimate and confirms the schedule is disabled. The help shows how to enable it and explains that a manual run executes in production.
+- The bundled guides cover private previews, cleanup after tests, and how to extend an existing schema or use the headless starter.
 
 ## 0.38.235
 

@@ -2,6 +2,7 @@
 
 ## 0.38.239
 
+- The setup guide for a copied app shows how to test a schedule in a preview before enabling it.
 - `deploy-check` includes source files above 5 MiB and names files that exceed its inline limit. With `--run`, only handler files count toward this check.
 
 ## 0.38.238

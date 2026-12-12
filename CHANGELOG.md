@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.240
+
+- `deploy`, `deploy-check` and `preview` stop before upload when two local files map to the same handler. The message names both files so you can choose which to keep.
+
 ## 0.38.239
 
 - The setup guide for a copied app shows how to test a schedule in a preview before enabling it.

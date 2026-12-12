@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.237
+
+- Local typechecking recognizes a paid booking that lost its slot, the number of transactions omitted from a page and a push send that stopped early.
+- The bundled scheduling guide explains how to find a schedule after losing the reply to a create request, so you can avoid creating it twice.
+
 ## 0.38.236
 
 - `somewhere cron create --disabled` shows the estimate and confirms the schedule is disabled. The help shows how to enable it and explains that a manual run executes in production.

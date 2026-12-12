@@ -27,6 +27,13 @@ Existing integer IDs stay integers. Declare composite uniqueness with \`unique: 
 - Render a view when the reads it depends on finish. Keep inputs disabled until their initial data and identity are ready, and preserve edits when a late response arrives.
 - Browser requests use same-origin cookies. For scripted writes with a cookie session, send the app's origin in the \`Origin\` header. Use the CLI test helper to send data endpoint calls with the deployed contract digest. For an update, use \`data(table, { operation: 'update', id, values: { title } })\`.
 
+### Refreshing data
+
+Use a webhook for change events, or refresh cached data on demand for readers with the same access.
+Schedule work that must happen without visitors. Choose the longest interval that keeps the
+result fresh and limit it to active hours. A job scheduled every minute requests 43,200 runs in
+30 days. Explain the cadence and projected runs to the owner. See \`somewhere docs cron\`.
+
 ### Run and verify
 
 Prove the brief with the testing kit in \`tests/starter.mjs\`. Put each new feature's checks in their own \`tests/<feature>.mjs\`, written the same way, and run just that file with \`somewhere test tests/<feature>.mjs\` while you work. At the end, \`npm test\` (from the app folder, after deploy) runs every \`.mjs\` file in \`tests/\` once. The kit needs no sign-up form, session code or browser launch:

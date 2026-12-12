@@ -505,6 +505,11 @@ function printCronMutation(verb: string, value: unknown): void {
       ? data.cron_id
       : null;
   success(`${verb}${id ? ` ${id}` : ''}.`);
+  if (!isRecord(data) || !('runs_if_active_30d' in data)) return;
+  const runs = data.runs_if_active_30d;
+  console.log(dim(typeof runs === 'number'
+    ? `If enabled on a deployed app, this schedule requests ${runs.toLocaleString('en-US')} runs in the next 30 days.`
+    : 'The 30-day run estimate is unavailable.'));
 }
 
 /** `cron run <task> --preview`: the task's handler and payload, once, in this folder's open preview, through the
@@ -751,7 +756,8 @@ export function registerCron(program: Command): void {
   cron
     .command('create <schedule> <handler>')
     .description('Create a scheduled trigger (5-field cron expression, read in UTC unless --timezone says otherwise)')
-    .addHelpText('after', '\nHandler is a deployed route such as /api/tick, not a source filename such as api/tick.js.\n')
+    .addHelpText('after', '\nHandler is a deployed route such as /api/tick, not a source filename such as api/tick.js.\n'
+      + 'For refreshes, consider a webhook or a cached read. Use --disabled to see the 30-day run estimate before enabling the schedule.\n')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option(
       '--timezone <iana>',

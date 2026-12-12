@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.235
+
+- New projects explain when to use a webhook, a cached read or a schedule.
+- `somewhere cron create` and `somewhere cron update` show how many runs to expect over the next 30 days. Create a schedule with `--disabled` to see the estimate before it runs.
+
 ## 0.38.234
 
 - Refreshes the schema and typechecking contract to 76.

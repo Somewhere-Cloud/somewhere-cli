@@ -95,6 +95,7 @@ test('cron create --help documents the timezone flag, its IANA example, and the 
   assert.match(help.stdout, /--timezone <iana>/);
   assert.match(help.stdout, /America\/Los_Angeles/);
   assert.match(help.stdout, /Omit for UTC/);
+  assert.match(help.stdout, /webhook.*--disabled.*30-day run estimate/);
   // The old copy called every expression UTC full stop, which is what hid the flag.
   assert.doesNotMatch(help.stdout, /5-field UTC cron expression/);
 });
@@ -215,7 +216,7 @@ test('cron creation leaves JSON unchanged and never queues a run', async () => {
 test('cron create points to a runnable immediate check only when it received a trigger ID', async () => {
   const home = credentialHome('sw-cron-immediate-');
   const calls = [];
-  let receipt = { cron_id: 'cron_new' };
+  let receipt = { cron_id: 'cron_new', runs_if_active_30d: 30 };
   await withFixture((params) => {
     calls.push(params.name);
     return toolSuccess(receipt);
@@ -224,18 +225,23 @@ test('cron create points to a runnable immediate check only when it received a t
     const args = ['cron', 'create', '0 9 * * *', '/api/tick', '--project', 'platform'];
     const result = await run(args, env);
     assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /requests 30 runs in the next 30 days/);
     const suggestion = result.stdout.match(/^  somewhere (cron run cron_new --project platform --wait)$/m);
     assert.ok(suggestion, result.stdout);
     const help = await run([...suggestion[1].split(' '), '--help'], env);
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, /--wait/);
 
+    receipt = { runs_if_active_30d: null };
+    const unknown = await run([...args, '--disabled'], env);
+    assert.equal(unknown.status, 0, unknown.stderr);
+    assert.match(unknown.stdout, /30-day run estimate is unavailable/);
     receipt = {};
     const missing = await run(args, env);
     assert.equal(missing.status, 0, missing.stderr);
     assert.doesNotMatch(missing.stdout, /cron run/);
   });
-  assert.deepEqual(calls, ['cron_create', 'cron_create'], 'create only suggests a run');
+  assert.deepEqual(calls, ['cron_create', 'cron_create', 'cron_create'], 'create only suggests a run');
 });
 
 //  item 3: `cron list` labelled every schedule UTC and `cron update

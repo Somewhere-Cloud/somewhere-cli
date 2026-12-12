@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.241
+
+- After a scoped deploy, the next full deploy checks files you left out. Pull compares local edits with the published release.
+- When local type checking fails, `deploy --json` returns one JSON result with the diagnostics.
+- Repeating a full deploy with unchanged files skips an early compiler start. The platform still checks the upload and builds when needed.
+
 ## 0.38.240
 
 - `deploy`, `deploy-check` and `preview` stop before upload when two local files map to the same handler. The message names both files so you can choose which to keep.

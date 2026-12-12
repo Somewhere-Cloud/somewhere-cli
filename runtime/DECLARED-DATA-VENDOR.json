@@ -1,8 +1,8 @@
 {
-  "source_commit": "b31ce052d64e46a6c7381e0e454c1098de14a035",
+  "source_commit": "6d438c934b125592db0e7d4e974985e48fefa730",
   "esbuild": "0.24.0",
   "source_files": {
-    "shared/app-model-catalog.ts": "4fb7f649ffa65d772d3701c66ca6c88e5712d299b1daad954ec553726c32f595",
+    "shared/app-model-catalog.ts": "4e9bfd9465e0f4b0201303eee93bf92487e7bede69126d9ba16ec6afc7176020",
     "shared/cloud-dev-entitlement.ts": "25c1c8d08201821ff9ccf446fde87087f67b232f5d00a41713c3f4d89e6b7560",
     "shared/d1-region.ts": "71cda96cfead241b4f4e35b8cd6b1d8e577f072257e91a8dbe0deaa1b142b378",
     "shared/d1-session.ts": "750d0441981bcb49b6f74993d93a09384bd7b081646026a0f5a2e39269554aad",
@@ -11,13 +11,13 @@
     "shared/transient-read.ts": "c8887ae98ea241e7c8f53103f47c9ec4abe6c64ba4ce524289496a69beb7ae98",
     "shared/types/placeholder-identity.ts": "089a46e2474a21193d3611eddd9c94b6bbe62441b3039ed80fc8499bada447ca",
     "worker/containers/compile/checker-contract.cjs": "11229d1a8339e4a1a4b9554c5b2247075fce2d7125fed86a9cc22339a6ea5fec",
-    "worker/containers/compile/consumer-contract.cjs": "d9fbcb6df6c81bf93ba4321493f2f41234dbb76deacdec8c4acc84c0a8a855bc",
+    "worker/containers/compile/consumer-contract.cjs": "0a6cccd877884a7a2becaadb36b56d11511d528bb0186a68059b0a8a5b338a1a",
     "worker/containers/compile/declared-data-contract.cjs": "c9c516f893da087c77578961c300b525047d2eff4682f8bbbb79ddcb1b9252e4",
     "worker/containers/compile/endpoint-body-types.cjs": "c0a68a993b7646d132e2ff0d02aa2b30549e7fa23ec626a264167fac880760a7",
     "worker/containers/compile/generated-declarations-render.cjs": "7ffdb34645cc9eccac6eba39dc86b646a41c4de8a1a038d2b5b46f42df9f1157",
     "worker/containers/compile/generated-declarations.cjs": "6e9902e054c5c784fd9b3c3fafc1869e79954100a45014e1132247cd82833ec4",
     "worker/containers/compile/groups-types.cjs": "bea1cd02a84144d2cf2dee2fbb006a6311ca3db20ecf720c03f7ba4b408fe3f0",
-    "worker/containers/compile/runtime-types.cjs": "17e10e8a23a8a4fe14958c2ae961bcd11f06a6cb96b8d206638198339ac1f599",
+    "worker/containers/compile/runtime-types.cjs": "4f5844406ec296484818db4989f3f63c9df2a1493a494492d959e17654da0ce8",
     "worker/containers/compile/schema-types.cjs": "9867b517f89462a717b4c12ebf81e8cdf83b690e9ed6c21b28f245ed620b1ef4",
     "worker/containers/compile/typed-data.cjs": "b35c86f90e7ed4d09c00f6fd794ae6991665a99f37121d6db1cb2027fad386b3",
     "worker/containers/compile/typed-files.cjs": "f2568567a53994575ede91f9a0839965e64f94eb92ae11315650189b6de0f79c",
@@ -85,5 +85,5 @@
     "worker/src/utils/telegram.ts": "9aaaa2597c366da1eeee9e2252e9b73e611ea97ed9558f7e07e694d9b393f053",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "e0c160f45b723d32903871cddd67b7d53d125a923cc6f6edd81338a892c5cc13"
+  "sha256": "dcd353a749fed3f76def53278fd8f07244228db7223c6caeb7622ca3e07a78d0"
 }

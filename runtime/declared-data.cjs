@@ -2007,6 +2007,8 @@ interface SomewherePaymentsTransaction {
 }
 interface SomewherePaymentsTransactionsResult {
   transactions: SomewherePaymentsTransaction[];
+  // Charges omitted from this page because project ownership could not be checked.
+  partial: number;
   has_more: boolean;
   next_cursor: string | null;
   stripe_mode: SomewherePaymentsStripeMode;
@@ -2083,6 +2085,19 @@ interface SomewherePaymentSubscriptionState {
 }
 type SomewherePaymentNotice =
   | { id: string; type: 'subscription.activated' | 'subscription.updated' | 'subscription.canceled'; subscription: SomewherePaymentSubscriptionState }
+  | { id: string; type: 'payment.reservation_not_confirmed'; payment: {
+      project_id: string;
+      mode: SomewherePaymentsStripeMode;
+      status: 'reservation_not_confirmed';
+      reason: string;
+      release_reason: string | null;
+      checkout_session_id: string;
+      payment_intent_id: string | null;
+      customer_id: string | null;
+      amount_total: number | null;
+      currency: string | null;
+      calendar: Record<string, unknown> | null;
+    } }
   | { id: string; type: 'payment.completed' | 'payment.refunded'; payment: Record<string, unknown> & { mode: SomewherePaymentsStripeMode; checkout_session_id?: string | null; metadata?: Record<string, string> } };
 interface SomewhereRuntimePayments {
   onboard(opts?: SomewherePaymentsOnboardOptions | null): Promise<SomewherePaymentsOnboardResult>;
@@ -3516,6 +3531,8 @@ interface SomewherePushDeviceResult {
 }
 interface SomewherePushSendResult {
   sent: number; failed: number; gone: number; captured: number; recipients: number;
+  // If present, counts and devices cover only the attempts made before the stop.
+  stopped_because?: 'AUTHORITY_UNAVAILABLE';
   // false: the notifications went out but their history was not recorded.
   history_recorded: boolean;
   devices: SomewherePushDeviceResult[];
@@ -4710,8 +4727,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 76,
-      digest: "91eeea9429d4991047e23019c587603c4864f2741f9ad915911fb13ae2694c0e"
+      version: 77,
+      digest: "848d132120d2305e4c9c6910831d88ed7937868eba681b6e7b5726b06ddfecb0"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

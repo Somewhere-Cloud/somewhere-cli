@@ -274,3 +274,26 @@ test('pending group invitations: not_sent email_state and invitations() typechec
   assert.equal(refused.ok, false);
   assert.deepEqual(refused.errors.map(error => [error.line, error.code]), [[4, 'TS2322']], refused.raw);
 });
+
+test('local handlers can distinguish incomplete payment and push results', async t => {
+  const result = await project(t, `type Page = Awaited<ReturnType<SomewhereRuntimeContext['payments']['transactions']>>;
+type Report = Awaited<ReturnType<SomewhereRuntimeContext['push']['send']>>;
+export function review(notice: SomewherePaymentNotice, page: Page, report: Report) {
+  const omitted: number = page.partial;
+  const stop: 'AUTHORITY_UNAVAILABLE' | undefined = report.stopped_because;
+  if (notice.type === 'payment.reservation_not_confirmed') {
+    const checkout: string = notice.payment.checkout_session_id;
+    const intent: string | null = notice.payment.payment_intent_id;
+    // @ts-expect-error A paid checkout may have no payment intent identifier.
+    const required: string = notice.payment.payment_intent_id;
+    return { checkout, intent, omitted, stop };
+  }
+  // @ts-expect-error The count of omitted entries is numeric.
+  const allOmitted: boolean = page.partial;
+  // @ts-expect-error A normal send has no stop reason.
+  const alwaysStopped: string = report.stopped_because;
+  return { omitted, stop };
+}
+`);
+  assert.equal(result.ok, true, result.raw);
+});

@@ -74,6 +74,9 @@ test('preview watch loop: oversize save refused with no patch and the last previ
   const base = mkdtempSync(join(tmpdir(), 'sw-preview-watch-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const app = join(base, 'app'), config = join(base, 'config');
+  mkdirSync(join(app, 'api'), { recursive: true });
+  mkdirSync(join(app, 'functions', 'api'), { recursive: true });
+  writeFileSync(join(app, 'api/weather.ts'), 'export default 1');
   mkdirSync(join(app, 'public', 'data'), { recursive: true }); mkdirSync(config);
   writeFileSync(join(config, 'config.json'), JSON.stringify({ token: 'smt_fixture', user: { email: 'dev@example.test', username: 'dev' } }));
   writeFileSync(join(app, '.somewhere.json'), JSON.stringify({ project_id: PROJECT, name: 'Fixture', subdomain: 'fixture',
@@ -118,6 +121,15 @@ test('preview watch loop: oversize save refused with no patch and the last previ
     assert.deepEqual(Object.keys(patch.update_binary_files ?? {}), ['public/hero.png']);
     assert.equal(Buffer.from(patch.update_binary_files['public/hero.png'], 'base64').length, 2048);
     assert.ok(!JSON.stringify(Object.keys(patch)).includes('huge') && !JSON.stringify(patch.update_files ?? {}).includes('huge.json'), 'the ignored file stays out');
+    // An edit to a different path cannot replace the untouched handler.
+    writeFileSync(join(app, 'functions/api/weather.ts'), 'export default 2');
+    await until(() => out.includes('both publish as api/weather.ts'), 'the handler refusal');
+    assert.equal(patches.length, 1);
+    rmSync(join(app, 'api/weather.ts'));
+    await until(() => patches.length === 2, 'the corrected handler');
+    assert.deepEqual(patches[1].update_functions, { 'api/weather.ts': 'export default 2' });
+    assert.equal(patches[1].delete_files, undefined);
+    assert.equal(patches[1].expected_preview_id, 'cand_2');
   } finally {
     child.kill('SIGINT');
     await new Promise((r) => child.on('close', r));

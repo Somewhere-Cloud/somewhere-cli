@@ -288,6 +288,9 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     out.sensitive.sort((a, b) => a.path.localeCompare(b.path));
   }
 
+  const collision = handlerCollision(publish);
+  if (collision) throw new Error(collision);
+
   if (options.deployBlobs && (
     publish.reduce((total, path) => total + (sizes.get(path) ?? 0), 0) > MAX_INLINE_DEPLOY_BYTES
     || publish.some(path => (sizes.get(path) ?? 0) > MAX_FILE_SIZE)
@@ -451,6 +454,21 @@ export function classifyKey(relPath: string): { kind: FileKind; key: string } {
     return { kind: 'binary', key: staticPath };
   }
   return { kind: 'static', key: staticPath };
+}
+
+/** Each handler key can carry only one source, even when the contents match. */
+export function handlerCollision(paths: Iterable<string>): string | null {
+  const sources = new Map<string, string>();
+  for (const path of paths) {
+    const { kind, key } = classifyKey(path);
+    if (kind !== 'function') continue;
+    const previous = sources.get(key);
+    if (previous && previous !== path) {
+      return `${previous} and ${path} both publish as ${key}. Rename one file or exclude it in .somewhereignore.`;
+    }
+    sources.set(key, path);
+  }
+  return null;
 }
 
 /** Read one file off disk and place it in the right bucket of `out`. */

@@ -3,7 +3,7 @@ import { Command } from 'commander';
 import { startFrontendDev } from '../lib/frontend-dev.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import chokidar from 'chokidar';
 import prompts from 'prompts';
 import open from '../lib/open.js';
@@ -11,7 +11,7 @@ import ora from '../lib/spinner.js';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { buildErrorSummary, isBuildError, renderBuildError } from '../lib/build-errors.js';
 import { getToken, loadConfig, loadProjectConfig, readSourceBase, saveSourceBase } from '../lib/config.js';
-import { IGNORE, classifyInto, classifyKey, collectFiles, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
+import { IGNORE, classifyInto, classifyKey, collectFiles, handlerCollision, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
@@ -1270,7 +1270,8 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   // one patch, not three.
   const pendingChanged = new Set<string>();
   const pendingDeleted = new Set<string>();
-  // A save refused for size waits here, untouched, until the next save.
+  const handlers = new Set(collected.published.filter(path => classifyKey(path).kind === 'function'));
+  // A refused save waits here, untouched, until the next save.
   const heldChanged = new Set<string>();
   const heldDeleted = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1346,7 +1347,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
         await finishPreview(state === 'promoted' ? 'promoted' : 'closed', true);
         return;
       }
-      const plan = planPreviewSave(cwd, { pendingChanged, pendingDeleted, heldChanged, heldDeleted });
+      const plan = planPreviewSave(cwd, { pendingChanged, pendingDeleted, heldChanged, heldDeleted }, handlers);
       if (plan.action === 'none') return;
       if (plan.action === 'refuse') {
         error(plan.message);
@@ -1361,7 +1362,11 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
         draftId,
         candidateReleaseId!,
       );
-      if (nextCandidate) candidateReleaseId = nextCandidate;
+      if (nextCandidate) {
+        candidateReleaseId = nextCandidate;
+        for (const path of plan.deleted) handlers.delete(path);
+        for (const path of plan.upload) if (classifyKey(path).kind === 'function') handlers.add(path);
+      }
     } catch (err) {
       if (!(err instanceof PreviewFinishedError)) throw err;
       await finishPreview(err.reason, true);
@@ -1372,14 +1377,14 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   };
 
   const onChange = (abs: string) => {
-    const rel = relative(cwd, abs);
+    const rel = relative(cwd, abs).split(sep).join('/');
     if (!WATCH_EXTS.test(rel)) return;
     pendingChanged.add(rel);
     pendingDeleted.delete(rel);
     schedule();
   };
   const onUnlink = (abs: string) => {
-    const rel = relative(cwd, abs);
+    const rel = relative(cwd, abs).split(sep).join('/');
     if (!WATCH_EXTS.test(rel)) return;
     pendingDeleted.add(rel);
     pendingChanged.delete(rel);
@@ -1435,7 +1440,7 @@ export interface PreviewSaveQueue {
  * per-file limit refuses the whole save, which is held unchanged until the
  * next save so nothing is lost and nothing is retried in a loop.
  */
-export function planPreviewSave(cwd: string, queue: PreviewSaveQueue):
+export function planPreviewSave(cwd: string, queue: PreviewSaveQueue, handlers: ReadonlySet<string> = new Set()):
   | { action: 'none' }
   | { action: 'refuse'; message: string }
   | { action: 'send'; upload: string[]; deleted: string[] } {
@@ -1444,12 +1449,21 @@ export function planPreviewSave(cwd: string, queue: PreviewSaveQueue):
   queue.pendingChanged.clear(); queue.pendingDeleted.clear(); queue.heldChanged.clear(); queue.heldDeleted.clear();
   if (!changed.length && !deleted.length) return { action: 'none' };
   const checked = previewBatchCheck(cwd, changed);
-  if (checked.oversize.length) {
+  // Check against untouched handlers too. A refused addition never reached the
+  // preview, so removing it must not delete the original handler.
+  const nextHandlers = new Set(handlers);
+  for (const path of deleted) nextHandlers.delete(path);
+  for (const path of checked.upload) if (classifyKey(path).kind === 'function') nextHandlers.add(path);
+  const collision = handlerCollision(nextHandlers);
+  if (checked.oversize.length || collision) {
     for (const rel of changed) queue.heldChanged.add(rel);
     for (const rel of deleted) queue.heldDeleted.add(rel);
-    return { action: 'refuse', message: previewOversizeRefusal(checked.oversize) };
+    return { action: 'refuse', message: collision
+      ? `Preview unchanged. ${collision} Save again to send the held changes.`
+      : previewOversizeRefusal(checked.oversize) };
   }
-  return { action: 'send', upload: checked.upload, deleted };
+  const removed = deleted.filter(path => classifyKey(path).kind !== 'function' || handlers.has(path));
+  return { action: 'send', upload: checked.upload, deleted: removed };
 }
 
 async function deployBatch(
@@ -1471,7 +1485,11 @@ async function deployBatch(
     if (!existsSync(abs)) continue; // changed-then-deleted within the window
     classifyInto({ files: updateFiles, functions: updateFunctions, binaryFiles: updateBinary }, cwd, rel);
   }
-  for (const rel of deleted) deleteKeys.push(classifyKey(rel).key);
+  for (const rel of deleted) {
+    const { kind, key } = classifyKey(rel);
+    // Moving a handler between the two layouts only replaces its contents.
+    if (kind !== 'function' || !Object.hasOwn(updateFunctions, key)) deleteKeys.push(key);
+  }
 
   const operationId = `previewop_${randomUUID()}`;
   const body: Record<string, unknown> = {

@@ -29,10 +29,9 @@ Existing integer IDs stay integers. Declare composite uniqueness with \`unique: 
 
 ### Refreshing data
 
-Use a webhook for change events, or refresh cached data on demand for readers with the same access.
-Schedule work that must happen without visitors. Choose the longest interval that keeps the
-result fresh and limit it to active hours. A job scheduled every minute requests 43,200 runs in
-30 days. Explain the cadence and projected runs to the owner. See \`somewhere docs cron\`.
+Use a schedule for recurring work that runs without visitors, such as a morning digest.
+For fresh data on a page, use a webhook if the source sends updates, or refresh on demand
+and share cached results only among readers with the same access. See \`somewhere docs cron\`.
 
 ### Run and verify
 
@@ -46,7 +45,9 @@ Prove the brief with the testing kit in \`tests/starter.mjs\`. Put each new feat
 - \`app.done()\` deletes the test users and sets the exit code. On the live app, a row your app's routes made stays: remove it with \`app.deleteRow(table, id)\` in \`app.onCleanup()\`, not with a delete route added for tests; a preview's rows go with the preview.
 - Test sign-up and email verification once, on the app's own screens: on \`app.page(null, '/')\`, create an account as \`const address = app.inboxAddress('newcomer')\`, then type \`await app.verificationCode(address)\` into the app's verify screen. Sign-up has already emailed that code; a test that asks for a new one must wait for the newer email, because the new code replaces it. A wrong code leaves the real one valid until the fifth wrong code, which ends it; after that only a new code works.
 
-If the folder already has Playwright tests, keep running them; write new checks with the kit, not as another Playwright file. For an app with real customers, open a preview with \`somewhere preview\` and test it with \`somewhere test --preview\`: it runs your \`tests/\` files and any Playwright specs against the preview, and the run's first line names the app it tests. Test users there take roles the same way, from the preview's own schema. After every deploy the platform runs its own smoke check, plus any check lists saved in \`checks/\`; \`somewhere test\` shows the result.
+Use \`somewhere preview\` and \`somewhere test --preview\` to test writes on a copy of managed data.
+The first line names the target. Specify a script to run it when Playwright specs are also present.
+To inspect the last deploy without running checks, read \`access_check\` in \`project_deploy_log\`.
 
 Deploy with \`somewhere deploy\`; there is no build step, and a routine edit needs no separate check first. A deploy type-checks locally when dependencies are installed and runs the platform's compile, schema and secret checks; a refusal from those checks changes nothing, so fix what it names and deploy again. If a later step fails, the answer says which version is live and whether the database changed; act on that. Run \`somewhere deploy --dry-run\` first when a change removes a table, column, file or handler, or widens who can read existing rows: it lists those effects before they happen. When an app has real users or data, run \`somewhere preview\`, test it with \`somewhere test --preview\`, then promote it with the command the preview prints. See \`somewhere docs dev-environments\`. Inspect failures with \`somewhere errors\` and \`somewhere logs\`. Keep test IDs when restyling. See \`somewhere docs test\`.
 

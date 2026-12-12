@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.236
+
+- `somewhere cron create --disabled` shows the estimate and confirms the schedule is disabled. The help shows how to enable it and explains that a manual run executes in production.
+
 ## 0.38.235
 
 - Command help covers separate SQL and managed exports, manual schedule runs, external requests from previews and how GitHub sync treats committed files.

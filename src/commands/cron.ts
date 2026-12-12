@@ -553,11 +553,11 @@ export function registerCron(program: Command): void {
     .addHelpText(
       'after',
       `\nExamples:\n  ${cliInvocation()} cron list                 # linked project; --all lists every project\n`
-        + `  ${cliInvocation()} cron create "0 8 * * *" /api/daily-digest --project my-app\n`
-        + `  ${cliInvocation()} cron create "0 9 * * *" /api/daily-digest --project my-app --timezone America/Los_Angeles\n`
-        + `  ${cliInvocation()} cron run daily-digest --wait   # queue one run now and wait for its result\n`
+        + `  ${cliInvocation()} cron create "0 8 * * *" /api/daily-digest --name daily-digest --timezone America/Los_Angeles --disabled\n`
+        + `  ${cliInvocation()} cron update daily-digest --enable  # start scheduled runs after reviewing the estimate\n`
         + `  ${cliInvocation()} cron runs daily-digest         # recent scheduled and manual runs, and the next run\n`
         + `  ${cliInvocation()} cron runs daily-digest --wait-next --timeout 3600  # observe a natural future occurrence\n`
+        + `\nOptional manual run in production, even when disabled\n  ${cliInvocation()} cron run daily-digest --wait\n`
         + '\nA new schedule is read in UTC unless --timezone names an IANA zone. `cron list` shows the\n'
         + 'zone each trigger is stored in, and `cron update --schedule` keeps that zone unless --timezone changes it.\n',
     );
@@ -786,7 +786,7 @@ export function registerCron(program: Command): void {
           const data = unwrapPlatformData(value);
           const id = isRecord(data) ? cronRowId(data) : null;
           if (opts.disabled) {
-            console.log(dim('The schedule is disabled. It will start automatically only after you enable it.'));
+            console.log(dim('The schedule is disabled. Enable it when you want scheduled runs to start.'));
           } else if (id) {
             console.log(dim(`An optional manual run executes the handler in production.\n  ${cliInvocation()} cron run ${shellQuote(id)} --project ${shellQuote(project)} --wait`));
           }

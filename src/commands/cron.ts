@@ -785,7 +785,11 @@ export function registerCron(program: Command): void {
           printCronMutation('Scheduled trigger created', value);
           const data = unwrapPlatformData(value);
           const id = isRecord(data) ? cronRowId(data) : null;
-          if (id) console.log(dim(`Run it now; do not wait for its scheduled time:\n  ${cliInvocation()} cron run ${shellQuote(id)} --project ${shellQuote(project)} --wait`));
+          if (opts.disabled) {
+            console.log(dim('The schedule is disabled. It will start automatically only after you enable it.'));
+          } else if (id) {
+            console.log(dim(`An optional manual run executes the handler in production.\n  ${cliInvocation()} cron run ${shellQuote(id)} --project ${shellQuote(project)} --wait`));
+          }
         });
       } catch (err) {
         error(err instanceof Error ? err.message : String(err), err);

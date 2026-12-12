@@ -6,7 +6,7 @@ import ora from '../lib/spinner.js';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { isBuildError, renderBuildError, type BuildErrorDetail } from '../lib/build-errors.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
-import { collectFiles, formatBytes, sensitiveReferenceRefusal, type CollectedFiles } from '../lib/files.js';
+import { classifyKey, collectFiles, formatBytes, MAX_INLINE_DEPLOY_BYTES, sensitiveReferenceRefusal, type CollectedFiles } from '../lib/files.js';
 import { shellQuote } from '../lib/next-actions.js';
 import { printExcludedFiles, printSensitiveFiles } from './deploy.js';
 import { printSourceLint } from './lint.js';
@@ -329,6 +329,8 @@ export function registerCheck(program: Command) {
     .action(async (dirArg: string | undefined, opts: CheckOptions) => {
       const targetDir = resolve(process.cwd(), dirArg ?? '.');
 
+      // Match deploy --dry-run. The check endpoints take inline files only.
+      const intake = { inlineFileLimitBytes: MAX_INLINE_DEPLOY_BYTES };
       let projectId = opts.project;
       if (!projectId) {
         const config = loadProjectConfig(targetDir) ?? loadProjectConfig();
@@ -340,7 +342,7 @@ export function registerCheck(program: Command) {
             else error(RUN_NEEDS_PROJECT_MESSAGE);
             process.exit(1);
           }
-          const collectedLocal = collectFiles(targetDir);
+          const collectedLocal = collectFiles(targetDir, intake);
           if (collectedLocal.excluded.length && !opts.json) {
             printExcludedFiles(collectedLocal.excluded, targetDir);
           }
@@ -354,11 +356,26 @@ export function registerCheck(program: Command) {
       }
 
       const client = new ApiClient(getToken(), opts.project ? undefined : projectId);
-      const collected = collectFiles(targetDir);
+      const collected = collectFiles(targetDir, intake);
       const sensitiveRefusal = sensitiveReferenceRefusal(collected);
       if (sensitiveRefusal) {
         if (opts.json) printJsonError('SENSITIVE_FILE_REFERENCED', sensitiveRefusal);
         else error(sensitiveRefusal);
+        process.exit(1);
+      }
+      const isRun = opts.run !== undefined;
+      const tooLarge = collected.oversize.filter(({ path }) => !isRun || classifyKey(path).kind === 'function');
+      if (tooLarge.length) {
+        const paths = tooLarge.map(({ path }) => path);
+        const message = [
+          `Check stopped before upload. Reduce the files below to fit the ${MAX_INLINE_DEPLOY_BYTES / 1024 ** 2} MiB inline limit.`,
+          ...paths.map(path => `  ${path}`),
+          ...(paths.some(path => classifyKey(path).kind !== 'function')
+            ? ['A full deploy can upload eligible static assets separately.']
+            : []),
+        ].join('\n');
+        if (opts.json) printJsonError('FILE_TOO_LARGE', message, { paths });
+        else error(message);
         process.exit(1);
       }
       if (collected.sensitive.length && !opts.json) printSensitiveFiles(collected.sensitive);
@@ -373,7 +390,6 @@ export function registerCheck(program: Command) {
         Object.keys(collected.functions).length +
         Object.keys(collected.binaryFiles).length;
 
-      const isRun = opts.run !== undefined;
       const spinner = opts.json
         ? null
         : ora(

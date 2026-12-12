@@ -752,7 +752,10 @@ test('init creates the green starter, --bare keeps only the workflow guide, and 
     assert.match(readFileSync(join(empty, 'src/auth/hooks.ts'), 'utf8'), /useAuthState as useSdkAuthState/);
     assert.match(readFileSync(join(empty, 'src/config.ts'), 'utf8'), /APP_NAME = "Scaffold App"/);
     const guide = readFileSync(join(empty, 'AGENTS.md'), 'utf8');
-    assert.match(guide, /`somewhere test` shows the result/);
+    assert.equal(guide, INIT_AGENTS_MD);
+    for (const command of ['somewhere test --preview', 'access_check', 'project_deploy_log']) {
+      assert.ok(guide.includes(command), command);
+    }
     assert.equal(existsSync(join(empty, 'checks/add-a-note.json')), false);
     assert.equal(existsSync(join(empty, 'tests/starter.mjs')), true);
     assert.match(guide, /use `npx @somewhere-cloud\/cli deploy` and `npx @somewhere-cloud\/cli test`/);

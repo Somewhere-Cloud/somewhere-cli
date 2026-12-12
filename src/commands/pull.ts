@@ -119,9 +119,10 @@ export function registerPull(program: Command) {
       // The published files as this folder last had them (its recorded base).
       const recordedBaseId = deployStateEntry?.config.source_base?.release_id ?? undefined;
       let base = deployStateEntry ? loadBaseFiles(outDir, body.project_id, recordedBaseId) : null;
-      // A clone has the committed marker but not the git-ignored saved base: read that release's file list.
-      if (!base && deployStateEntry && recordedBaseId && envSlot === 'prod') {
-        base = await readPublishedBase(client, body.project_id, recordedBaseId);
+      // A clone or scoped deploy has the release marker without a complete file list.
+      if ((!base || base.partial) && deployStateEntry && recordedBaseId && envSlot === 'prod') {
+        const published = await readPublishedBase(client, body.project_id, recordedBaseId);
+        if (published) base = { ...published, scaffolds: base?.scaffolds };
       }
       const localScaffolds = unchangedPullScaffolds(outDir, base);
       const overwrite = new Set<string>();
@@ -176,7 +177,7 @@ export function registerPull(program: Command) {
         removals = planRemovedFiles(outDir, new Set(source.keys()), Boolean(opts.force), base);
         if (base) conflicts.push(...removals.skipped);
         if (conflicts.length > 0) {
-          const reason = base
+          const reason = base && !base.partial
             ? 'changed both in this folder and on live'
             : 'these local files differ from live and this folder has no saved base';
           const out = shellQuote(outDir);

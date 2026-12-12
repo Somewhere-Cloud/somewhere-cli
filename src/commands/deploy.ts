@@ -587,7 +587,7 @@ export function unchangedSinceLastPublish(
   if (!entry || resolve(entry.dir) !== resolve(targetDir)) return false;
   const projectId = entry.config.project_id;
   const base = loadBaseFiles(targetDir, projectId, readSourceBase(entry.config, projectId)?.releaseId);
-  if (!base) return false;
+  if (!base || base.partial) return false;
   const paths = Object.keys(hashes);
   return paths.length === Object.keys(base.files).length && paths.every((path) => base.files[path] === hashes[path]);
 }
@@ -1330,8 +1330,8 @@ export function registerDeploy(program: Command) {
       // The target came from this folder's link, not --project or a project
       // created just now: a not-found then means the link itself is stale.
       const targetFromLink = !opts.project && Boolean(linkedProjectEntry) && projectId === linkedProjectEntry?.config.project_id;
-      // After a publish, this folder matches the new release: record it where
-      // this project's link lives (directory config or the temporary side-car).
+      // Every successful publish advances the release marker. Only a full
+      // deploy can also vouch for the contents of the whole directory.
       const rememberDeployedBase = (releaseId: string | undefined) => {
         if (!releaseId || !projectId || opts.dryRun) return;
         const deployedProject = projectId;
@@ -1347,8 +1347,11 @@ export function registerDeploy(program: Command) {
         }
         const baseDir = deployStateEntry?.dir ?? targetDir;
         saveSourceBase(baseDir, deployedProject, releaseId);
-        if (resolve(baseDir) === resolve(targetDir)) saveBaseFiles(baseDir, { project_id: deployedProject, release_id: releaseId, files: publishedHashes, scaffolds: localScaffolds });
-        else clearBaseFiles(baseDir);
+        if (resolve(baseDir) !== resolve(targetDir)) clearBaseFiles(baseDir);
+        else saveBaseFiles(baseDir, {
+          project_id: deployedProject, release_id: releaseId, scaffolds: localScaffolds,
+          ...(scope ? { partial: true, files: {} } : { files: publishedHashes }),
+        });
       };
       // The platform's answer to the publish, once it gave one: a refusal raised after it (the post-live
       // blank check) still knows the version it published.
@@ -1421,7 +1424,20 @@ export function registerDeploy(program: Command) {
         const checked = await typecheck;
         if (checked && 'error' in checked) throw checked.error;
         if (checked && !checked.value.ok) {
-          reportTypecheck(checked.value);
+          if (!opts.json) reportTypecheck(checked.value);
+          else {
+            const { errors, via, spawnError, raw } = checked.value;
+            const detail = spawnError || (!errors.length ? raw.trim() : undefined);
+            if (opts.allowTypeErrors) {
+              // Keep stdout for the eventual deploy result.
+              if (detail) console.error(detail);
+              for (const e of errors) console.error(`${e.file}:${e.line}:${e.column} ${e.code} ${e.message}`);
+            } else {
+              printJsonError('TYPECHECK_FAILED', 'Local type checking failed. Nothing was uploaded.', {
+                errors, via, ...(detail ? { detail } : {}),
+              });
+            }
+          }
           for (const hint of roleMethodHints(targetDir, { removedOnly: true })) console.error(hint);
           if (!opts.allowTypeErrors) {
             stopPrestart();

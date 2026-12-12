@@ -14,6 +14,8 @@ export interface BaseFiles {
   release_id: string | null;
   files: Record<string, string>;
   scaffolds?: Record<string, string>;
+  /** A scoped deploy knows the new release, but not the files it preserved remotely. */
+  partial?: true;
 }
 
 const BASE_FILES = join('.somewhere', 'base-files.json');

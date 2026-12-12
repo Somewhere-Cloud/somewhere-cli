@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1434,5 +1434,76 @@ test('explicit --project with --force --yes reads no live pointer and declares n
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
     assert.equal(server.bodies[0].force, true);
     assert.equal('base_release_id' in server.bodies[0], false);
+  });
+});
+
+async function deployFixture(t, exercise) {
+  const root = mkdtempSync(join(tmpdir(), 'sw-deploy-state-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const cwd = join(root, 'app');
+  mkdirSync(cwd);
+  writeLogin(root);
+  writeProject(cwd);
+  writeFixture(cwd);
+  mkdirSync(join(cwd, 'api'));
+  writeFileSync(join(cwd, 'api/read.ts'), 'export default () => new Response("pending");');
+  const bodies = [];
+  await withServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => {raw += chunk;});
+    req.on('end', () => {
+      if (req.method !== 'POST' || req.url !== '/v1/deploy') return sendJson(res, 404, {ok:false, error:'NOT_FOUND'});
+      bodies.push(JSON.parse(raw));
+      sendJson(res, 200, {ok:true, data:{version:bodies.length, release_id:'rel_' + bodies.length,
+        project_id:'proj_stale_base', files:1, url:'https://stale-base.somewhere.site'}});
+    });
+  }, async url => {
+    const env = { HOME: root, USERPROFILE: root, SOMEWHERE_CONFIG_DIR: join(root, '.somewhere'), SOMEWHERE_API_URL: url };
+    await exercise(cwd, bodies, (...args) => run(['deploy', ...args], {cwd, env}));
+  });
+}
+
+for (const scope of ['static', 'functions']) {
+  test('a ' + scope + ' deploy cannot vouch for unsent edits on the next full deploy', async t => {
+    await deployFixture(t, async (cwd, bodies, deploy) => {
+      assert.equal((await deploy('--json')).status, 0);
+      const local = scope === 'static' ? 'api/read.ts' : 'index.html';
+      writeFileSync(join(cwd, local), scope === 'static' ? 'export default () => new Response("edited");' : '<p>edited</p>');
+      const partial = await deploy('--scope', scope, '--json');
+      assert.equal(partial.status, 0, partial.stdout);
+      assert.equal(bodies[1].functions?.[local] ?? bodies[1].files[local], undefined);
+      assert.equal(readProject(cwd).source_base.release_id, 'rel_2');
+      const full = await deploy('--json');
+      assert.equal(full.status, 0, full.stdout);
+      assert.doesNotMatch(full.stderr, /No file changed/);
+      assert.equal(bodies[2].base_release_id, 'rel_2');
+      assert.match(bodies[2].functions?.[local] ?? bodies[2].files[local], /edited/);
+      assert.match((await deploy('--json')).stderr, /No file changed/);
+    });
+  });
+}
+
+test('local diagnostics leave a single deploy JSON result, including an explicit override', {skip:process.platform === 'win32'}, async t => {
+  await deployFixture(t, async (cwd, bodies, deploy) => {
+    mkdirSync(join(cwd, 'node_modules/.bin'), {recursive:true});
+    symlinkSync(join(repoRoot, 'node_modules/typescript/bin/tsc'), join(cwd, 'node_modules/.bin/tsc'));
+    writeFileSync(join(cwd, 'tsconfig.json'), JSON.stringify({compilerOptions:{strict:true,skipLibCheck:true,types:[],target:'ES2022'},files:['main.ts']}));
+    writeFileSync(join(cwd, 'main.ts'), 'export const n: number = "bad";');
+    const refused = await deploy('--json');
+    assert.equal(refused.status, 1);
+    assert.equal(bodies.length, 0);
+    const failure = JSON.parse(refused.stdout);
+    assert.equal(failure.ok, false);
+    assert.equal(failure.error, 'TYPECHECK_FAILED');
+    assert.equal(failure.errors[0].code, 'TS2322');
+    const human = await deploy();
+    assert.equal(human.status, 1);
+    assert.match(human.stdout + human.stderr, /TS2322/);
+    assert.equal(bodies.length, 0);
+    const allowed = await deploy('--json', '--allow-type-errors');
+    assert.equal(allowed.status, 0);
+    assert.notEqual(JSON.parse(allowed.stdout).ok, false);
+    assert.match(allowed.stderr, /TS2322/);
+    assert.equal(bodies.length, 1);
   });
 });

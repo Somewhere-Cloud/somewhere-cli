@@ -238,10 +238,10 @@ export async function describeProjectCount(client: ApiClient, owned: number): Pr
 async function verifyImportedKey(token: string): Promise<CliConfig> {
   const client = new ApiClient(token);
   try {
-    const me = await client.call<{ email?: string; username?: string }>(
+    const me = await client.call<{ user?: { email?: string; username?: string | null } }>(
       'GET', '/auth/platform-me', undefined, undefined, { refresh: false },
     );
-    return { token, user: { email: me.email ?? '', username: me.username ?? '' } };
+    return { token, user: { email: me.user?.email ?? '', username: me.user?.username ?? '' } };
   } catch (err) {
     // A login limited to some apps may not read the account profile, but whoami names the same person. Such a
     // login is never a temporary workspace.

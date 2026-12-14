@@ -12,7 +12,22 @@ import { fileURLToPath } from 'node:url';
 // a non-JSON page, an unexpected status or a dropped connection says nothing
 // about the token, and none of them may replace the stored login.
 const cli = join(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
-let reply = () => ({ status: 200, body: { ok: true, data: { email: 'dev@example.test', username: 'dev' } } });
+// GET /v1/auth/platform-me as the platform answers it (worker/src/routes/auth-platform.ts): the account is under
+// data.user, beside fields `auth set` must not save.
+function platformMe({ email, username }) {
+  return { ok: true, data: {
+    email_signin_handoff: false,
+    user: {
+      id: 'usr_profile', signup_policy_versions: { status: 'predates_recording' }, current_policies: null, email,
+      name: 'Profile Name', username, created_at: '2026-01-01 00:00:00', last_login_at: null, onboarding_complete: true,
+      email_verified: true, tech_tier: 'free', effective_tier: 'free', trial: null, temporary_expires_at: null,
+      is_admin: false, beta_approved: false, beta_request: null, beta_requested_at: null, signup_source: 'unknown',
+      welcome_dismissed_at: null, onboarding_dismissed_at: null, auth_methods: { password: true, google: false, github: false },
+    },
+    stats: { api_keys: 1, projects: 2, projects_pending_deletion: 0 },
+  } };
+}
+let reply = () => ({ status: 200, body: platformMe({ email: 'dev@example.test', username: 'dev' }) });
 const requests = [];
 const server = createServer((req, res) => {
   requests.push(`${req.method} ${req.url} ${req.headers.authorization ?? ''}`);
@@ -83,12 +98,22 @@ for (const code of ['INVALID_API_KEY', 'API_KEY_EXPIRED']) {
   });
 }
 
-test('an accepted token is saved', async () => {
-  reply = () => ({ status: 200, body: { ok: true, data: { email: 'dev@example.test', username: 'dev' } } });
+test('an accepted token is saved with only the account email and username', async () => {
+  requests.length = 0;
+  reply = () => ({ status: 200, body: platformMe({ email: 'dev@example.test', username: 'dev' }) });
   const result = await run(api());
   assert.equal(result.status, 0, result.out);
   assert.match(result.out, /Token saved\. Logged in as dev@example\.test/);
-  assert.equal(result.config.token, 'smt_candidate');
+  assert.deepEqual(result.config, { token: 'smt_candidate', user: { email: 'dev@example.test', username: 'dev' } });
+  assert.deepEqual(requests, ['GET /v1/auth/platform-me Bearer smt_candidate']);
+});
+
+test('an accepted token for an account without a username is saved with an empty username', async () => {
+  reply = () => ({ status: 200, body: platformMe({ email: 'dev@example.test', username: null }) });
+  const result = await run(api());
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.out, /Token saved\. Logged in as dev@example\.test/);
+  assert.deepEqual(result.config, { token: 'smt_candidate', user: { email: 'dev@example.test', username: '' } });
 });
 
 const profileRefusal = {

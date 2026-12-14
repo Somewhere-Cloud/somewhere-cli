@@ -1848,8 +1848,7 @@ export function registerDeploy(program: Command) {
           const message = formatUnknownDeployOutcomeExplanation(unknown, String(projectId), deployRequestStartedAt);
           noteFailure(unknown);
           if (opts.json) {
-            const reference = { ...(unknown.meta.requestId ? { request_id: unknown.meta.requestId } : {}), ...(unknown.meta.traceId ? { trace_id: unknown.meta.traceId } : {}) };
-            printJson({ ok: false, error: unknown.code, deployment_outcome: 'unknown', message, project_id: projectId, request_started_at: deployRequestStartedAt, ...reference });
+            printJson(unknownDeployOutcomeJson(unknown, projectId, deployRequestStartedAt));
           } else {
             spinner?.fail('Deploy outcome unknown');
             console.error(message);
@@ -2418,7 +2417,8 @@ export function formatUnknownDeployOutcomeExplanation(err: CliApiError, projectI
   const what = err.meta.responseBodyIncomplete ? 'got a response that was cut off before its result could be read'
     : err.code === 'CONTROL_UNAVAILABLE' || err.code === 'DEPLOY_OUTCOME_UNKNOWN' ? 'did not get a confirmed result'
     : err.code === 'TIMEOUT' ? 'timed out' : err.code === 'SERVER_SLOW' ? 'stalled waiting for the server' : 'lost its connection';
-  const ids = [err.meta.requestId ? `request ${err.meta.requestId}` : '', err.meta.traceId ? `trace ${err.meta.traceId}` : ''].filter(Boolean);
+  const operation = deployOperationReference(err);
+  const ids = [err.meta.requestId ? `request ${err.meta.requestId}` : '', err.meta.traceId ? `trace ${err.meta.traceId}` : '', operation ? `operation ${operation}` : ''].filter(Boolean);
   return [
     `The deploy request ${what} after it may have reached the platform. Its outcome is unknown: it may have gone live, may have been refused, or may still be running. It was not sent again, and this CLI cannot confirm what happened to it.`,
     '',
@@ -2427,6 +2427,29 @@ export function formatUnknownDeployOutcomeExplanation(err: CliApiError, projectI
     `  Ask for help with this reference so the platform can find this exact request: project ${projectId}, sent at ${startedAt} (this machine's clock)${ids.length ? `, ${ids.join(', ')}` : ''}.`,
     '  Deploying again is your call; nothing here says this request has finished, and a deploy sent while it may still be running can race it.',
   ].join('\n');
+}
+
+/** The --json answer for a deploy whose outcome is unknown. */
+export function unknownDeployOutcomeJson(err: CliApiError, projectId: string | undefined, startedAt: string): Record<string, unknown> {
+  const operation = deployOperationReference(err);
+  return {
+    ok: false, error: err.code, deployment_outcome: 'unknown',
+    message: formatUnknownDeployOutcomeExplanation(err, String(projectId), startedAt),
+    project_id: projectId, request_started_at: startedAt,
+    ...(err.meta.requestId ? { request_id: err.meta.requestId } : {}), ...(err.meta.traceId ? { trace_id: err.meta.traceId } : {}),
+    ...(operation ? { op_id: operation } : {}),
+  };
+}
+
+// The two forms the platform mints for a deploy operation id: deploy_ plus a SHA-256 in hex, or a UUID v4.
+const DEPLOY_OPERATION_ID = /^deploy_(?:[0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
+
+/** The platform's operation id from a DEPLOY_OUTCOME_UNKNOWN answer: a reference to give support, never something
+ *  to look up. Only an id in a form the platform mints is kept; anything else in the answer is never shown. */
+export function deployOperationReference(err: CliApiError): string | null {
+  if (err.code !== 'DEPLOY_OUTCOME_UNKNOWN') return null;
+  const opId = err.data?.op_id;
+  return typeof opId === 'string' && DEPLOY_OPERATION_ID.test(opId) ? opId : null;
 }
 
 function deployTimeoutMs(): number {

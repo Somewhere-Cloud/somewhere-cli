@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.242
+
+- `auth set` saves the account email and username from a full login when they are present.
+- When a deploy's outcome is unknown, its text and `--json` output include the operation ID as a support reference if the platform returned a valid one.
+
 ## 0.38.241
 
 - After a scoped deploy, the next full deploy checks files you left out. Pull compares local edits with the published release.

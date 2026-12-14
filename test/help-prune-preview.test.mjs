@@ -20,13 +20,13 @@ const help = (...args) => {
   return result.stdout.replace(/\s+/g, ' ');
 };
 
-test('deploy and promote help state the opposite defaults for missing functions', () => {
+test('deploy and promote help say both remove functions missing from the source', () => {
   const deploy = help('deploy');
   assert.match(deploy, /a full `somewhere deploy` REMOVES deployed functions that are not in this directory/);
-  assert.match(deploy, /`somewhere promote` is the opposite: it keeps them unless --prune/);
+  assert.match(deploy, /`somewhere promote` makes production exactly the preview the same way/);
   const promote = help('promote');
-  assert.match(promote, /promote KEEPS production functions the preview does not include, unless --prune/);
-  assert.match(promote, /A full `somewhere deploy` is the opposite/);
+  assert.match(promote, /Production becomes exactly the preview: promote removes production functions the preview does not include and names each one/);
+  assert.doesNotMatch(promote, /--prune/);
 });
 
 test('preview help lists --once and the link subcommand; browser help lists --close and --auth-user', () => {

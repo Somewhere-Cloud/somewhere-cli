@@ -38,19 +38,18 @@ import { clearPreviewRecord, loadPreviewRecord } from '../lib/preview-record.js'
  * live: record the promoted release as its base and the files it sent as the
  * base files, so the next preview or deploy needs no pull first and a later
  * pull tells your edits from live ones. Anything else (another folder's
- * preview, a newer save than this folder sent, functions production kept)
- * leaves the base as it was, and the caller says to pull.
+ * preview, a newer save than this folder sent) leaves the base as it was, and
+ * the caller says to pull.
  */
 export function recordPromotedBase(
   dir: string,
   projectId: string,
-  promoted: { previewSessionId: string; previewId: string; activeReleaseId: string | undefined; preservedFunctions: string[] },
-): 'moved' | 'not-this-folder' | 'kept-functions' {
+  promoted: { previewSessionId: string; previewId: string; activeReleaseId: string | undefined },
+): 'moved' | 'not-this-folder' {
   const record = loadPreviewRecord(dir, projectId);
   if (!record || record.preview_session_id !== promoted.previewSessionId) return 'not-this-folder';
   clearPreviewRecord(dir);
   if (record.preview_id !== promoted.previewId || !promoted.activeReleaseId) return 'not-this-folder';
-  if (promoted.preservedFunctions.length > 0) return 'kept-functions';
   saveSourceBase(dir, projectId, promoted.activeReleaseId);
   saveBaseFiles(dir, { project_id: projectId, release_id: promoted.activeReleaseId, files: record.files });
   return 'moved';
@@ -97,9 +96,7 @@ interface PromoteResult {
   preview_id?: string;
   active_release_id?: string;
   release_id?: string;
-  /** Production functions the preview lacked that stayed live (the default). */
-  preserved_functions?: string[];
-  /** Production functions removed because --prune was passed. */
+  /** Production functions the preview did not contain, removed: production becomes exactly the preview. */
   removed_functions?: string[];
   /** What production now holds, split as the project's file listing splits it. */
   counts?: { static?: unknown; binary?: unknown; functions?: unknown };
@@ -137,14 +134,9 @@ export function registerPromote(program: Command) {
     .option('-p, --project <id>', 'Project ID (defaults to the linked project)')
     .option('-m, --message <msg>', 'Release notes for this version')
     .option('-y, --yes', 'Skip confirmation prompt')
-    .option(
-      '--prune',
-      'Remove production functions the preview does not include. By default they stay live.',
-    )
     .option('--json', 'Print the raw promote response as JSON')
-    .addHelpText('after', '\nFunctions missing from the preview: promote KEEPS production functions the preview does not\n'
-      + `include, unless --prune. A full \`${cliInvocation()} deploy\` is the opposite: it removes functions that are not in\n`
-      + 'the directory.\n')
+    .addHelpText('after', '\nProduction becomes exactly the preview: promote removes production functions the preview does not\n'
+      + 'include and names each one. Saving the preview names them first.\n')
     .action(async (draftId: string, candidateReleaseId: string, opts) => {
       const client = new ApiClient(getToken());
 
@@ -214,7 +206,6 @@ export function registerPromote(program: Command) {
           source: 'cli',
           preview_session_id: draftId,
           preview_id: candidateReleaseId,
-          ...(opts.prune ? { replace_functions: true } : {}),
         });
         spinner?.stop();
         if (deployStateEntry) {
@@ -233,7 +224,6 @@ export function registerPromote(program: Command) {
             previewSessionId: draftId,
             previewId: candidateReleaseId,
             activeReleaseId: r.active_release_id ?? r.release_id,
-            preservedFunctions: r.preserved_functions ?? [],
           })
           : 'not-this-folder';
         if (opts.json) {
@@ -251,10 +241,6 @@ export function registerPromote(program: Command) {
         // Name the preview session this version was promoted from, when known.
         const fromDraft = draftId ?? r.promoted_draft_id;
         if (fromDraft) info(dim(`Promoted from preview session ${teal(fromDraft)}`));
-        const kept = r.preserved_functions ?? [];
-        if (kept.length > 0) {
-          info(`Kept ${kept.length} production function(s) the preview did not include: ${kept.join(', ')} (pass --prune to remove them). A plain \`${cliInvocation()} deploy\` from a directory without them would remove them.`);
-        }
         const removed = r.removed_functions ?? [];
         if (removed.length > 0) {
           warn(`Removed ${removed.length} production function(s) the preview did not include: ${removed.join(', ')}.`);
@@ -271,8 +257,6 @@ export function registerPromote(program: Command) {
         if (opts.message) info(dim(formatUserSuppliedNote(opts.message)));
         if (baseOutcome === 'moved') {
           info(`This folder now starts from v${r.version}: the next \`${cliInvocation()} preview\` or \`${cliInvocation()} deploy\` here needs no pull.`);
-        } else if (baseOutcome === 'kept-functions') {
-          info(`Production kept functions this folder does not have, so run \`${cliInvocation()} pull\` before the next preview or deploy here (it adds them and keeps your edits).`);
         } else if (deployStateEntry) {
           info(`This folder did not send this exact preview, so run \`${cliInvocation()} pull\` before the next preview or deploy here (it keeps your edits).`);
         }

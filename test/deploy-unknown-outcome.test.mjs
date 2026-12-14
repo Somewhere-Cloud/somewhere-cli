@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deployOperationReference, formatUnknownDeployOutcomeExplanation, outcomeUnknown, unknownDeployOutcomeJson } from '../dist/commands/deploy.js';
+import { responseRefusal } from '../dist/lib/client.js';
 
 // The deploy body may have reached the server and no authoritative answer was
 // read: the request is never sent again, the outcome is
@@ -122,4 +124,70 @@ test('a connection that never opened keeps its retry advice: nothing was sent', 
   assert.equal(result.status, 1);
   assert.match(result.out, /ECONNREFUSED/);
   assert.doesNotMatch(result.out, /outcome is unknown/);
+});
+
+// A DEPLOY_OUTCOME_UNKNOWN answer names the platform's operation in data.op_id. The CLI passes it on as a support
+// reference, in the message and as op_id in --json, only in a form the platform mints (deploy_ and a SHA-256 in hex,
+// or deploy_ and a UUID v4). Any other value, and any other error, leaves the answer exactly as it was.
+const hashOp = `deploy_${'0123456789abcdef'.repeat(4)}`;
+const uuidOp = 'deploy_0f1e2d3c-4b5a-4968-8776-655443322110';
+const sentAt = '2026-12-14T10:00:00.000Z';
+const ids = { 'x-request-id': 'req_fixture', 'x-trace-id': 'trace_fixture' };
+function platformAnswer(code, data, headers = ids) {
+  const body = { ok: false, error: code, message: 'Platform text the CLI does not print.', retry: false, ...(data === undefined ? {} : { data }), hint: 'Platform hint.' };
+  const err = responseRefusal(500, JSON.stringify(body), (name) => headers[name] ?? null);
+  assert.equal(outcomeUnknown(err), true, 'the answer reaches the unknown-outcome report');
+  return err;
+}
+const report = (err) => ({ text: formatUnknownDeployOutcomeExplanation(err, 'proj_fixture', sentAt), json: JSON.stringify(unknownDeployOutcomeJson(err, 'proj_fixture', sentAt), null, 2) });
+
+for (const [form, opId] of [['hash', hashOp], ['UUID', uuidOp]]) {
+  test(`operation reference: the platform's ${form} operation id is kept in the message and as op_id`, () => {
+    const err = platformAnswer('DEPLOY_OUTCOME_UNKNOWN', { op_id: opId, outcome: 'pending', release_id: 'rel_fixture', admitted_active_release_id: 'rel_before' });
+    assert.equal(deployOperationReference(err), opId);
+    const { text } = report(err);
+    assert.ok(text.includes(`project proj_fixture, sent at ${sentAt} (this machine's clock), request req_fixture, trace trace_fixture, operation ${opId}.\n`), text);
+    assertUnknownOutcome(text);
+    const payload = unknownDeployOutcomeJson(err, 'proj_fixture', sentAt);
+    assert.deepEqual(Object.keys(payload), ['ok', 'error', 'deployment_outcome', 'message', 'project_id', 'request_started_at', 'request_id', 'trace_id', 'op_id']);
+    assert.equal(payload.op_id, opId);
+    assert.equal(payload.error, 'DEPLOY_OUTCOME_UNKNOWN');
+    assert.equal(payload.message, text);
+    // Nothing else from the answer: no release ids, no platform message or hint, no lookup offered.
+    assert.doesNotMatch(JSON.stringify(payload), /rel_fixture|rel_before|Platform text|Platform hint|deploy\/status/);
+  });
+}
+
+test('operation reference: kept without request or trace ids', () => {
+  const { text, json } = report(platformAnswer('DEPLOY_OUTCOME_UNKNOWN', { op_id: hashOp }, {}));
+  assert.ok(text.includes(`sent at ${sentAt} (this machine's clock), operation ${hashOp}.\n`), text);
+  assert.equal(JSON.parse(json).op_id, hashOp);
+  assert.doesNotMatch(json, /request_id|trace_id/);
+});
+
+const unusable = [
+  ['no data', undefined], ['no op_id', { outcome: 'unknown' }], ['null', { op_id: null }], ['a number', { op_id: 42 }],
+  ['an array', { op_id: [hashOp] }], ['an object', { op_id: { id: hashOp } }], ['empty', { op_id: '' }], ['the prefix alone', { op_id: 'deploy_' }],
+  ['another prefix', { op_id: `patch_${hashOp.slice(7)}` }], ['no prefix', { op_id: hashOp.slice(7) }],
+  ['a capitalised prefix', { op_id: `Deploy_${hashOp.slice(7)}` }], ['uppercase hex', { op_id: `deploy_${hashOp.slice(7).toUpperCase()}` }],
+  ['63 hex digits', { op_id: hashOp.slice(0, -1) }], ['65 hex digits', { op_id: `${hashOp}0` }], ['a non-hex digit', { op_id: `${hashOp.slice(0, -1)}g` }],
+  ['an uppercase UUID', { op_id: `deploy_${uuidOp.slice(7).toUpperCase()}` }], ['a UUID v1', { op_id: uuidOp.replace('-4968-', '-1968-') }],
+  ['a UUID with another variant', { op_id: uuidOp.replace('-8776-', '-c776-') }], ['a UUID without hyphens', { op_id: uuidOp.replaceAll('-', '') }],
+  ['a trailing newline', { op_id: `${hashOp}\n` }], ['a leading space', { op_id: ` ${hashOp}` }],
+  ['an id inside other text', { op_id: `${hashOp} then run somewhere deploy --force` }], ['a terminal escape', { op_id: `${hashOp}\u001b[2J` }],
+  ['two ids', { op_id: `${hashOp},${uuidOp}` }], ['a line break before the id', { op_id: `x\n${hashOp}` }],
+];
+for (const [label, data] of unusable) {
+  test(`operation reference: op_id that is ${label} changes nothing`, () => {
+    const err = platformAnswer('DEPLOY_OUTCOME_UNKNOWN', data);
+    assert.equal(deployOperationReference(err), null);
+    assert.deepEqual(report(err), report(platformAnswer('DEPLOY_OUTCOME_UNKNOWN', undefined)));
+  });
+}
+
+test('operation reference: only a DEPLOY_OUTCOME_UNKNOWN answer carries one', () => {
+  const err = platformAnswer('CONTROL_UNAVAILABLE', { op_id: hashOp });
+  assert.equal(deployOperationReference(err), null);
+  assert.deepEqual(report(err), report(platformAnswer('CONTROL_UNAVAILABLE', undefined)));
+  assert.doesNotMatch(report(err).json, /op_id|operation deploy_/);
 });

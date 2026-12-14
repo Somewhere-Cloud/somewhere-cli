@@ -49,6 +49,22 @@ async function withServer(handler, fn) {
   }
 }
 
+// GET /v1/auth/platform-me as the platform answers it (worker/src/routes/auth-platform.ts): the account is under
+// data.user, beside fields `auth set` must not save.
+function platformMe({ email, username }) {
+  return { ok: true, data: {
+    email_signin_handoff: false,
+    user: {
+      id: 'usr_profile', signup_policy_versions: { status: 'predates_recording' }, current_policies: null, email,
+      name: 'Profile Name', username, created_at: '2026-01-01 00:00:00', last_login_at: null, onboarding_complete: true,
+      email_verified: true, tech_tier: 'free', effective_tier: 'free', trial: null, temporary_expires_at: null,
+      is_admin: false, beta_approved: false, beta_request: null, beta_requested_at: null, signup_source: 'unknown',
+      welcome_dismissed_at: null, onboarding_dismissed_at: null, auth_methods: { password: true, google: false, github: false },
+    },
+    stats: { api_keys: 1, projects: 2, projects_pending_deletion: 0 },
+  } };
+}
+
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
@@ -123,10 +139,7 @@ test('auth set reads a piped token and persists it after validation', async () =
   await withServer((req, res) => {
     assert.equal(req.headers.authorization, 'Bearer smt_stdin_secret');
     assert.equal(req.url, '/v1/auth/platform-me');
-    sendJson(res, 200, {
-      ok: true,
-      data: { email: 'stdin@example.com', username: 'stdin' },
-    });
+    sendJson(res, 200, platformMe({ email: 'stdin@example.com', username: 'stdin' }));
   }, async (apiUrl) => {
     const result = await run(['auth', 'set'], {
       env: { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_API_URL: apiUrl },
@@ -134,7 +147,11 @@ test('auth set reads a piped token and persists it after validation', async () =
     });
 
     assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-    assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).token, 'smt_stdin_secret');
+    assert.match(result.stdout + result.stderr, /Token saved\. Logged in as stdin@example\.com/);
+    assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), {
+      token: 'smt_stdin_secret',
+      user: { email: 'stdin@example.com', username: 'stdin' },
+    });
   });
 });
 

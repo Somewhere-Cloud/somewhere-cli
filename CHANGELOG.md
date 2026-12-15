@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.244
+
+- `deploy` explains how to move a long-running Node server's routes to `api/`.
+- The bundled scheduling skill explains how to create a shared schedule once per project, in a setup step outside sign-in.
+
 ## 0.38.243
 
 - `cron estimate` shows how a new or changed schedule would affect scheduled starts over the next 30 days, before you save it. The estimate saves nothing.

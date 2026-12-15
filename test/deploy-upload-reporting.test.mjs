@@ -204,8 +204,9 @@ test('non-TTY deploy prints collection once across all preflight warnings and ke
     assert.match(human.all, /1 file\(s\) will NOT be uploaded/);
     assert.match(human.all, /linked\.html — symlink \(not followed\)/);
     assert.match(human.all, /This looks like a Node server app/);
-    assert.match(human.all, /server source will be publicly readable/);
-    assert.match(human.all, /API handlers under api\//);
+    assert.match(human.all, /every file published as a static asset is public/);
+    assert.match(human.all, /Serve routes from api\/ instead\. A file at api\/hello\.ts with this line serves \/api\/hello\./);
+    assert.doesNotMatch(human.all, /stays linked to/, 'a deploy to an existing link gets no reuse hint');
     assert.equal(human.all.split(SERVER_WARNING).length - 1, 1);
     const deploy = requests.find((r) => r.url === '/v1/deploy');
     assert.ok(!('NOTES.md' in deploy.body.files));
@@ -224,6 +225,58 @@ test('non-TTY deploy prints collection once across all preflight warnings and ke
   });
 });
 
+test('a refused first deploy --new says the folder stays linked, and a plain deploy there reuses that project', async () => {
+  const { HOME } = project();
+  const dir = mkdtempSync(join(tmpdir(), 'sw-upload-report-new-'));
+  writeFileSync(join(dir, 'index.html'), '<h1>Notes</h1>\n');
+  writeFileSync(join(dir, 'server.js'), 'const app = {}; app.listen(3000);\n');
+  const requests = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const parsed = body ? JSON.parse(body) : null;
+      requests.push({ method: req.method, url: req.url, body: parsed });
+      if (req.method === 'GET' && req.url.startsWith('/v1/projects?')) {
+        sendJson(res, 200, { ok: true, data: { projects: [] } });
+      } else if (req.method === 'POST' && req.url === '/v1/projects') {
+        sendJson(res, 200, { ok: true, data: { id: `proj_reuse_${requests.length}`, name: parsed.name, subdomain: parsed.subdomain, status: 'draft', created: true } });
+      } else if (req.method === 'POST' && req.url === '/v1/deploy' && /listen\(/.test(parsed.files?.['server.js'] ?? '')) {
+        sendJson(res, 400, { ok: false, error: 'SERVER_APP_UNSUPPORTED', message: 'Deploy refused because server.js starts a long-running Node server.' });
+      } else if (req.method === 'POST' && req.url === '/v1/deploy') {
+        sendJson(res, 200, { ok: true, data: { files: 2, url: 'https://reuse.somewhere.site', has_functions: false, build_log: [], warnings: [] } });
+      } else {
+        sendJson(res, 404, { ok: false, error: 'NOT_FOUND', message: req.url });
+      }
+    });
+  });
+  await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise));
+  try {
+    const env = { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1` };
+    const json = await run(['deploy', '--new', '--json'], { cwd: dir, env });
+    assert.equal(json.status, 1, json.all);
+    assert.doesNotMatch(json.all, /stays linked to/, '--json output carries no hint');
+
+    const refused = await run(['deploy', '--new', '--name', 'reuse-notes'], { cwd: dir, env });
+    assert.equal(refused.status, 1, refused.all);
+    assert.match(refused.all, /\[SERVER_APP_UNSUPPORTED, HTTP 400\]/);
+    assert.equal(refused.all.split('This folder stays linked to reuse-notes. After you change the files, run `somewhere deploy` here to deploy them to that project.').length - 1, 1, refused.all);
+    const created = requests.filter((r) => r.method === 'POST' && r.url === '/v1/projects').length;
+    const linkedId = requests.filter((r) => r.url === '/v1/deploy').at(-1).body.project_id;
+
+    const again = await run(['deploy'], { cwd: dir, env });
+    assert.equal(again.status, 1, again.all);
+    assert.doesNotMatch(again.all, /stays linked to/, 'no hint when this run created no project');
+
+    writeFileSync(join(dir, 'server.js'), '// routes moved to api/\n');
+    const fixed = await run(['deploy'], { cwd: dir, env });
+    assert.equal(fixed.status, 0, fixed.all);
+    assert.equal(requests.filter((r) => r.method === 'POST' && r.url === '/v1/projects').length, created, 'plain deploys create no project');
+    assert.equal(requests.filter((r) => r.url === '/v1/deploy').at(-1).body.project_id, linkedId);
+  } finally {
+    await new Promise((resolvePromise) => server.close(resolvePromise));
+  }
+});
 
 test('typecheck --project and deploy use the installed compiler or pinned fallback, with identical upload rules', async () => {
   for (const via of ['project', 'npx']) {

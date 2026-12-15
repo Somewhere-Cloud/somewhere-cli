@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.245
+
+- `usage --account` shows file and database usage across every app you own, against the account allowances, also from a linked folder.
+
 ## 0.38.244
 
 - `deploy` explains how to move a long-running Node server's routes to `api/`.

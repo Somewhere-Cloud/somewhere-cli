@@ -95,7 +95,11 @@ test('cron create --help documents the timezone flag, its IANA example, and the 
   assert.match(help.stdout, /--timezone <iana>/);
   assert.match(help.stdout, /America\/Los_Angeles/);
   assert.match(help.stdout, /Omit for UTC/);
-  assert.match(help.stdout, /webhook.*--disabled.*30-day run estimate/);
+  assert.match(help.stdout, /For refreshes, consider a webhook or a cached read\./);
+  assert.match(help.stdout, /next 30 days' scheduled starts before creating.*Nothing is saved/);
+  // The estimate example and the create example use the same schedule and time zone.
+  assert.match(help.stdout, /somewhere cron estimate (".+") --timezone (\S+)\n\s*somewhere cron create \1 \/\S+ --timezone \2\n/);
+  assert.match(help.stdout, /--disabled saves .*still counts toward the project's schedule limit/);
   // The old copy called every expression UTC full stop, which is what hid the flag.
   assert.doesNotMatch(help.stdout, /5-field UTC cron expression/);
 });

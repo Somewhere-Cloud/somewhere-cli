@@ -557,6 +557,128 @@ async function runCronInPreview(client: ApiClient, cronId: string, opts: CronRun
   printWaitedJob(job as unknown as JobView, false, timeoutSeconds);
 }
 
+interface CronEstimateOptions extends ProjectOptions {
+  edit?: string;
+  timezone?: string;
+  enable?: boolean;
+  disable?: boolean;
+}
+
+interface CronEstimateState {
+  schedule: string;
+  timezone: string;
+  enabled: boolean;
+  starts: number | null;
+}
+
+/** The platform's answer from POST /cron/proposals. Its rules, numbers and wording are the platform's. */
+export interface CronEstimate {
+  advisory: true;
+  window_start: string;
+  window_end: string;
+  scope: string;
+  rules: string;
+  refusals: Array<{ code: string; message: string }>;
+  not_checked: string[];
+  unknown: string[];
+  reactivates: boolean;
+  reversible: boolean | null;
+  target: {
+    project_id: string;
+    cron_id: string | null;
+    before: CronEstimateState | null;
+    after: CronEstimateState | null;
+    change: number | null;
+    starts_once_deployed: number | null;
+  };
+  totals: { before: number | null; after: number | null; complete: boolean; limited_by: string | null };
+  alternative: { schedule: string; timezone: string; starts: number; change: number } | null;
+  explanation: string;
+}
+
+/** The one proposal `cron estimate` sends. A new schedule is proposed enabled unless --disable says otherwise; an
+ *  edit sends only the fields given. Refused here, before any request: an empty edit ID, an edit that changes
+ *  nothing, a new schedule without an expression, and --enable with --disable. */
+export function cronEstimateProposal(schedule: string | undefined, opts: CronEstimateOptions, project: string): Record<string, unknown> {
+  if (opts.enable && opts.disable) throw new Error('USAGE_ERROR: Pass --enable or --disable, not both.');
+  const enabled = opts.enable ? true : opts.disable ? false : undefined;
+  if (opts.edit !== undefined) {
+    if (!opts.edit.trim()) throw new Error('USAGE_ERROR: --edit needs the cron ID of the schedule to change.');
+    if (schedule === undefined && opts.timezone === undefined && enabled === undefined) {
+      throw new Error('USAGE_ERROR: Say what the edit changes: a new schedule, --timezone, --enable or --disable.');
+    }
+    return compactRecord([
+      ['kind', 'edit'], ['project_id', project], ['cron_id', opts.edit],
+      ['schedule', schedule], ['timezone', opts.timezone], ['enabled', enabled],
+    ]);
+  }
+  if (schedule === undefined) {
+    throw new Error('USAGE_ERROR: Pass the schedule to estimate, or --edit <cron-id> to estimate a change to an existing one.');
+  }
+  return compactRecord([
+    ['kind', 'create'], ['project_id', project], ['schedule', schedule], ['timezone', opts.timezone], ['enabled', enabled],
+  ]);
+}
+
+function estimateState(value: unknown): value is CronEstimateState | null {
+  return value === null || (isRecord(value) && typeof value.schedule === 'string' && typeof value.timezone === 'string'
+    && typeof value.enabled === 'boolean' && (value.starts === null || typeof value.starts === 'number'));
+}
+
+export function cronEstimateAnswer(value: unknown): CronEstimate {
+  const a = unwrapPlatformData(value);
+  if (!isRecord(a) || a.advisory !== true || typeof a.explanation !== 'string' || typeof a.rules !== 'string'
+      || typeof a.window_start !== 'string' || typeof a.window_end !== 'string' || !Array.isArray(a.refusals)
+      || !Array.isArray(a.unknown) || !Array.isArray(a.not_checked)
+      || !isRecord(a.target) || !estimateState(a.target.before) || !estimateState(a.target.after)
+      || !isRecord(a.totals) || typeof a.totals.complete !== 'boolean') {
+    throw new Error('The schedule estimate came back in an unexpected shape. Nothing was saved.');
+  }
+  return a as unknown as CronEstimate;
+}
+
+const signed = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('en-US')}`;
+const startsText = (n: number | null): string => (n === null ? 'starts unknown' : `about ${n.toLocaleString('en-US')} starts`);
+const stateText = (s: CronEstimateState): string => `${s.schedule} (${s.timezone}), ${s.enabled ? 'on' : 'off'}, ${startsText(s.starts)}`;
+
+const LIMITED_BY: Record<string, string> = {
+  apps: 'more apps than one estimate examines',
+  schedules: 'more schedules than one estimate examines',
+  calendars: 'more different schedules than one estimate counts',
+  unforecastable: 'a schedule here whose starts cannot be counted',
+};
+
+/** What `cron estimate` prints: first that nothing was saved, then the platform's own explanation and figures. */
+export function cronEstimateLines(a: CronEstimate, next: { project: string; edit?: string; enable?: boolean }): string[] {
+  const lines = [a.rules === 'fail'
+    ? 'Estimate only: as proposed, this change would be refused. Nothing was saved.'
+    : 'Estimate only: nothing was saved and no schedule changed.'];
+  lines.push(a.explanation, '');
+  lines.push(`Window:   ${a.window_start} to ${a.window_end} (30 days)`);
+  if (a.target.before) lines.push(`Now:      ${stateText(a.target.before)}`);
+  lines.push(`Proposed: ${a.target.after ? stateText(a.target.after) : 'refused, so this schedule would stay as it is'}`);
+  lines.push(`This schedule: ${a.target.change === null ? 'change unknown' : `${signed(a.target.change)} starts`}`);
+  const where = a.scope === 'account' ? 'across the apps you own' : 'for this app only';
+  if (a.totals.complete && a.totals.before !== null && a.totals.after !== null) {
+    lines.push(`All schedules ${where}: ${a.totals.before.toLocaleString('en-US')} → ${a.totals.after.toLocaleString('en-US')} starts`);
+  } else {
+    const reason = LIMITED_BY[a.totals.limited_by ?? ''] ?? 'not everything could be counted';
+    lines.push(`All schedules ${where}: unknown (${reason})${a.target.change === null ? '' : '; the change for this schedule above is still known'}`);
+  }
+  lines.push(`Rules checked here: ${a.rules}${a.refusals.length ? ` (${a.refusals.map((r) => r.code).join(', ')})` : ''}`);
+  if (a.unknown.length) lines.push(`Cannot be estimated: ${a.unknown.join(', ').replace(/_/g, ' ')}`);
+  if (a.not_checked.length) lines.push(`Not checked by an estimate: ${a.not_checked.join(', ').replace(/_/g, ' ')}`);
+  if (a.alternative) {
+    const flags = [`--timezone ${shellQuote(a.alternative.timezone)}`, `--project ${shellQuote(next.project)}`,
+      ...(next.edit !== undefined ? [`--edit ${shellQuote(next.edit)}`] : []), ...(next.enable ? ['--enable'] : [])];
+    lines.push('', `Slower option: ${a.alternative.schedule} (${a.alternative.timezone}), ${startsText(a.alternative.starts)}. Estimate it before deciding:`,
+      `  ${cliInvocation()} cron estimate ${shellQuote(a.alternative.schedule)} ${flags.join(' ')}`);
+  }
+  lines.push('', 'Starts are calendar occurrences, not finished jobs: actual jobs can be skipped, delayed or retried.',
+    `Nothing changes until you save it yourself with \`${cliInvocation()} cron create\` or \`${cliInvocation()} cron update\`.`);
+  return lines;
+}
+
 export function registerCron(program: Command): void {
   const cron = program
     .command('cron')
@@ -564,8 +686,9 @@ export function registerCron(program: Command): void {
     .addHelpText(
       'after',
       `\nExamples:\n  ${cliInvocation()} cron list                 # linked project; --all lists every project\n`
+        + `  ${cliInvocation()} cron estimate "0 8 * * *" --timezone America/Los_Angeles  # 30-day starts first; saves nothing\n`
         + `  ${cliInvocation()} cron create "0 8 * * *" /api/daily-digest --name daily-digest --timezone America/Los_Angeles --disabled\n`
-        + `  ${cliInvocation()} cron update daily-digest --enable  # start scheduled runs after reviewing the estimate\n`
+        + `  ${cliInvocation()} cron update daily-digest --enable  # start scheduled runs when you are ready\n`
         + `  ${cliInvocation()} cron runs daily-digest         # recent scheduled and manual runs, and the next run\n`
         + `  ${cliInvocation()} cron runs daily-digest --wait-next --timeout 3600  # observe a natural future occurrence\n`
         + `\nOptional manual run in production, even when disabled\n  ${cliInvocation()} cron run daily-digest --wait\n`
@@ -768,7 +891,11 @@ export function registerCron(program: Command): void {
     .command('create <schedule> <handler>')
     .description('Create a scheduled trigger (5-field cron expression, read in UTC unless --timezone says otherwise)')
     .addHelpText('after', '\nHandler is a deployed route such as /api/tick, not a source filename such as api/tick.js.\n'
-      + 'For refreshes, consider a webhook or a cached read. Use --disabled to see the 30-day run estimate before enabling the schedule.\n')
+      + 'For refreshes, consider a webhook or a cached read.\n'
+      + '\nTo see the next 30 days\' scheduled starts before creating, estimate the same schedule. Nothing is saved:\n'
+      + `  ${cliInvocation()} cron estimate "0 8 * * *" --timezone America/Los_Angeles\n`
+      + `  ${cliInvocation()} cron create "0 8 * * *" /api/daily-digest --timezone America/Los_Angeles\n`
+      + '\n--disabled saves a schedule that stays off until you enable it; it still counts toward the project\'s schedule limit.\n')
     .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
     .option(
       '--timezone <iana>',
@@ -836,6 +963,42 @@ export function registerCron(program: Command): void {
         }
         const cronId = await resolveCronId(target, opts.project);
         await runCronTool('cron_update', { cron_id: cronId, ...args }, opts.json, (value) => printCronMutation('Scheduled trigger updated', value));
+      } catch (err) {
+        const { code, message, extra } = platformErrorParts(err);
+        printTypedCronError(code, message, opts.json, extra);
+      }
+    });
+
+  cron
+    .command('estimate [schedule]')
+    .description('Estimate how a new or changed schedule changes scheduled starts over the next 30 days, without saving anything')
+    .option('-p, --project <project>', 'Project slug or ID; defaults to the linked project')
+    .option('--edit <cron-id>', 'Estimate a change to this existing schedule instead of a new one')
+    .option('--timezone <iana>', 'IANA time zone the schedule is read in; for a new schedule omit for UTC, for --edit omit to keep the stored zone')
+    .option('--enable', 'Propose the schedule turned on (a new schedule is on unless --disable)')
+    .option('--disable', 'Propose the schedule turned off')
+    .option('--json', 'Print the complete response as JSON')
+    .addHelpText(
+      'after',
+      `\nExamples:\n  ${cliInvocation()} cron estimate '*/15 * * * 1-5' --timezone America/Chicago --project my-app\n`
+        + `  ${cliInvocation()} cron estimate --edit <cron-id> --enable --project my-app\n`
+        + `  ${cliInvocation()} cron estimate '*/30 * * * 1-5' --edit <cron-id> --project my-app\n`
+        + '\nNothing is saved, started or reserved, and the handler and payload are not checked. An edit sends only\n'
+        + 'what you pass. The platform counts calendar occurrences in the schedule\'s zone; actual jobs can be\n'
+        + 'skipped, delayed or retried.\n',
+    )
+    .action(async (schedule: string | undefined, opts: CronEstimateOptions) => {
+      try {
+        const project = resolveProjectRef(opts.project);
+        const proposal = cronEstimateProposal(schedule, opts, project);
+        // One request, never retried as a write: an estimate stores, starts and reserves nothing.
+        const value = await new ApiClient(getToken()).call('POST', '/cron/proposals', proposal);
+        const answer = cronEstimateAnswer(value);
+        if (opts.json) {
+          printJson({ ok: true, data: value });
+          return;
+        }
+        for (const line of cronEstimateLines(answer, { project, edit: opts.edit, enable: opts.enable })) console.log(line);
       } catch (err) {
         const { code, message, extra } = platformErrorParts(err);
         printTypedCronError(code, message, opts.json, extra);

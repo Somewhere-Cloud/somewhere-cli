@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.243
+
+- `cron estimate` shows how a new or changed schedule would affect scheduled starts over the next 30 days, before you save it. The estimate saves nothing.
+
 ## 0.38.242
 
 - `auth set` saves the account email and username from a full login when they are present.

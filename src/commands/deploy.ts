@@ -102,13 +102,14 @@ export function prebuiltOptIn(opts: {
   return Boolean(opts.prebuilt || opts.allowBundled);
 }
 
-// Node-server pre-flight: the #1 first-deploy failure is an
-// agent shipping an Express/Fastify app — it deploys "successfully" as dead
-// static files (routes never run, server source publicly served). Detect the
-// shape BEFORE upload and teach the platform shape. Warning only, never a
+// Node-server pre-flight: a common first-deploy failure is an
+// agent shipping an Express/Fastify app. No server process runs here; the
+// platform refuses an upload it recognises as a server (SERVER_APP_UNSUPPORTED)
+// and publishes anything else as static files. This advice runs BEFORE the
+// answer, so it never predicts it: it teaches the api/ shape. Warning only, never a
 // block (rule 9): a static site that happens to carry a local dev server
-// script must still deploy clean — hence the requirement that functions/ is
-// EMPTY and the server signal is unambiguous.
+// script must still deploy clean — hence the requirement that the upload has
+// no API handlers (api/, _lib/ or functions/) and the server signal is unambiguous.
 const SERVER_FRAMEWORK_DEPS = ['express', 'fastify', 'koa', '@nestjs/core', '@hapi/hapi', 'restify'];
 const SERVER_CODE_PATTERN = /\bapp\.listen\s*\(|\bhttp\.createServer\s*\(|\bfastify\s*\(\s*\)|new\s+Koa\s*\(/;
 const NEXT_APP_SIGNAL_PREFIX = 'Next.js app';
@@ -1080,6 +1081,8 @@ export function registerDeploy(program: Command) {
       const linkedProjectEntry = besideRealLogin && !opts.project ? null : foundProjectEntry;
       let targetProjectConfig = linkedProjectEntry?.config;
       let deployStateEntry: ProjectConfigEntry | null = null;
+      // Set when this run created a project in a signed-in account and linked this folder to it.
+      let linkedNewProjectHere = false;
       let projectId = opts.project as string | undefined;
       if (opts.name !== undefined && !opts.new) {
         // An existing project keeps its name: --name never renames, so a different name is refused.
@@ -1148,7 +1151,10 @@ export function registerDeploy(program: Command) {
               }
             } else {
               saveProjectConfig(targetDir, targetProjectConfig);
-              if (!tempSession) deployStateEntry = { dir: targetDir, config: targetProjectConfig };
+              if (!tempSession) {
+                deployStateEntry = { dir: targetDir, config: targetProjectConfig };
+                linkedNewProjectHere = true;
+              }
               if (opts.new && !opts.json) info(`Created ${teal(created.name)} and updated .somewhere.json.`);
             }
             projectId = created.id;
@@ -1305,11 +1311,11 @@ export function registerDeploy(program: Command) {
         if (isNextAppShapeSignal(serverSignal)) {
           warn(NEXT_APP_WARNING);
         } else {
-          warn(`This looks like a Node server app (${serverSignal}) — somewhere.cloud does not run server processes.`);
-          warn('It will deploy as static files only: your routes will NOT run, and the');
-          warn('server source will be publicly readable at its file path.');
-          warn('The platform accepts static files at the root and API handlers under api/.');
-          warn('(each default-exports async (req, sw) and becomes a route).');
+          warn(`This looks like a Node server app (${serverSignal}). Long-running Node server processes cannot run on somewhere.cloud.`);
+          warn('Somewhere can refuse an upload that starts a server, and every file published as a static asset is public.');
+          warn('Serve routes from api/ instead. A file at api/hello.ts with this line serves /api/hello.');
+          warn("  export default sw.endpoint({ auth: 'none', handler: async () => ({ ok: true }) });");
+          warn('A local-only dev helper can stay out of the upload with a line in .somewhereignore.');
           warn(`Full quickstart: ${cliInvocation()} docs start`);
         }
         if (process.stderr.isTTY) spinner?.start();
@@ -1966,6 +1972,10 @@ export function registerDeploy(program: Command) {
               `${err.message} ${dim(err.statusCode ? `[${err.code}, HTTP ${err.statusCode}]` : `[${err.code}]`)}`,
             );
             if (reference) info(dim(reference));
+            // A definitive refusal: this folder already links to the project this run created, so a plain deploy here reuses it.
+            if (err.code === 'SERVER_APP_UNSUPPORTED' && linkedNewProjectHere && targetDir === process.cwd()) {
+              info(`This folder stays linked to ${teal(targetProjectConfig?.name ?? String(projectId))}. After you change the files, run \`${cliInvocation()} deploy\` here to deploy them to that project.`);
+            }
           }
         } else {
           error(err instanceof Error ? err.message : String(err), err);

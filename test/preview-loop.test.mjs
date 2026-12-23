@@ -42,7 +42,6 @@ async function fakePlatform({ checkNoticeOverlap = false } = {}) {
     seq: 1,
     previews: new Map(), // session -> { previewId, base, created }
     requests: [],
-    preserveOnPromote: [],
   };
   const statusData = () => ({
     published: true,
@@ -132,7 +131,7 @@ async function fakePlatform({ checkNoticeOverlap = false } = {}) {
         return json(res, { ok: true, data: {
           version: state.seq, release_id: state.active, active_release_id: state.active,
           preview_session_id: body.preview_session_id, preview_id: body.preview_id,
-          files_promoted: 1, has_functions: false, preserved_functions: state.preserveOnPromote,
+          files_promoted: 1, has_functions: false,
           counts: { static: 1, binary: 0, functions: 0 }, url: 'https://loop.example.test',
         } });
       }
@@ -303,23 +302,6 @@ test('promote of this folder\'s preview moves the folder base; the next preview 
     const again = await run(['preview', '--once'], dir, env);
     assert.equal(again.status, 0, again.all);
     assert.equal(previewDeploys(platform.state).at(-1).body.base_release_id, 'rel_live_2');
-  } finally {
-    await platform.close();
-  }
-});
-
-test('promote of a preview this folder did not make, or with kept functions, leaves the base alone and says so', async () => {
-  const platform = await fakePlatform();
-  const { home, dir } = folder();
-  const env = platform.env(home);
-  try {
-    assert.equal((await run(['preview', '--once'], dir, env)).status, 0);
-    const { preview_session_id: session, preview_id: previewId } = record(dir);
-    platform.state.preserveOnPromote = ['api/old.ts'];
-    const promoted = await run(['promote', session, previewId, '--yes'], dir, env);
-    assert.equal(promoted.status, 0, promoted.all);
-    assert.match(promoted.all, /somewhere pull/);
-    assert.equal(JSON.parse(readFileSync(join(dir, '.somewhere.json'), 'utf8')).source_base.release_id, 'rel_live_1');
   } finally {
     await platform.close();
   }

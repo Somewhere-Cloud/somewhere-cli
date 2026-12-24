@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.247
+
+- In live tests, remove up to 50 rows you created with `app.deleteRows(table, ids)`. Use unique IDs. Declared cascades apply. Both row helpers retry once if the run limit prevented the delete from starting.
+- Test output explains the shared test user limit. New apps have a labeled verification code field.
+- Look up an API method directly with `somewhere docs sw.email.send`. Deploy and typecheck errors include the first nested TypeScript cause.
+
 ## 0.38.246
 
 - In a Git checkout, deploy and preview now skip untracked files Git ignores, including local exclusions and nested ignore rules. Use an explicit `!` rule in `.somewhereignore` to publish an ignored app file. If Git cannot check the files, the upload stops.

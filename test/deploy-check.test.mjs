@@ -254,6 +254,18 @@ test('a missing type library is reported as a failed check, never as a verdict',
   assert.match(result.error ?? '', /TS2688/);
 });
 
+test('a finding keeps its location and the first cause tsc prints under it', () => {
+  const dir = project({ 'src/a.ts': 'export const a = 1;\n' });
+  const { findings } = parseDeployOutput([
+    'src/a.ts(1,14): error TS2322: Type A is not assignable to type B.',
+    '  Types of property q are incompatible.',
+    '    Type string is not assignable to type number.',
+  ].join('\n'), dir, {});
+  assert.deepEqual(findings.map(({ file, line, column, message }) => [file, line, column, message]), [
+    ['src/a.ts', 1, 14, 'Type A is not assignable to type B.\n  Types of property q are incompatible.\n    Type string is not assignable to type number.'],
+  ]);
+});
+
 test('a project that cannot be read returns a failed check instead of throwing', async () => {
   const dir = project({ 'src/a.ts': 'export const a = 1;\n' });
   mkdirSync(join(dir, 'tsconfig.json'));

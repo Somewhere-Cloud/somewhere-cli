@@ -122,6 +122,25 @@ test('parseTscOutput extracts file:line:col, code, message', () => {
   assert.equal(errors[1].code, 'TS2322');
 });
 
+test('parseTscOutput keeps the first cause tsc prints under an error', () => {
+  const errors = parseTscOutput([
+    'src/a.ts(2,7): error TS2322: Type A is not assignable to type B.',
+    '  Types of property q are incompatible.',
+    '    Type string is not assignable to type number.',
+    'src/b.ts(3,9): error TS2769: No overload matches this call.',
+    "  Overload 1 of 2, '(a: string): void', gave the following error.",
+    '    Argument of type boolean is not assignable to parameter of type string.',
+    "  Overload 2 of 2, '(a: number): void', gave the following error.",
+    '    Argument of type boolean is not assignable to parameter of type number.',
+    "src/c.ts(4,1): error TS2304: Cannot find name 'gone'.",
+  ].join('\n'));
+  assert.deepEqual(errors.map(({ file, line, column, message }) => [file, line, column, message]), [
+    ['src/a.ts', 2, 7, 'Type A is not assignable to type B.\n  Types of property q are incompatible.\n    Type string is not assignable to type number.'],
+    ['src/b.ts', 3, 9, 'No overload matches this call.\n    Argument of type boolean is not assignable to parameter of type string.'],
+    ["src/c.ts", 4, 1, "Cannot find name 'gone'."],
+  ]);
+});
+
 function fixture(files) {
   const dir = mkdtempSync(join(tmpdir(), 'sw-tc-'));
   writeFileSync(join(dir, 'tsconfig.json'), buildScaffoldTsconfig());

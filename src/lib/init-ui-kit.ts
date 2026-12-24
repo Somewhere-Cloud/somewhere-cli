@@ -388,9 +388,8 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
 
 /* ---------- Email verification (src/ui/VerifyEmail.tsx) ---------- */
 .verify-email { margin-bottom: var(--space-6); }
-.verify-email__form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.verify-email__form .field { grid-template-columns: auto auto; align-items: center; }
-.verify-email__form input { width: 8ch; letter-spacing: 0.2em; text-align: center; }
+.verify-email__form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; }
+.verify-email__form .control { width: calc(7ch + 1.2em + 26px); font-size: var(--text-base); letter-spacing: 0.2em; text-align: center; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 760px) {
@@ -549,13 +548,16 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
     <section className="notice notice--info verify-email" aria-label="Verify your email">
       <div className="notice__body">
         <p className="notice__title">Verify your email</p>
-        <p>{verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
-        {verification.error ? <p className="error" role="alert">{verification.error}</p> : null}
+        <p id="verify-code-hint">{verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
+        {verification.error ? <p id="verify-code-error" className="error" role="alert">{verification.error}</p> : null}
       </div>
       <form className="notice__actions verify-email__form" onSubmit={onSubmit} noValidate>
-        <label className="visually-hidden" htmlFor="verify-code">Code</label>
-        <input id="verify-code" className="control" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required placeholder="000000"
-          value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />
+        <div className="field">
+          <label className="field__label" htmlFor="verify-code">6-digit code</label>
+          <input id="verify-code" className="control" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000000"
+            aria-describedby={verification.error ? 'verify-code-hint verify-code-error' : 'verify-code-hint'}
+            value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />
+        </div>
         <button type="submit" className="button button--sm" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>
         <button type="button" className="button button--quiet button--sm" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
       </form>

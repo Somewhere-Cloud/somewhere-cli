@@ -17,7 +17,7 @@ const fixtureAccessPrefix = ['fixture', 'access', ''].join('-');
 const DRAFT = 'draft_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 /** `rows`: [table, id] pairs; the same id may appear twice. */
-async function platform(rows) {
+async function platform(rows, refusals = []) {
   const table = rows.map(([name, id]) => ({ name, id }));
   const seen = [];
   const live = new Set();
@@ -28,8 +28,11 @@ async function platform(rows) {
     seen.push({ method: req.method, path: url.pathname, body, auth: req.headers.authorization ?? null });
     const answer = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status < 300 ? { ok: true, data } : { ok: false, ...data })); };
     if (url.pathname === '/run' && req.method === 'POST') {
-      const match = (name, where) => table.filter((row) => row.name === name && row.id === where.id);
+      const refusal = refusals.shift();
+      if (refusal) return answer(429, refusal);
+      const match = (name, where) => table.filter((row) => row.name === name && (where.id?.in ? where.id.in.includes(row.id) : row.id === where.id));
       const sw = { db: { server: {
+        async from(name, { where, limit }) { return { data: match(name, where).slice(0, limit) }; },
         async count(name, { where }) { return { data: match(name, where).length }; },
         async remove(name, { where }) { const hit = match(name, where); for (const row of hit) table.splice(table.indexOf(row), 1); return { data: hit, count: hit.length, changes: hit.length }; },
       } } };
@@ -92,6 +95,47 @@ test('deleteRow removes exactly one row by id through the runner, at once and in
       'at once, then the cleanups, last registered first');
     for (const r of runs) assert.equal(r.body.project_id, PROJECT);
     assert.deepEqual(stub.table, [{ name: 'orders', id: 'keep' }], 'exactly those three rows are gone');
+  } finally { await stub.close(); }
+});
+
+test('cleanup retries only a pre-run refusal, once, before removing test users', async () => {
+  const limit = { error: 'RATE_LIMITED', environment: 'live', retry: true, retry_after_ms: 1000 };
+  for (const [responses, calls, exit] of [
+    [[limit], 2, 0], [[limit, limit], 2, 2],
+    [[{ ...limit, environment: undefined }], 1, 2], [[{ ...limit, retry: false }], 1, 2],
+    [[{ ...limit, retry_after_ms: undefined }], 1, 2],
+  ]) {
+    const stub = await platform([['plots', 7], ['plots', 8]], responses);
+    try {
+      const { code, out } = await run(stub.base, `
+        const app = await openTestApp();
+        await app.users('a');
+        app.onCleanup('plot', () => app.deleteRow('plots', 7));
+        await app.done();
+      `);
+      assert.equal(code, exit, out);
+      assert.equal(stub.runs().length, calls, out);
+      assert.deepEqual(stub.runs()[0].body, stub.runs().at(-1).body);
+      assert.ok(stub.seen.findIndex(r => r.method === 'DELETE') > stub.seen.indexOf(stub.runs().at(-1)));
+      assert.deepEqual(stub.table.map(r => r.id), exit ? [7, 8] : [8]);
+    } finally { await stub.close(); }
+  }
+});
+
+test('deleteRows refuses an ambiguous group before touching the other IDs', async () => {
+  const stub = await platform([['plots', 'a'], ['plots', 'b'], ['plots', 'b'], ['plots', 'c']]);
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      for (const keys of [['a', 'b'], ['a', 'missing'], ['a', 'a'], [null]]) {
+        try { await app.deleteRows('plots', keys); app.check('unsafe group accepted', false); } catch (err) { app.check('refused', /exactly one|distinct/.test(err.message)); }
+      }
+      await app.deleteRows('plots', ['a', 'c']);
+      await app.done();
+    `);
+    assert.equal(code, 0, out);
+    assert.equal(stub.runs().length, 3);
+    assert.deepEqual(stub.table.map(row => row.id), ['b', 'b']);
   } finally { await stub.close(); }
 });
 

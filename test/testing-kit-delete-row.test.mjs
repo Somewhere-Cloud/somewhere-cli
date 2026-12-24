@@ -30,8 +30,9 @@ async function platform(rows, refusals = []) {
     if (url.pathname === '/run' && req.method === 'POST') {
       const refusal = refusals.shift();
       if (refusal) return answer(429, refusal);
-      const match = (name, where) => table.filter((row) => row.name === name && row.id === where.id);
+      const match = (name, where) => table.filter((row) => row.name === name && (where.id?.in ? where.id.in.includes(row.id) : row.id === where.id));
       const sw = { db: { server: {
+        async from(name, { where, limit }) { return { data: match(name, where).slice(0, limit) }; },
         async count(name, { where }) { return { data: match(name, where).length }; },
         async remove(name, { where }) { const hit = match(name, where); for (const row of hit) table.splice(table.indexOf(row), 1); return { data: hit, count: hit.length, changes: hit.length }; },
       } } };
@@ -119,6 +120,23 @@ test('cleanup retries only a pre-run refusal, once, before removing test users',
       assert.deepEqual(stub.table.map(r => r.id), exit ? [7, 8] : [8]);
     } finally { await stub.close(); }
   }
+});
+
+test('deleteRows refuses an ambiguous group before touching the other IDs', async () => {
+  const stub = await platform([['plots', 'a'], ['plots', 'b'], ['plots', 'b'], ['plots', 'c']]);
+  try {
+    const { code, out } = await run(stub.base, `
+      const app = await openTestApp();
+      for (const keys of [['a', 'b'], ['a', 'missing'], ['a', 'a'], [null]]) {
+        try { await app.deleteRows('plots', keys); app.check('unsafe group accepted', false); } catch (err) { app.check('refused', /exactly one|distinct/.test(err.message)); }
+      }
+      await app.deleteRows('plots', ['a', 'c']);
+      await app.done();
+    `);
+    assert.equal(code, 0, out);
+    assert.equal(stub.runs().length, 3);
+    assert.deepEqual(stub.table.map(row => row.id), ['b', 'b']);
+  } finally { await stub.close(); }
 });
 
 test('an id with no row says so plainly; an empty or missing id throws before any request', async () => {

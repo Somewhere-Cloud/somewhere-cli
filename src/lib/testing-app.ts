@@ -34,6 +34,20 @@ const DELETE_ONE_ROW = `export default async function (sw, args) {
   return { matched, changes: removed.changes };
 }`;
 
+// Use the same exact keys for verification and removal. Never accept a caller-supplied filter.
+const DELETE_TEST_ROWS = `export default async function (sw, args) {
+  const ids = JSON.parse(args.ids);
+  const where = { id: { in: ids } };
+  const rows = await sw.db.server.from(args.table, { columns: ['id'], where, limit: ids.length + 1 });
+  const found = new Set(rows.data.map(row => row.id));
+  if (rows.data.length !== ids.length || found.size !== ids.length || !ids.every(id => found.has(id))) {
+    return { refused: true };
+  }
+  const removed = await sw.db.server.remove(args.table, { where });
+  const check = await sw.db.server.count(args.table, { where });
+  return { changes: removed.changes, remaining: check.data };
+}`;
+
 /** How long to wait when `error` is the code runner's own run-limit refusal, which it makes before the script starts,
  *  so sending the same run again cannot repeat a delete. Undefined for every other error. `environment` is on the
  *  runner's refusals and not on a 429 from another route. */
@@ -89,6 +103,8 @@ export interface TestApp {
   anonymous: UserSession;
   /** The same calls as a signed-out visitor. */
   signedOut: Caller;
+  /** An app can have 25 live test users, counted across all its live runs. Each run holds its own until done() or
+   *  cleanup(), so when suites run in parallel, make only the users a file needs. Preview users are not counted. */
   users(count: number): Promise<TestActor[]>;
   users<K extends string>(...names: [K, ...K[]]): Promise<Named<K>>;
   users<S extends UserSpec>(spec: S): Promise<Named<Extract<keyof S, string>>>;
@@ -121,7 +137,7 @@ export interface TestApp {
   signInWithLink(url: string): Promise<TestActor>;
   create(user: TestActor, table: string, values: Record<string, unknown>, key?: string): Promise<string | number>;
   plantMarker(user: TestActor, table: string, field: string, values?: Record<string, unknown>): Promise<string>;
-  /** Runs action when app.done() cleans up. The label names the step when its cleanup cannot be confirmed. */
+  /** Runs after pages close. Save any IDs you need before app.done(). The label names the step when its cleanup cannot be confirmed. */
   onCleanup(action: () => Promise<void>): void;
   onCleanup(label: string, action: () => Promise<void>): void;
   /** Production only: deletes the one row of a declared table with this id, with the app's own authority, so a test
@@ -130,6 +146,9 @@ export interface TestApp {
    *  declared cascade removes. A preview run refuses it: a preview's rows go with the preview. When the project or
    *  account hits its run limit before the delete starts, it waits for the stated delay and retries once. */
   deleteRow(table: string, id: string | number): Promise<void>;
+  /** Live only. Remove up to 50 rows by unique, stable id in one run. Supply only keys created by this test.
+   *  Declared cascades apply. Missing, duplicate or ambiguous IDs stop the group before removal. */
+  deleteRows(table: string, ids: readonly (string | number)[]): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
    *  a row-bound job (one that reads a row when it runs) keeps its time. */
@@ -297,8 +316,10 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     }
     for (const { identity } of issued) { ids.add(identity.user.id); rememberSecrets(identity.access_token, identity.refresh_token); }
     if (failure instanceof CliApiError && failure.code === 'TEST_USERS_CAP_REACHED') {
-      throw new Error(`This app already has 25 live test users, from other or unfinished runs, so none were made. A test user stops counting 24 hours after it was made. `
-        + `To make room now, list them with somewhere api GET "/v1/auth/test-users?project_id=${projectId}" and delete the ones no run is using: `
+      // ids already holds this run's earlier users and any batch of this call that did fit.
+      throw new Error(`No room for ${count} more test user${count === 1 ? '' : 's'}: this app can have 25 live, counted across all runs.${ids.size ? ` This run holds ${ids.size} until app.done().` : ''} `
+        + `Let other runs finish, or use somewhere test --preview, whose users are not counted. A leftover stops counting 24 hours after it was made. `
+        + `To free one sooner, list them with somewhere api GET "/v1/auth/test-users?project_id=${projectId}" and delete only "expired": false ones no run is using: `
         + `somewhere api DELETE /v1/auth/test-users -d '{"project_id":"${projectId}","ids":["<id>"]}'.`);
     }
     if (failure) throw new Error(scrub(failure instanceof Error ? failure.message : String(failure)));
@@ -387,22 +408,35 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
   });
   const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
-  // One row by id, through the runner with the developer sign-in this run already holds (`somewhere run`). The
-  // runner works on the live app's data, so a preview run, which holds no developer sign-in, is refused.
-  const deleteRow = async (table: string, id: string | number) => {
-    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
-    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
-    if (control || !client) throw new Error('app.deleteRow works on the live app only. A preview\'s rows stay in the preview and go with it.');
-    const send = () => client.callRunner<{ result?: { matched?: unknown; changes?: number } | null; error?: { message?: string } | string }>(
-      { project_id: projectId, code: DELETE_ONE_ROW, args: { table, id: JSON.stringify(id) } }, { timeoutMs: 60_000 });
+  const removeTestRows = async (label: string, code: string, args: Record<string, string>) => {
+    if (control || !client) throw new Error(label + " works on the live app only. A preview's rows stay in the preview and go with it.");
+    const send = () => client.callRunner<{ result?: { matched?: unknown; changes?: number; refused?: boolean; remaining?: number } | null; error?: { message?: string } | string }>(
+      { project_id: projectId, code, args }, { timeoutMs: 60_000 });
     const run = await send().catch(async (error: unknown) => {
       const wait = runLimitWait(error);
       if (wait === undefined) throw error;
-      console.error(`app.deleteRow reached the run limit before deleting anything. Retrying in ${Math.ceil(wait / 1000)} s.`);
+      console.error(`${label} reached the run limit before deleting anything. Retrying in ${Math.ceil(wait / 1000)} s.`);
       await new Promise<void>((done) => setTimeout(done, wait));
       return send();
-    }).catch((error: unknown) => { throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${describeCallError(error)}`)); });
-    if (run.error) throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
+    }).catch((error: unknown) => { throw new Error(scrub(`${label}: ${describeCallError(error)}`)); });
+    if (run.error) throw new Error(scrub(`${label}: ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
+    return run;
+  };
+  const deleteRows = async (table: string, keys: readonly (string | number)[]) => {
+    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRows needs a table name.');
+    if (!Array.isArray(keys) || keys.length > 50) throw new Error('Pass an array of up to 50 test row IDs.');
+    const values: readonly (string | number)[] = [...keys];
+    if (!values.length) return;
+    if (values.some(id => typeof id === 'string' ? !id.trim() : !Number.isSafeInteger(id))
+        || new Set(values.map(String)).size !== values.length) throw new Error('Pass distinct text or integer IDs.');
+    const { result } = await removeTestRows('app.deleteRows', DELETE_TEST_ROWS, { table, ids: JSON.stringify(values) });
+    if (result?.refused) throw new Error('Each ID must match exactly one row of the same ID type. Nothing was deleted.');
+    if (result?.changes !== values.length || result.remaining !== 0) throw new Error('app.deleteRows could not confirm removal. Check the rows before retrying.');
+  };
+  const deleteRow = async (table: string, id: string | number) => {
+    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
+    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
+    const run = await removeTestRows('app.deleteRow', DELETE_ONE_ROW, { table, id: JSON.stringify(id) });
     const matched = run.result?.matched;
     if (matched === 0) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
     if (typeof matched === 'number' && matched > 1) throw new Error(scrub(`app.deleteRow: ${matched} rows in ${table} have id ${id}, so deleteRow will not choose one. Nothing was deleted.`));
@@ -553,6 +587,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
     onCleanup,
     deleteRow,
+    deleteRows,
     runJob(job: TestJobTarget | { scheduled: string }, opts?: TestJobOptions): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
       if ('scheduled' in job) return runScheduledNow(job.scheduled);

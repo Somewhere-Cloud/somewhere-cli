@@ -595,8 +595,11 @@ export function registerDocs(program: Command) {
         }
         return;
       }
-      const searching = opts.search !== undefined || terms.length > 0;
-      const within = topic && topic !== 'search' ? (ALIASES[topic] ?? topic) : undefined;
+      // A method name is a section lookup. Keep explicit topic views and search flags intact.
+      const method = topic && /^sw(?:\.[a-z0-9_]+){2,}$/i.test(topic) && !opts.full && !opts.list
+        && opts.section === undefined && opts.search === undefined && !terms.length ? topic : undefined;
+      const searching = opts.search !== undefined || terms.length > 0 || method !== undefined;
+      const within = !method && topic && topic !== 'search' ? (ALIASES[topic] ?? topic) : undefined;
       if (opts.includeApi && !searching) {
         error('--include-api requires a docs search.');
         process.exitCode = 1;
@@ -608,7 +611,7 @@ export function registerDocs(program: Command) {
           process.exitCode = 1;
           return;
         }
-        const query = (opts.search ?? terms.join(' ')).trim();
+        const query = (opts.search ?? method ?? terms.join(' ')).trim();
         if (!/[a-z0-9]/i.test(query) || query.length > 200) {
           error('Enter search words of up to 200 characters.');
           process.exitCode = 1;

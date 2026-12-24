@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { TYPECHECK_TYPESCRIPT_VERSION } from './typecheck-version.js';
 import { collectFiles } from './files.js';
-import { explainPageLimit, runBounded, timedOutMessage } from './typecheck.js';
+import { explainPageLimit, firstCause, runBounded, timedOutMessage } from './typecheck.js';
 
 export interface DeployCheckFinding {
   /** 'reference': an undefined name; 'type': an advisory shape mistake. */
@@ -179,7 +179,7 @@ export function parseDeployOutput(
     if (contract.isIgnoredDiagnostic(code)) continue;
     const kind = contract.classifyDiagnostic(code);
     if (!kind || (kind === 'type' && vendor.isPlainPageScript(file, functions))) continue;
-    const finding = { kind, code, file, line: Number(lineText), column: Number(columnText), message };
+    const finding = { kind, code, file, line: Number(lineText), column: Number(columnText), message: message + firstCause(lines, index) };
     if (vendor.isRuntimeEndpointGlobal(finding, functions)) continue;
     findings.push(finding);
     current = finding;

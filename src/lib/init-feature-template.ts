@@ -3184,15 +3184,16 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
   }
   return (
     <section aria-label="Verify your email">
-      <p>Verify your email. {verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
+      <p id="verify-code-hint">Verify your email. {verification.sent ? 'Enter the 6-digit code from the email we just sent. Earlier codes no longer work.' : 'Enter the 6-digit code from the email we sent when you signed up. If it has not arrived, send a new code; an earlier code then stops working.'}</p>
       <form onSubmit={onSubmit} noValidate>
-        <label htmlFor="verify-code">Code</label>{' '}
-        <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required
+        <label htmlFor="verify-code">6-digit code</label>{' '}
+        <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required
+          aria-describedby={verification.error ? 'verify-code-hint verify-code-error' : 'verify-code-hint'}
           value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />{' '}
         <button type="submit" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>{' '}
         <button type="button" onClick={() => void verification.sendCode()} disabled={verification.pending}>Send a new code</button>
       </form>
-      {verification.error ? <p role="alert">{verification.error}</p> : null}
+      {verification.error ? <p id="verify-code-error" role="alert">{verification.error}</p> : null}
     </section>
   );
 }

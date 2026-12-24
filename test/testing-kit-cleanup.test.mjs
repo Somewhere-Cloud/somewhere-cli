@@ -178,7 +178,7 @@ test('a platform refusal of the create is not counted as unknown users', async (
       try { await app.users('a'); } catch (error) { app.check('users made', false, error); }
       await app.done(); console.log('EXIT', process.exitCode);
       process.exitCode = 0;`);
-    assert.match(out, /FAIL users made — This app already has 25 live test users/);
+    assert.match(out, /FAIL users made — No room for 1 more test user: this app can have 25 live, counted across all runs\. Let other runs finish/);
     assert.match(out, /0 passed, 1 failed\. Test users deleted\.\nEXIT 1/);
   } finally { await stub.close(); }
 });
@@ -277,7 +277,7 @@ test('a full cap says what to do, with this app’s own commands', async () => {
       const app = await openTestApp();
       try { await app.users('a'); } catch (error) { console.log('ERR', error.message); }
       await app.done(); process.exitCode = 0;`);
-    assert.match(out, /ERR This app already has 25 live test users, from other or unfinished runs, so none were made\. A test user stops counting 24 hours after it was made\./);
+    assert.match(out, /ERR No room for 1 more test user: this app can have 25 live, counted across all runs\. Let other runs finish, or use somewhere test --preview, whose users are not counted\. A leftover stops counting 24 hours after it was made\./);
     assert.match(out, new RegExp(`somewhere api DELETE /v1/auth/test-users -d '\\{"project_id":"${PROJECT}"`));
   } finally { await stub.close(); }
 });

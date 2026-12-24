@@ -387,7 +387,7 @@ export function parseTscOutput(output: string): TypeError[] {
       const last = errors[errors.length - 1];
       if (last && /^\s/.test(line)) {
         last.message = explainPageLimit(last.message, lines[index - 1] ?? '', line);
-        if (/Did you mean to write ['"].+['"]\?$/.test(line.trim())) last.message += `\n${line.trim()}`;
+        if (/Did you mean to write ['"].+['"]\?$/.test(line.trim()) && !last.message.includes(line.trim())) last.message += `\n${line.trim()}`;
         for (const hint of diagnosticHints(line)) if (!last.message.includes(hint)) last.message += `\n${hint}`;
       }
       continue;
@@ -397,10 +397,27 @@ export function parseTscOutput(output: string): TypeError[] {
       line: Number(m[2]),
       column: Number(m[3]),
       code: m[4],
-      message: m[5],
+      message: m[5] + firstCause(lines, index),
     });
   }
   return errors;
+}
+
+/** The first cause tsc prints under the diagnostic at `index`: its indented lines while each nests
+ * deeper than the last. Overload headings are left out (they repeat a whole signature), and so is a
+ * list-limit mismatch, which explainPageLimit words instead. */
+export function firstCause(lines: readonly string[], index: number): string {
+  let cause = '';
+  let depth = 0;
+  for (let at = index + 1; at < lines.length && /^\s+\S/.test(lines[at]); at++) {
+    const line = lines[at].trimEnd();
+    if (/ gave the following error\.$/.test(line)) continue;
+    const indent = line.search(/\S/);
+    if (indent <= depth || explainPageLimit('', lines[at - 1], line)) break;
+    cause += `\n${line}`;
+    depth = indent;
+  }
+  return cause;
 }
 
 /** Recognize a generated table list overload whose limit is out of range and its

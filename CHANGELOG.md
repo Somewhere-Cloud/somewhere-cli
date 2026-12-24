@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.248
+
+- When test runs share an app, the CLI reports the live test user limit from the server and how many users your run holds.
+
 ## 0.38.247
 
 - In live tests, remove up to 50 rows you created with `app.deleteRows(table, ids)`. Use unique IDs. Declared cascades apply. Both row helpers retry once if the run limit prevented the delete from starting.

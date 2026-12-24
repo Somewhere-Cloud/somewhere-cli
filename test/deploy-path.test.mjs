@@ -1,10 +1,11 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveTargetDir } from '../dist/commands/deploy.js';
-import { classifyKey, collectFiles } from '../dist/lib/files.js';
+import { classifyKey, collectFiles, previewBatchCheck } from '../dist/lib/files.js';
 
 test('resolveTargetDir returns an absolute dir as-is', () => {
   assert.equal(resolveTargetDir('/abs/path', '/some/cwd'), '/abs/path');
@@ -96,6 +97,21 @@ test('collectFiles respects root .gitignore and .somewhereignore rules', () => {
   ]);
   assert.equal(Object.keys(collected.binaryFiles).length, 0);
   assert.equal(Object.keys(collected.functions).length, 0);
+});
+
+test('deploy and preview respect local Git excludes and nested rules from an app subfolder', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'sw-local-excludes-'));
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  const dir = join(repo, 'app');
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  writeFileSync(join(repo, '.git/info/exclude'), '/app/assets/notes */\n');
+  mkdirSync(join(dir, 'assets/notes draft'));
+  writeFileSync(join(dir, 'assets/.gitignore'), '*.png\n');
+  writeFileSync(join(dir, '.somewhereignore'), '!assets/logo.png\n');
+  const paths = ['assets/notes draft/page.html', 'assets/sample.png', 'assets/logo.png', 'index.html'];
+  for (const path of paths) writeFileSync(join(dir, path), 'synthetic');
+  assert.deepEqual(collectFiles(dir).published.sort(), paths.slice(2));
+  assert.deepEqual(previewBatchCheck(dir, paths).upload, paths.slice(2));
 });
 
 test('collectFiles preserves public/ assets in text and binary upload buckets', () => {

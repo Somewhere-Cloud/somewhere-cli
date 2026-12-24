@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.246
+
+- In a Git checkout, deploy and preview now skip untracked files Git ignores, including local exclusions and nested ignore rules. Use an explicit `!` rule in `.somewhereignore` to publish an ignored app file. If Git cannot check the files, the upload stops.
+
 ## 0.38.245
 
 - `usage --account` shows file and database usage across every app you own, against the account allowances, also from a linked folder.

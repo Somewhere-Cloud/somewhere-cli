@@ -1,8 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { isUtf8 } from 'node:buffer';
 import { cliInvocation } from './cli-invocation.js';
 import { operationalExclusionReason, operationalReferenceMatcher } from './operational-files.js';
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, posix, relative } from 'node:path';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { dirname, extname, isAbsolute, join, posix, relative } from 'node:path';
 import { DATA_DECLARATION_FILE, FILES_DECLARATION_FILE, GENERATED_DATA_HEADER } from './declared-data.js';
 import {
   excludedRootFileReason,
@@ -204,6 +205,8 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   const sizes = new Map<string, number>();
   walk(baseDir, baseDir, out, ignore, candidates, sizes, options.checkCliCredentials ? Buffer.alloc(512) : null, options.siteFolder === true);
 
+  const gitIgnored = ignore.gitIgnored(baseDir, candidates);
+
   // ── Root publish surface ─────────────────────────────────
   // Split the candidates into "definitely the app" and "root files nothing
   // vouches for yet", then let the definite half vouch for the rest. A deploy
@@ -217,6 +220,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
   const deferred: string[] = [];
   const operational = new Map<string, string>();
   for (const relPath of candidates) {
+    if (gitIgnored.has(relPath)) continue;
     if (options.localScaffolds?.has(relPath) && !optIn.has(relPath) && !ignore.reincludes(relPath)) continue;
     if (options.siteFolder) { publish.push(relPath); continue; }
     // Tests are not part of the app (, ): a test
@@ -512,9 +516,33 @@ interface DeployIgnoreRule {
 class DeployIgnoreMatcher {
   constructor(
     private readonly rules: DeployIgnoreRule[],
+    private readonly deployRules: DeployIgnoreRule[],
     /** "!" lines in .somewhereignore naming a dotfile or sensitive file. */
     readonly unreachableReincludes: string[] = [],
   ) {}
+
+  // Ask Git once per collection for local excludes, nested ignore files and linked
+  // worktrees. Never send a partial result if Git cannot check the whole batch.
+  gitIgnored(baseDir: string, paths: string[]): Set<string> {
+    if (!paths.length) return new Set();
+    let dir = realpathSync(baseDir);
+    while (!existsSync(join(dir, '.git'))) {
+      if (dirname(dir) === dir) return new Set();
+      dir = dirname(dir);
+    }
+    const env = { ...process.env };
+    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
+    const input = paths.join('\0') + '\0';
+    const result = spawnSync('git', ['-c', 'core.fsmonitor=false', 'check-ignore', '-z', '--stdin'], {
+      cwd: baseDir, env, input, encoding: 'utf8', maxBuffer: Math.max(Buffer.byteLength(input), 1024 * 1024),
+    });
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      throw new Error('Could not check which files Git ignores. Run git status in the app folder and fix any errors before retrying.');
+    }
+    // Only an explicit deployment rule can opt a Git-ignored file back in.
+    return new Set(result.stdout.split('\0').filter(path => path &&
+      !this.deployRules.some(rule => rule.negate && matchesIgnoreRule(rule, path, false))));
+  }
 
   ignores(relPath: string, isDirectory: boolean): boolean {
     let ignored = false;
@@ -538,6 +566,7 @@ class DeployIgnoreMatcher {
 
 function loadDeployIgnore(baseDir: string): DeployIgnoreMatcher {
   const rules: DeployIgnoreRule[] = [];
+  const deployRules: DeployIgnoreRule[] = [];
   const unreachable: string[] = [];
   for (const fileName of ['.gitignore', '.somewhereignore']) {
     const path = join(baseDir, fileName);
@@ -547,6 +576,7 @@ function loadDeployIgnore(baseDir: string): DeployIgnoreMatcher {
       const rule = parseIgnoreRule(raw);
       if (!rule) continue;
       rules.push(rule);
+      if (fileName === '.somewhereignore') deployRules.push(rule);
       if (fileName === '.somewhereignore' && rule.negate) {
         const named = raw.trim().slice(1).trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
         const last = named.split('/').pop() ?? '';
@@ -554,7 +584,7 @@ function loadDeployIgnore(baseDir: string): DeployIgnoreMatcher {
       }
     }
   }
-  return new DeployIgnoreMatcher(rules, unreachable);
+  return new DeployIgnoreMatcher(rules, deployRules, unreachable);
 }
 
 function parseIgnoreRule(raw: string): DeployIgnoreRule | null {
@@ -677,12 +707,13 @@ function includeHadNoEffect(baseDir: string, raw: string, published: string[]): 
  */
 export function previewBatchCheck(baseDir: string, paths: string[]): { upload: string[]; ignored: string[]; oversize: Array<{ path: string; bytes: number }> } {
   const ignore = loadDeployIgnore(baseDir);
+  const gitIgnored = ignore.gitIgnored(baseDir, paths.map(toDeployPath));
   const upload: string[] = [], ignored: string[] = [], oversize: Array<{ path: string; bytes: number }> = [];
   for (const raw of paths) {
     const rel = toDeployPath(raw);
     const parts = rel.split('/');
     const kept = parts.some((_, i) => ignore.ignores(parts.slice(0, i + 1).join('/'), i < parts.length - 1));
-    if (kept) { ignored.push(rel); continue; }
+    if (kept || gitIgnored.has(rel)) { ignored.push(rel); continue; }
     let bytes = 0;
     try { bytes = statSync(join(baseDir, raw)).size; } catch { /* vanished: the caller skips it */ }
     if (bytes > MAX_FILE_SIZE) oversize.push({ path: rel, bytes });

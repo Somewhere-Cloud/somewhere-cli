@@ -169,7 +169,7 @@ test('a create whose answer was lost leaves cleanup unconfirmed even though no i
 
 test('a platform refusal of the create is not counted as unknown users', async () => {
   const stub = await platform(async (req, url, body, res, answer) => {
-    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'nothing was created' }); return true; }
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'At most 50 live test identities per project, and this request would exceed that, so nothing was created.' }); return true; }
     return false;
   });
   try {
@@ -178,7 +178,7 @@ test('a platform refusal of the create is not counted as unknown users', async (
       try { await app.users('a'); } catch (error) { app.check('users made', false, error); }
       await app.done(); console.log('EXIT', process.exitCode);
       process.exitCode = 0;`);
-    assert.match(out, /FAIL users made — No room for 1 more test user: this app can have 25 live, counted across all runs\. Let other runs finish/);
+    assert.match(out, /FAIL users made — No room for 1 more test user: At most 50 live test identities per project, counted across all runs\. Let other runs finish/);
     assert.match(out, /0 passed, 1 failed\. Test users deleted\.\nEXIT 1/);
   } finally { await stub.close(); }
 });
@@ -269,7 +269,7 @@ test('refuse() checks every user against every request in parallel, one line eac
 
 test('a full cap says what to do, with this app’s own commands', async () => {
   const stub = await platform(async (req, url, body, res, answer) => {
-    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'cap' }); return true; }
+    if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') { answer(409, { error: 'TEST_USERS_CAP_REACHED', message: 'At most 7 live test identities per project, and this request would exceed that, so nothing was created.' }); return true; }
     return false;
   });
   try {
@@ -277,7 +277,7 @@ test('a full cap says what to do, with this app’s own commands', async () => {
       const app = await openTestApp();
       try { await app.users('a'); } catch (error) { console.log('ERR', error.message); }
       await app.done(); process.exitCode = 0;`);
-    assert.match(out, /ERR No room for 1 more test user: this app can have 25 live, counted across all runs\. Let other runs finish, or use somewhere test --preview, whose users are not counted\. A leftover stops counting 24 hours after it was made\./);
+    assert.match(out, /ERR No room for 1 more test user: At most 7 live test identities per project, counted across all runs\. Let other runs finish, or use somewhere test --preview, whose users are not counted\. A leftover stops counting 24 hours after it was made\./);
     assert.match(out, new RegExp(`somewhere api DELETE /v1/auth/test-users -d '\\{"project_id":"${PROJECT}"`));
   } finally { await stub.close(); }
 });

@@ -16,7 +16,7 @@ export function registerTest(program: Command): void {
   program.command('test [files...]')
     .description("Run app checks. The default target is the live app. Without file arguments, Playwright specs take priority over hosted checks. A named file runs that script and a named folder runs its .mjs and .cjs scripts.")
     .option('--preview', 'Target this folder\'s open preview. With no filename, run Playwright specs if present, otherwise test scripts. Hosted check lists are skipped. Hard-coded URLs and external services can still receive real requests.')
-    .option('--workers <count>', 'Playwright tests to run at once. Users made by newUser() count toward the 25 live test users an app can have across all runs; preview users do not.', '5')
+    .option('--workers <count>', 'Playwright tests to run at once. Users made by newUser() count toward the limit on an app\'s live test users, shared by all runs; preview users do not.', '5')
     .option('--again', 'Start fresh hosted checks on the live release, even when saved results are available.')
     .option('--only <check>', 'Run access, crawl, or one saved list such as checks/add-note.json. --only access shows what a signed-in stranger and a signed-out visitor can do on each declared table. It uses a complete saved access result when available, or runs the access check now. --again always requests a fresh check.')
     .option('--failed', 'Rerun what failed last time: each failed tests/*.mjs or *.cjs script, all its checks (specs: only the failed tests)')

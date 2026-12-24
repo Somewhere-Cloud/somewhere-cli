@@ -1,7 +1,7 @@
 /**
  * Browser-independent test identities for local Playwright, agent-browser and hosted verify
  * (tsks 668f0ce2, b05cf814). Builds only on platform APIs that already exist:
- *   POST/GET/DELETE /auth/test-users   managed, preverified test identities (24 h, <= 25 live)
+ *   POST/GET/DELETE /auth/test-users   managed, preverified test identities (24 h, limited per app)
  *   GET /email/test-inbox              stored auth mail for <x>@<sub>.test.somewhere.site
  *
  * A prepared actor's state file is a standard Playwright storageState

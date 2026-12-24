@@ -103,7 +103,7 @@ export interface TestApp {
   anonymous: UserSession;
   /** The same calls as a signed-out visitor. */
   signedOut: Caller;
-  /** An app can have 25 live test users, counted across all its live runs. Each run holds its own until done() or
+  /** Makes up to 25 per call. The platform limits an app's live test users across all its runs. Each run holds its own until done() or
    *  cleanup(), so when suites run in parallel, make only the users a file needs. Preview users are not counted. */
   users(count: number): Promise<TestActor[]>;
   users<K extends string>(...names: [K, ...K[]]): Promise<Named<K>>;
@@ -317,7 +317,10 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     for (const { identity } of issued) { ids.add(identity.user.id); rememberSecrets(identity.access_token, identity.refresh_token); }
     if (failure instanceof CliApiError && failure.code === 'TEST_USERS_CAP_REACHED') {
       // ids already holds this run's earlier users and any batch of this call that did fit.
-      throw new Error(`No room for ${count} more test user${count === 1 ? '' : 's'}: this app can have 25 live, counted across all runs.${ids.size ? ` This run holds ${ids.size} until app.done().` : ''} `
+      // The limit is the platform's: its answer opens with it. The rest speaks of one batch, not of this whole call.
+      const limit = failure.message.match(/^At most [0-9]+ live test identities per project\b/)?.[0]
+        ?? 'The app has a live test user limit';
+      throw new Error(`No room for ${count} more test user${count === 1 ? '' : 's'}: ${limit}, counted across all runs.${ids.size ? ` This run holds ${ids.size} until app.done().` : ''} `
         + `Let other runs finish, or use somewhere test --preview, whose users are not counted. A leftover stops counting 24 hours after it was made. `
         + `To free one sooner, list them with somewhere api GET "/v1/auth/test-users?project_id=${projectId}" and delete only "expired": false ones no run is using: `
         + `somewhere api DELETE /v1/auth/test-users -d '{"project_id":"${projectId}","ids":["<id>"]}'.`);

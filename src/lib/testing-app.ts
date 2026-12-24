@@ -34,6 +34,15 @@ const DELETE_ONE_ROW = `export default async function (sw, args) {
   return { matched, changes: removed.changes };
 }`;
 
+/** How long to wait when `error` is the code runner's own run-limit refusal, which it makes before the script starts,
+ *  so sending the same run again cannot repeat a delete. Undefined for every other error. `environment` is on the
+ *  runner's refusals and not on a 429 from another route. */
+function runLimitWait(error: unknown): number | undefined {
+  if (!(error instanceof CliApiError) || error.statusCode !== 429 || error.code !== 'RATE_LIMITED' || error.data?.environment !== 'live') return undefined;
+  const { retry, retryAfterMs, responseBodyIncomplete } = error.meta;
+  return retry === true && !responseBodyIncomplete && retryAfterMs !== undefined && retryAfterMs >= 1000 && retryAfterMs <= 60_000 ? retryAfterMs : undefined;
+}
+
 /** Apps open in this process whose done() has not run. An uncaught error ends each of them, then the process. */
 const openApps = new Set<TestApp>();
 const endOnUncaught = (error: unknown) => {
@@ -118,7 +127,8 @@ export interface TestApp {
   /** Production only: deletes the one row of a declared table with this id, with the app's own authority, so a test
    *  removes a row its app's routes made without the app needing a delete route. Use it at once or inside
    *  app.onCleanup(). It throws when no row, or more than one row, has that id. Deleting a row also removes the rows its
-   *  declared cascade removes. A preview run refuses it: a preview's rows go with the preview. */
+   *  declared cascade removes. A preview run refuses it: a preview's rows go with the preview. When the project or
+   *  account hits its run limit before the delete starts, it waits for the stated delay and retries once. */
   deleteRow(table: string, id: string | number): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
@@ -383,9 +393,15 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
     if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
     if (control || !client) throw new Error('app.deleteRow works on the live app only. A preview\'s rows stay in the preview and go with it.');
-    const run = await client.callRunner<{ result?: { matched?: unknown; changes?: number } | null; error?: { message?: string } | string }>(
-      { project_id: projectId, code: DELETE_ONE_ROW, args: { table, id: JSON.stringify(id) } }, { timeoutMs: 60_000 })
-      .catch((error: unknown) => { throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${describeCallError(error)}`)); });
+    const send = () => client.callRunner<{ result?: { matched?: unknown; changes?: number } | null; error?: { message?: string } | string }>(
+      { project_id: projectId, code: DELETE_ONE_ROW, args: { table, id: JSON.stringify(id) } }, { timeoutMs: 60_000 });
+    const run = await send().catch(async (error: unknown) => {
+      const wait = runLimitWait(error);
+      if (wait === undefined) throw error;
+      console.error(`app.deleteRow reached the run limit before deleting anything. Retrying in ${Math.ceil(wait / 1000)} s.`);
+      await new Promise<void>((done) => setTimeout(done, wait));
+      return send();
+    }).catch((error: unknown) => { throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${describeCallError(error)}`)); });
     if (run.error) throw new Error(scrub(`app.deleteRow(${table}, ${id}): ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
     const matched = run.result?.matched;
     if (matched === 0) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));

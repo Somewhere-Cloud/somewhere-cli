@@ -288,15 +288,6 @@ export function previewSessionStateFromDeployment(
   return 'active';
 }
 
-async function readPreviewSessionState(
-  client: ApiClient,
-  projectId: string,
-  previewSessionId: string,
-  previewId: string,
-): Promise<PreviewSessionState> {
-  return (await readPreviewSession(client, projectId, previewSessionId, previewId)).state;
-}
-
 /** The session's lifecycle state, and whether production has moved past its base. */
 async function readPreviewSession(
   client: ApiClient,
@@ -317,9 +308,12 @@ async function readPreviewSession(
   }
 }
 
-function previewPollMs(): number {
-  const parsed = Number(process.env.SOMEWHERE_PREVIEW_POLL_MS);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 2_000;
+/** Every save checks the session first, so this only catches changes while
+ * idle. Each run picks its own 24-36 s period so watchers do not line up. */
+export function previewPollMs(): number {
+  const parsed = Math.floor(Number(process.env.SOMEWHERE_PREVIEW_POLL_MS));
+  // Timers turn anything outside this range into a 1 ms loop.
+  return parsed >= 1 && parsed <= 2_147_483_647 ? parsed : 24_000 + Math.floor(Math.random() * 12_001);
 }
 
 export function registerPreview(program: Command) {
@@ -1320,6 +1314,15 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     process.exit(0);
   };
 
+  let staleWarned = false;
+  const warnStaleOnce = () => {
+    if (staleWarned) return;
+    staleWarned = true;
+    console.log('');
+    warn('Production changed since this preview opened (a deploy, promote or rollback), so this preview can no longer be promoted. Saves still update it for review.');
+    info(`To ship these edits: stop here (Ctrl-C), run ${teal(`${cliInvocation()} pull`)} (it keeps your edits), then ${teal(`${cliInvocation()} preview`)}; it opens a fresh preview. Close this one with ${teal(`${cliInvocation()} preview close ${draftId}`)}.`);
+  };
+
   const schedule = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, DEBOUNCE_MS);
@@ -1335,7 +1338,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     try {
       // Check before consuming the save. Promotion closes a preview; if that
       // happened between polls, the local edit remains queued and untouched.
-      const state = await readPreviewSessionState(
+      const { state, stale } = await readPreviewSession(
         client,
         projectId!,
         draftId,
@@ -1347,6 +1350,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
         await finishPreview(state === 'promoted' ? 'promoted' : 'closed', true);
         return;
       }
+      if (stale) warnStaleOnce();
       const plan = planPreviewSave(cwd, { pendingChanged, pendingDeleted, heldChanged, heldDeleted }, handlers);
       if (plan.action === 'none') return;
       if (plan.action === 'refuse') {
@@ -1393,25 +1397,23 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
 
   watcher.on('add', onChange).on('change', onChange).on('unlink', onUnlink);
 
-  let staleWarned = false;
   const pollSession = async () => {
     if (previewEnded || deploying || pollingSession) return;
     pollingSession = true;
+    const checkedReleaseId = candidateReleaseId;
     try {
       const { state, stale } = await readPreviewSession(client, projectId!, draftId, candidateReleaseId!);
-      if (stale && !staleWarned) {
-        staleWarned = true;
-        console.log('');
-        warn('Production changed since this preview opened (a deploy, promote or rollback), so this preview can no longer be promoted. Saves still update it for review.');
-        info(`To ship these edits: stop here (Ctrl-C), run ${teal(`${cliInvocation()} pull`)} (it keeps your edits), then ${teal(`${cliInvocation()} preview`)}; it opens a fresh preview. Close this one with ${teal(`${cliInvocation()} preview close ${draftId}`)}.`);
-      }
+      // A save that started during this read makes its own check.
+      if (deploying || candidateReleaseId !== checkedReleaseId) return;
+      if (stale) warnStaleOnce();
       if (state === 'active') {
         observedSessionActive = true;
         return;
       }
       if (state === 'promoted' || state === 'closed'
           || (state === 'missing' && observedSessionActive)) {
-        await finishPreview(state === 'promoted' ? 'promoted' : 'closed', false);
+        const saveWaiting = [pendingChanged, pendingDeleted, heldChanged, heldDeleted].some((paths) => paths.size > 0);
+        await finishPreview(state === 'promoted' ? 'promoted' : 'closed', saveWaiting);
       }
     } finally {
       pollingSession = false;

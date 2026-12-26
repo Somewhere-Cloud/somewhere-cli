@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.250
+
+- `somewhere preview --watch` checks an idle preview about every 30 seconds, down from every 2 seconds. It can take a little over 30 seconds to say that an idle preview was promoted or closed. Each save still checks first, and now also warns you once if production has changed and the preview can no longer be promoted.
+
 ## 0.38.249
 
 - Keep the same voice after the included limit. Check `paid_pricing` in `sw.ai.catalog()` first. To pay for the whole request, call `sw.ai.tts` with `paid: true` and a `storage` file path. In jobs and scheduled runs, also supply a stable `idempotency_key` so retries cannot charge twice.

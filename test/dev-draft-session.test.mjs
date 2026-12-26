@@ -4,6 +4,7 @@ import {
   callDraftCandidate,
   mintPreviewHandoff,
   previewPlatformState,
+  previewPollMs,
   previewSessionStateFromDeployment,
   runPreviewPhase,
 } from '../dist/commands/dev.js';
@@ -134,6 +135,25 @@ test('preview session state fixtures distinguish active, promoted, closed and un
   }, session, preview), 'closed');
   assert.equal(previewSessionStateFromDeployment({ preview_candidates: [] }, session, preview), 'missing');
   assert.equal(previewSessionStateFromDeployment('bad response', session, preview), 'unknown');
+});
+
+test('idle preview checks default to 24-36 seconds, also when the override is out of range', () => {
+  const old = process.env.SOMEWHERE_PREVIEW_POLL_MS;
+  try {
+    for (const value of [undefined, '', 'abc', '0', '-1', '0.5', '2147483648', 'Infinity']) {
+      if (value === undefined) delete process.env.SOMEWHERE_PREVIEW_POLL_MS;
+      else process.env.SOMEWHERE_PREVIEW_POLL_MS = value;
+      const ms = previewPollMs();
+      assert.ok(ms >= 24_000 && ms <= 36_000, `${value}: ${ms}`);
+    }
+    for (const value of ['1', '2147483647']) {
+      process.env.SOMEWHERE_PREVIEW_POLL_MS = value;
+      assert.equal(previewPollMs(), Number(value));
+    }
+  } finally {
+    if (old === undefined) delete process.env.SOMEWHERE_PREVIEW_POLL_MS;
+    else process.env.SOMEWHERE_PREVIEW_POLL_MS = old;
+  }
 });
 
 test('publish-first progress prints elapsed heartbeats and successful typed platform states', async () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.249
+
+- Keep the same voice after the included limit. Check `paid_pricing` in `sw.ai.catalog()` first. To pay for the whole request, call `sw.ai.tts` with `paid: true` and a `storage` file path. In jobs and scheduled runs, also supply a stable `idempotency_key` so retries cannot charge twice.
+
 ## 0.38.248
 
 - When test runs share an app, the CLI reports the live test user limit from the server and how many users your run holds.

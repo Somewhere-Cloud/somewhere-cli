@@ -3023,16 +3023,23 @@ interface __SomewhereAiStoredFile {
   owner_subject_id: string;
   cost: SomewhereAiSettledCost;
 }
-interface SomewhereAiTtsOptions {
+type SomewhereAiTtsOptions = {
   text: string;
   model?: string;
   voice?: string;
   lang?: string;
   // Default voice only: per-word start/end seconds. Without storage, the Response body is JSON with audio_base64 and words.
   word_timings?: boolean;
-  // Set: the audio is saved to this file path and a JSON envelope returns; unset: raw audio Response.
-  storage?: string;
-}
+  /** Paid calls only, up to 200 characters: calls that share a key are charged at most once. Required in a job or scheduled run, whose
+   *  handler can run more than once: use one key per piece of speech, built from your own record, and send the same key on every attempt.
+   *  A repeat after a charge throws IDEMPOTENCY_KEY_USED. Retrieve the saved file at the original path. */
+  idempotency_key?: string;
+} & (
+  /** Paid speech saves audio at the requested path. The price covers the whole call at the model's paid_pricing in sw.ai.catalog(). */
+  | { paid: boolean; storage: string }
+  /** Catalog voices use included allowance by default. Without storage the response contains the audio. */
+  | { paid?: false; storage?: string }
+);
 interface SomewhereAiTtsStored extends __SomewhereAiStoredFile {
   duration_seconds_estimate: number;
   // Present when word_timings was set.
@@ -3126,6 +3133,8 @@ interface SomewhereAiCatalogEntry {
   provider: string;
   label: string;
   pricing: string;
+  // Speech models that are free by default: the all-in rate for a call with paid: true.
+  paid_pricing?: string;
   at_cost: boolean;
   free: boolean;
   note?: string;
@@ -4727,8 +4736,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 77,
-      digest: "848d132120d2305e4c9c6910831d88ed7937868eba681b6e7b5726b06ddfecb0"
+      version: 78,
+      digest: "90b992165218add89ac3ae0e2d95b18387514b0aa2ee8174450cf612193d30db"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -5211,6 +5220,7 @@ init_console_privacy();
 
 init_console_privacy();
 init_console_privacy();
+var THROWN_COMPILE_TIMEOUT = Symbol("thrown compile timeout");
 var PLATFORM_COMPILE_RETRY_CODES = ["COMPILE_UNAVAILABLE", "PLATFORM_ROLLING_OUT", "COMPILE_ARTIFACT_INVALID", "PAGE_ENTRY_UNCOMPILED", "DEPENDENCY_REGISTRY_UNAVAILABLE"];
 var PLATFORM_COMPILE_CODES = new Set(PLATFORM_COMPILE_RETRY_CODES);
 var COMPILE_UNAVAILABLE_REALERT_MS = 60 * 60 * 1e3;
@@ -5251,6 +5261,7 @@ var IO_BINDINGS = Object.freeze({
   CONTROL_NATIVE: "service",
   CONTROL_OPERATIONS: "service",
   FILES_OPERATIONS: "service",
+  MAINTENANCE_FEED: "service",
   HOSTED_SITE: "service",
   TELEMETRY_PURGE_AUTHORITY: "service",
   PLATFORM_AUTH_DISPATCH: "dispatch",

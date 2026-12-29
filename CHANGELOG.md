@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.252
+
+- `somewhere usage --account` also shows the emails your apps sent this month (UTC) against your account's monthly allowance.
+
 ## 0.38.251
 
 - The help for `somewhere db restore-points` says what it does: list, take, restore or delete database restore points.

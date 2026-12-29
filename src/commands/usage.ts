@@ -97,6 +97,18 @@ function databaseLine(database: unknown): UsageLine {
   return { usage: `${size(used)} of ${size(limit.bytes)}${percent === null ? '' : ` (${percent}%)`}`, note };
 }
 
+/** The month's email against the allowance that stops it (emails_this_month): every app you own, deleted ones too. */
+function emailsLine(emails: unknown): string {
+  if (!isRecord(emails)) return 'Not reported';
+  const sent = count(emails.sent);
+  if (sent === null) return 'Not reported';
+  const used = `${sent.toLocaleString('en-US')} sent this month (UTC)`;
+  if (emails.limit === null) return `${used}, no monthly limit`;
+  const limit = count(emails.limit);
+  if (limit === null) return `${used}; the monthly allowance was not reported`;
+  return `${sent.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} this month (UTC)`;
+}
+
 function printAccountUsage(value: unknown): void {
   const data = unwrapPlatformData(value);
   if (!isRecord(data)) throw new Error('usage_summary returned an unexpected response.');
@@ -110,6 +122,7 @@ function printAccountUsage(value: unknown): void {
     ...(owned === null ? [] : [['Apps', String(owned)]]),
     ['Files', files.usage],
     ['Database', database.usage],
+    ['Emails', emailsLine(data.emails_this_month)],
   ]);
   console.log('');
   for (const note of [files.note, database.note]) if (note) console.log(`  ${note}`);
@@ -121,7 +134,7 @@ export function registerUsage(program: Command): void {
     .command('usage [project]')
     .description('Show deploy, AI, proxy, and email usage for a project (defaults to the linked project) or the account')
     .option('--period <period>', 'Time period such as 7d or 30d', '30d')
-    .option('--account', 'Show file and database usage across every app you own, against the account allowances')
+    .option('--account', 'Show file, database and email usage across every app you own, against the account allowances')
     .option('--json', 'Print the complete response as JSON')
     .addHelpText('after', '\n--account reads the whole account, also from a linked folder, and takes no project or --period:\n'
       + `  ${cliInvocation()} usage --account\n`)

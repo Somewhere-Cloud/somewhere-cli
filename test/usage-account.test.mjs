@@ -64,6 +64,7 @@ function accountSummary(database, tier = 'builder') {
         level: 'ok', level_label: 'OK', scope: 'account', enforcement: 'write_blocking',
       },
       account_database: database,
+      emails_this_month: { sent: 1234, limit: 100000 },
     },
   };
 }
@@ -133,6 +134,7 @@ test('usage --account in a linked folder on Builder reads the account view once 
     assert.match(row(out.stdout, 'Apps'), /Apps\s+3$/);
     assert.match(row(out.stdout, 'Files'), /1\.0 GB of 5\.0 GB \(20%\)$/, 'Builder continues past the allowance despite write_blocking');
     assert.match(row(out.stdout, 'Database'), /40\.0 MB of 500\.0 MB \(8%\)$/);
+    assert.match(row(out.stdout, 'Emails'), /1,234 of 100,000 this month \(UTC\)$/);
     assert.doesNotMatch(out.stdout, /left|refused|On Free/, 'no room left and no refusal on a paid plan');
     assert.match(out.stdout, /Exceeding the 500\.0 MB database allowance triggers a warning only\./);
     assert.match(out.stdout, /Per-app breakdown: somewhere call usage_summary '\{"view":"projects"\}' --all-projects/);
@@ -155,6 +157,7 @@ test('usage --account with an unknown tier and no measured database shows usage 
   await withPlatform(async ({ env, state }) => {
     const answer = accountSummary({ ...INCOMPLETE, used_bytes: 0, measured_project_count: 0, unknown_project_count: 3 });
     delete answer.data.tier;
+    delete answer.data.emails_this_month;
     state.answer = answer;
     const out = await run(['usage', '--account'], { cwd: linkedDir(), env });
     assert.equal(out.status, 0, out.stderr);
@@ -162,6 +165,7 @@ test('usage --account with an unknown tier and no measured database shows usage 
     assert.doesNotMatch(out.stdout, /left|refused|On Free/);
     assert.match(row(out.stdout, 'Database'), /3 apps not measured, so the total is not known$/);
     assert.doesNotMatch(out.stdout, /At least/);
+    assert.match(row(out.stdout, 'Emails'), /Not reported$/);
   });
 });
 
@@ -184,11 +188,13 @@ test('usage --account tells a plan with no limit from a limit that was not repor
     const answer = accountSummary({ ...COMPLETE, usage_percent: null });
     answer.data.account_files = { ...answer.data.account_files, limit_bytes: null, usage_percent: null };
     delete answer.data.account_database.limit_bytes;
+    answer.data.emails_this_month = { sent: 7, limit: null };
     state.answer = answer;
     const out = await run(['usage', '--account'], { cwd: linkedDir(), env });
     assert.equal(out.status, 0, out.stderr);
     assert.match(row(out.stdout, 'Files'), /1\.0 GB used, no file limit$/);
     assert.match(row(out.stdout, 'Database'), /40\.0 MB used; the database allowance was not reported$/);
+    assert.match(row(out.stdout, 'Emails'), /7 sent this month \(UTC\), no monthly limit$/);
     assert.doesNotMatch(out.stdout, /refused|warning/, 'no enforcement note without an applicable limit');
   });
 });
@@ -234,6 +240,6 @@ test('usage --help names --account', async () => {
   const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
   const out = await run(['usage', '--help'], { cwd: mkdtempSync(join(tmpdir(), 'sw-usage-account-help-')), env });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /--account\s+Show file and database usage across every app you own/);
+  assert.match(out.stdout, /--account\s+Show file, database and email usage across every app you\s+own/);
   assert.match(out.stdout, /somewhere usage --account/);
 });

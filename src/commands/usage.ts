@@ -109,6 +109,17 @@ function emailsLine(emails: unknown): string {
   return `${sent.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} this month (UTC)`;
 }
 
+/** The month's background runs against the plan's number (background_runs), or null for no line: the platform sends null
+ *  for a plan without a monthly number and before the number counts. */
+function runsLine(runs: unknown): string | null {
+  if (runs === null || runs === undefined) return null;
+  const used = isRecord(runs) ? count(runs.used) : null;
+  const limit = isRecord(runs) ? count(runs.limit) : null;
+  if (!isRecord(runs) || used === null || limit === null) return 'Not reported';
+  const resets = typeof runs.resets_at === 'string' ? `, starts again ${runs.resets_at.slice(0, 10)}` : '';
+  return `${used.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} this month (UTC)${resets}`;
+}
+
 function printAccountUsage(value: unknown): void {
   const data = unwrapPlatformData(value);
   if (!isRecord(data)) throw new Error('usage_summary returned an unexpected response.');
@@ -116,6 +127,7 @@ function printAccountUsage(value: unknown): void {
   const owned = count(data.project_count);
   const files = filesLine(data.account_files, data.tier);
   const database = databaseLine(data.account_database);
+  const runs = runsLine(data.background_runs);
   const linkedLabel = linked?.project_id ? (linked.subdomain || linked.name || linked.project_id) : null;
   table(['Account', 'Usage'], [
     ['Scope', linkedLabel ? `Every app you own (not a total for ${linkedLabel})` : 'Every app you own'],
@@ -123,6 +135,7 @@ function printAccountUsage(value: unknown): void {
     ['Files', files.usage],
     ['Database', database.usage],
     ['Emails', emailsLine(data.emails_this_month)],
+    ...(runs === null ? [] : [['Background runs', runs]]),
   ]);
   console.log('');
   for (const note of [files.note, database.note]) if (note) console.log(`  ${note}`);
@@ -134,7 +147,7 @@ export function registerUsage(program: Command): void {
     .command('usage [project]')
     .description('Show deploy, AI, proxy, and email usage for a project (defaults to the linked project) or the account')
     .option('--period <period>', 'Time period such as 7d or 30d', '30d')
-    .option('--account', 'Show file, database and email usage across every app you own, against the account allowances')
+    .option('--account', 'Show file, database, email and background run usage across every app you own, against the account allowances')
     .option('--json', 'Print the complete response as JSON')
     .addHelpText('after', '\n--account reads the whole account, also from a linked folder, and takes no project or --period:\n'
       + `  ${cliInvocation()} usage --account\n`)

@@ -65,6 +65,7 @@ function accountSummary(database, tier = 'builder') {
       },
       account_database: database,
       emails_this_month: { sent: 1234, limit: 100000 },
+      background_runs: null,
     },
   };
 }
@@ -135,6 +136,7 @@ test('usage --account in a linked folder on Builder reads the account view once 
     assert.match(row(out.stdout, 'Files'), /1\.0 GB of 5\.0 GB \(20%\)$/, 'Builder continues past the allowance despite write_blocking');
     assert.match(row(out.stdout, 'Database'), /40\.0 MB of 500\.0 MB \(8%\)$/);
     assert.match(row(out.stdout, 'Emails'), /1,234 of 100,000 this month \(UTC\)$/);
+    assert.doesNotMatch(out.stdout, /Background runs/, 'no line for a plan without a monthly number');
     assert.doesNotMatch(out.stdout, /left|refused|On Free/, 'no room left and no refusal on a paid plan');
     assert.match(out.stdout, /Exceeding the 500\.0 MB database allowance triggers a warning only\./);
     assert.match(out.stdout, /Per-app breakdown: somewhere call usage_summary '\{"view":"projects"\}' --all-projects/);
@@ -199,6 +201,24 @@ test('usage --account tells a plan with no limit from a limit that was not repor
   });
 });
 
+test('usage --account shows the month’s background runs against the plan’s number, and no line from a platform without the field', async () => {
+  await withPlatform(async ({ env, state }) => {
+    const answer = accountSummary(COMPLETE, 'free');
+    answer.data.background_runs = {
+      used: 1250, limit: 5000, usage_percent: 25, level: 'ok', level_label: 'Within your plan',
+      resets_at: '2027-02-01T00:00:00.000Z', scope: 'account', enforcement: 'new_runs_refused',
+    };
+    state.answer = answer;
+    const shown = await run(['usage', '--account'], { cwd: linkedDir(), env });
+    assert.equal(shown.status, 0, shown.stderr);
+    assert.match(row(shown.stdout, 'Background runs'), /1,250 of 5,000 this month \(UTC\), starts again 2027-02-01$/);
+    delete answer.data.background_runs;
+    const older = await run(['usage', '--account'], { cwd: linkedDir(), env });
+    assert.equal(older.status, 0, older.stderr);
+    assert.doesNotMatch(older.stdout, /Background runs/);
+  });
+});
+
 test('usage --account --json prints the platform response unchanged', async () => {
   await withPlatform(async ({ calls, env, state }) => {
     state.answer = accountSummary(INCOMPLETE);
@@ -240,6 +260,6 @@ test('usage --help names --account', async () => {
   const env = { HOME, USERPROFILE: HOME, SOMEWHERE_CONFIG_DIR: join(HOME, '.somewhere') };
   const out = await run(['usage', '--help'], { cwd: mkdtempSync(join(tmpdir(), 'sw-usage-account-help-')), env });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /--account\s+Show file, database and email usage across every app you\s+own/);
+  assert.match(out.stdout, /--account\s+Show\s+file,\s+database,\s+email\s+and\s+background\s+run\s+usage\s+across\s+every\s+app\s+you\s+own/);
   assert.match(out.stdout, /somewhere usage --account/);
 });

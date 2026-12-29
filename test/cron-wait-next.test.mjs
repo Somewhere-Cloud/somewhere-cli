@@ -211,6 +211,14 @@ test('wait-next stops before polling for a schedule blocked by an ownership chan
   });
 });
 
+test('wait-next stops when the account used its background runs for the month', async t => {
+  const stopped = { ...baseCron, blocked_reason: 'background_run_limit', resumes_at: '2027-02-01T00:00:00.000Z' };
+  await withTransport(t, (params) => success(params.name === 'cron_list' ? { crons: [stopped] } : { jobs: [] }), async (env) => {
+    const result = await run(['--wait-next', '--timeout', '5', '--json'], env);
+    assert.equal(JSON.parse(result.stdout).error, 'BACKGROUND_RUN_LIMIT_REACHED');
+  });
+});
+
 test('wait-next refuses missing/disabled initial cron and usage errors before read transport', async t => {
   for (const rows of [[], [{ ...baseCron, enabled: false }]]) {
     await withTransport(t, () => success({ crons: rows }), async (env, calls) => {

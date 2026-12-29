@@ -17,7 +17,7 @@ import {
   truncateText,
   unwrapPlatformData,
 } from '../lib/platform-command.js';
-import { dim, error, platformErrorEnvelope, printJson, printJsonError, success, table } from '../lib/output.js';
+import { dim, error, platformErrorEnvelope, printJson, printJsonError, success, table, warn } from '../lib/output.js';
 
 interface ProjectOptions {
   project?: string;
@@ -139,6 +139,7 @@ export function cronPolicyLine(value: unknown): string | null {
   const limits = [
     typeof policy.max_per_project === 'number' ? `up to ${policy.max_per_project} per project` : null,
     typeof policy.min_interval_minutes === 'number' ? `at most once every ${policy.min_interval_minutes} min` : null,
+    typeof policy.background_runs_per_month === 'number' ? `${policy.background_runs_per_month.toLocaleString('en-US')} background runs a month across the account's apps` : null,
   ].filter(Boolean);
   return `${plan}: scheduled triggers allowed${limits.length ? ` (${limits.join(', ')})` : ''}.`;
 }
@@ -259,6 +260,9 @@ async function waitForNextScheduledJob(
         && Date.parse(row.cron_scheduled_at) > startedAt)
         .sort((a, b) => Date.parse(a.cron_scheduled_at as string) - Date.parse(b.cron_scheduled_at as string))[0];
       if (next) observation.job = jobView(next);
+      // A run that already started may be the one that used the last of them, so this is asked only while none is found.
+      const stopped = next ? null : runLimitLabel(cron);
+      if (stopped) throw new Error(`BACKGROUND_RUN_LIMIT_REACHED: The schedule is ${stopped}; waiting stopped.`);
     }
     if (observation.job) {
       const pinned = observation.job;
@@ -447,13 +451,22 @@ async function findCronRow(target: string, explicit: string | undefined, signal?
 export function nextRunLabel(row: Record<string, unknown>, now = Date.now()): string {
   if (row.blocked_reason === 'owner_changed') return 'blocked (owner changed)';
   if (row.enabled === false) return 'paused';
+  const stopped = runLimitLabel(row);
+  if (stopped) return stopped;
   if (typeof row.next_run_at !== 'string' || !row.next_run_at) return '—';
   const shown = isoSeconds(row.next_run_at);
   return isOverdue(row, now) ? `${shown} (overdue)` : shown;
 }
 
+/** A schedule that skips its runs because the account used its background runs for the month, or null. */
+function runLimitLabel(row: Record<string, unknown>): string | null {
+  if (row.blocked_reason !== 'background_run_limit') return null;
+  const resumes = typeof row.resumes_at === 'string' ? ` until ${row.resumes_at.slice(0, 10)}` : '';
+  return `stopped${resumes} (monthly background runs used)`;
+}
+
 function isOverdue(row: Record<string, unknown>, now: number): boolean {
-  if (row.blocked_reason === 'owner_changed' || row.enabled === false || typeof row.next_run_at !== 'string') return false;
+  if (row.blocked_reason === 'owner_changed' || runLimitLabel(row) || row.enabled === false || typeof row.next_run_at !== 'string') return false;
   const at = Date.parse(row.next_run_at);
   return Number.isFinite(at) && at <= now;
 }
@@ -521,6 +534,7 @@ function printCronMutation(verb: string, value: unknown): void {
   console.log(dim(typeof runs === 'number'
     ? `If enabled on a deployed app, this schedule requests ${runs.toLocaleString('en-US')} runs in the next 30 days.`
     : 'The 30-day run estimate is unavailable.'));
+  if (typeof data.warning === 'string') warn(data.warning);
 }
 
 /** `cron run <task> --preview`: the task's handler and payload, once, in this folder's open preview, through the

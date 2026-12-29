@@ -272,6 +272,18 @@ test('cron update distinguishes a saved edit from resuming a schedule after owne
   assert.deepEqual(calls, ['cron_update']);
 });
 
+test('cron update prints the warning about a schedule that uses more than the month of background runs', async () => {
+  const home = credentialHome('sw-cron-month-');
+  const warning = "On its own this schedule runs about 8,640 times in 30 days. The Free plan includes 5,000 background runs a month, across all the account's apps.";
+  await withFixture(() => toolSuccess({ cron_id: 'cron_often', enabled: true, runs_if_active_30d: 8640, background_runs_per_month: 5000, warning }), async (url) => {
+    const result = await run(['cron', 'update', 'cron_often', '--enable'], {
+      HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok((result.stdout + result.stderr).includes(warning));
+  });
+});
+
 //  item 3: `cron list` labelled every schedule UTC and `cron update
 // --help` called the expression UTC, while a trigger keeps the zone it was
 // created in. The list now shows each stored zone; update documents and can

@@ -80,6 +80,8 @@ test('cron list states the plan policy, including when scheduling is off', () =>
     'free plan: creating or editing scheduled triggers is not available. See: somewhere docs cron');
   assert.equal(cronPolicyLine({ ok: true, data: { crons: [], policy: { plan: 'pro', enabled: true, min_interval_minutes: 5, max_per_project: 20 } } }),
     'pro plan: scheduled triggers allowed (up to 20 per project, at most once every 5 min).');
+  assert.equal(cronPolicyLine({ crons: [], policy: { plan: 'free', enabled: true, min_interval_minutes: 5, max_per_project: 10, background_runs_per_month: 5000 } }),
+    "free plan: scheduled triggers allowed (up to 10 per project, at most once every 5 min, 5,000 background runs a month across the account's apps).");
   assert.equal(cronPolicyLine({ crons: [], policy: null }), null, 'account-wide listings carry no policy');
 });
 

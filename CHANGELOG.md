@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.253
+
+- `somewhere cron list` and `cron runs` say when a schedule is stopped because the account used its background runs for the month, and the day it starts again. `cron list` for one app shows the plan's monthly background runs, and saving a schedule that would use more than all of them prints a warning. `cron runs --wait-next` stops waiting with `BACKGROUND_RUN_LIMIT_REACHED`.
+- `somewhere usage --account` also shows the account's background runs this month (UTC) against the plan's number, and the day the count starts again. Plans without a monthly number have no such line.
+
 ## 0.38.252
 
 - `somewhere usage --account` also shows the emails your apps sent this month (UTC) against your account's monthly allowance.

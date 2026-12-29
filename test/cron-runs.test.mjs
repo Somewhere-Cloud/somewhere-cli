@@ -248,6 +248,7 @@ test('cron list shows the next run, marks a past one overdue, and a disabled tri
     cronRow({ cron_id: 'cron_past', next_run_at: PAST }),
     cronRow({ cron_id: 'cron_off', enabled: false, next_run_at: PAST }),
     cronRow({ cron_id: 'cron_old', blocked_reason: 'owner_changed', next_run_at: PAST }),
+    cronRow({ cron_id: 'cron_limit', blocked_reason: 'background_run_limit', resumes_at: '2027-02-01T00:00:00.000Z', next_run_at: PAST }),
   ] }), async (url) => {
     out = await run(['cron', 'list', '--project', 'platform'], { HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`, USERPROFILE: home, SOMEWHERE_MCP_URL: url });
   });
@@ -260,6 +261,7 @@ test('cron list shows the next run, marks a past one overdue, and a disabled tri
   assert.doesNotMatch(line('cron_off'), /overdue/);
   assert.match(line('cron_old'), /owner changed/i);
   assert.doesNotMatch(line('cron_old'), /overdue|2020-/);
+  assert.match(line('cron_limit'), /stopped until 2027-02-01 \(monthly background runs used\)\s*$/);
 });
 
 test('cron runs rejects an invalid --limit before calling the platform', async () => {

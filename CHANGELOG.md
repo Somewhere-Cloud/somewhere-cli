@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.251
+
+- The help for `somewhere db restore-points` says what it does: list, take, restore or delete database restore points.
+
 ## 0.38.250
 
 - `somewhere preview --watch` checks an idle preview about every 30 seconds, down from every 2 seconds. It can take a little over 30 seconds to say that an idle preview was promoted or closed. Each save still checks first, and now also warns you once if production has changed and the preview can no longer be promoted.

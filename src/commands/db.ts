@@ -315,7 +315,7 @@ export function registerDb(program: Command) {
 
   db
     .command('restore-points')
-    .description('List database restore points (project owner only)')
+    .description('List, take, restore or delete database restore points (project owner only)')
     .option('--project <id>', 'Project ID (defaults to .somewhere.json)')
     .option('--take', 'Take a restore point now')
     .option('--delete <id>', 'Delete one restore point now')

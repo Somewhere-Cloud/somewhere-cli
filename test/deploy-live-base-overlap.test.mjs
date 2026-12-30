@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,9 +42,9 @@ function fixture(link) {
 }
 function sendJson(res, status, payload) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); }
 
-/** resolveAs: the canonical id the resolve answers (null = 404). The resolve is HELD until the status read arrives
- *  (or HOLD_MS passes); `overlapped` records which happened. */
-function server({ resolveAs = UUID, statusFails = false, holdResolve = true, active = 'rel_live_7', unpublished = [] } = {}) {
+/** resolveAs: the canonical id the resolve answers (null = 404); resolveAnswer: its whole [status, body].
+ *  The resolve is HELD until the status read arrives (or HOLD_MS passes); `overlapped` records which happened. */
+function server({ resolveAs = UUID, resolveAnswer, statusFails = false, holdResolve = true, active = 'rel_live_7', unpublished = [] } = {}) {
   const log = []; const bodies = []; const t0 = Date.now();
   let statusArrived; const statusArrival = new Promise((r) => { statusArrived = r; });
   const state = { overlapped: null };
@@ -67,6 +67,7 @@ function server({ resolveAs = UUID, statusFails = false, holdResolve = true, act
         if (holdResolve) {
           state.overlapped = await Promise.race([statusArrival.then(() => true), new Promise((r) => setTimeout(() => r(false), HOLD_MS))]);
         }
+        if (resolveAnswer) { sendJson(res, ...resolveAnswer); return; }
         if (resolveAs === null) { sendJson(res, 404, { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' }); return; }
         sendJson(res, 200, { ok: true, data: { id: resolveAs, name: 'overlap', subdomain: 'overlap-site', status: 'deployed' } });
         return;
@@ -147,6 +148,46 @@ test('a folder linked to a DIFFERENT project is still refused before any upload'
     const r = await deploy(f, apiUrl, [UUID]);
     assert.equal(r.status, 1);
     assert.equal(srv.bodies.length, 0, 'nothing uploaded');
+    assert.deepEqual(srv.log.filter((l) => !l.req.startsWith('GET')), [], 'only reads reached the platform');
+  });
+});
+
+test('a linked folder sends only reads until --project resolves to a live project, --force and --dry-run included', async () => {
+  const note = 'This project is deleted and offline.';
+  await Promise.all([
+    ['a failed lookup', [503, { ok: false, error: 'AUTHORITY_UNAVAILABLE', message: 'Try again.', retry: true }], 'AUTHORITY_UNAVAILABLE', /^Try again\. Nothing was uploaded\./],
+    ['no project found', [404, { ok: false, error: 'PROJECT_NOT_FOUND', message: 'Project not found.' }], 'PROJECT_NOT_FOUND', /^Project not found\. Nothing was uploaded\./],
+    ['an answer without an id', [200, { ok: true, data: { name: 'overlap' } }], 'INVALID_RESPONSE', /could not classify.*Nothing was uploaded\./],
+    ['an answer without data', [200, { ok: true }], 'INVALID_RESPONSE', /could not classify.*Nothing was uploaded\./],
+    ['a deleted project', [200, { ok: true, data: { id: UUID, status: 'deleting', deleted: true, note } }], 'PROJECT_NOT_FOUND', /^This project is deleted and offline\. Nothing was uploaded\./],
+  ].flatMap(([name, resolveAnswer, code, message]) => [[], ['--force', '--yes'], ['--dry-run']].map(async (flags) => {
+    // The ref is the linked project's own id in one case and its slug in the others: neither is trusted unconfirmed.
+    const ref = code === 'AUTHORITY_UNAVAILABLE' ? UUID : 'overlap-site';
+    const f = fixture({ project_id: UUID, name: 'overlap', subdomain: 'overlap-site', source_base: { project_id: UUID, release_id: 'rel_folder' } });
+    const link = readFileSync(join(f.dir, '.somewhere.json'), 'utf8');
+    const srv = server({ resolveAnswer, holdResolve: false });
+    await withServer(srv.handler, async (apiUrl) => {
+      const r = await deploy(f, apiUrl, [ref, ...flags]);
+      const label = `${name} ${flags.join(' ')}`;
+      assert.equal(r.status, 1, `${label}: ${r.stderr}`);
+      const out = JSON.parse(r.stdout);
+      assert.equal(out.error, code, label);
+      assert.match(out.message, message, label);
+      assert.match(out.message, new RegExp(`linked to project ${UUID}.*--project ${ref} is the same project`), label);
+      assert.equal(out.retry, resolveAnswer[1].retry, 'the platform\'s own fields survive');
+      assert.deepEqual(srv.log.map((l) => l.req), [`GET /v1/projects/${ref}`], `${label}: one lookup, not retried, and nothing else is sent`);
+      assert.equal(readFileSync(join(f.dir, '.somewhere.json'), 'utf8'), link, `${label}: the link file is unchanged`);
+    });
+  })));
+});
+
+test('the refusal in text shows the lookup error, its reference and what to do', async () => {
+  const f = fixture({ project_id: UUID, name: 'overlap', subdomain: 'overlap-site' });
+  const srv = server({ resolveAnswer: [503, { ok: false, error: 'AUTHORITY_UNAVAILABLE', message: 'Try again.' }], holdResolve: false });
+  await withServer(srv.handler, async (apiUrl) => {
+    const r = await run(['deploy', '--project', 'overlap-site'], { cwd: f.dir, env: { HOME: f.HOME, SOMEWHERE_CONFIG_DIR: `${f.HOME}/.somewhere`, USERPROFILE: f.HOME, SOMEWHERE_API_URL: apiUrl } });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /✗ Try again\.\n.*code AUTHORITY_UNAVAILABLE.*\n  Nothing was uploaded\. This folder is linked to project .* run `somewhere deploy` without --project\./);
   });
 });
 

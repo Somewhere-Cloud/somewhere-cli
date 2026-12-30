@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.38.258
+
+- `somewhere browser --fill` and `--select` keep an attribute selector whole: `--fill '[data-testid=email]=a@b.co'` fills that field. Before, the selector was cut at its first `=`, so the text could go into a different field and the step still passed. When the selector and value cannot be told apart, the command stops before any browser opens and does not repeat what was typed.
+- In a folder linked to a project, `somewhere deploy --project <ref>` and `somewhere preview --project <ref>` stop before uploading anything when the platform cannot confirm which project `<ref>` is. They print the lookup's own error. `--force` does not skip this. `somewhere preview --project` also refuses a project other than the linked one, as `somewhere deploy` already did, and accepts the linked project's slug.
+- When the outcome of a `somewhere deploy` is unknown, the message gives the deploy attempt's ID and the read-only command that looks up that exact deploy, and says what each answer means. With `--json` they are `deploy_attempt_id` and `next_steps`. Nothing is sent again.
+- `somewhere init` no longer offers GitHub sign-in in new apps, because it is not available. Google and Discord are unchanged, and so are existing apps.
+
+## 0.38.256
+
+- In new styled starters, a long word in the app name no longer runs over the signed-in email in the phone header. Short names stay on one line where they fit, long ones wrap, and Sign out keeps its room.
+- In new sign-in starters, Verify in the "Verify your email" panel can always be pressed. With an incomplete code it says "Enter the 6-digit code from the email." and sends nothing. A code pasted with a space in it is accepted. Existing apps are unchanged.
+
 ## 0.38.255
 
 - In new sign-in starters, the Google, GitHub and Discord buttons work again when someone presses Back from the provider. Before, a browser that restored the page from memory could leave them disabled until a reload.

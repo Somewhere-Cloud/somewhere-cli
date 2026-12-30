@@ -274,9 +274,47 @@ test('the simple upload mapping and the fill/select splits are byte-for-byte unc
     { upload: '#avatar', name: 'photo.png' },
   );
 
-  // fill/select values routinely contain "=", so they keep first-"=" splitting.
+  // fill/select values routinely contain "=", so the first one still splits.
   assert.deepEqual(parseFillFlag('#q=a=b'), { fill: '#q', value: 'a=b' });
   assert.deepEqual(parseSelectFlag('#plan=pro=1'), { select: '#plan', value: 'pro=1' });
+});
+
+test('fill and select split at the first equals outside the selector brackets', () => {
+  for (const [selector, value] of [
+    ['[data-testid=auth-email]', 'a@b.co'],
+    ['[data-testid="auth-email"]', 'a@b.co'],
+    ["input[name='q']", 'x'],
+    ['[data-x="a=b"]', 'c=d'],
+    ['[data-x="a]=b"]', 'c'],
+    [String.raw`[data-x="a\"]=b"]`, 'c'],
+    ['form:not([data-x=")"]) input', 'x'],
+    [String.raw`#a\=b`, 'c'],
+    [String.raw`.w-\[10px`, 'c'],
+    ["aria/Bob's name", 'x'],
+    ['#email', ''],
+    ['[data-x=y]', ''],
+    ['#q', String.raw` "a=b" [c]=(d '\ `],
+  ]) {
+    const raw = `${selector}=${value}`;
+    assert.deepEqual(parseFillFlag(raw), { fill: selector, value }, raw);
+    assert.deepEqual(parseSelectFlag(raw), { select: selector, value }, raw);
+  }
+});
+
+test('fill and select refuse a mapping with no clear selector and do not repeat it', () => {
+  for (const raw of [
+    '', '=hunter2', ' =hunter2', '#private-field', '[private-field=hunter2]', '[private-field=x=hunter2',
+    '[private-field="x]=hunter2', 'input:not([private-field=x]=hunter2', '[private-field)=x]=hunter2',
+    'private-field]=hunter2', String.raw`#private-field\=hunter2`,
+  ]) {
+    for (const [flag, parse] of [['--fill', parseFillFlag], ['--select', parseSelectFlag]]) {
+      assert.throws(() => parse(raw), (err) => {
+        assert.ok(err.message.startsWith(`${flag} expects <selector>=<value>`));
+        assert.doesNotMatch(err.message, /private-field|hunter2/);
+        return true;
+      }, `expected ${flag} ${raw} to be refused`);
+    }
+  }
 });
 
 test('an upload mapping missing either side fails locally with actionable copy', () => {

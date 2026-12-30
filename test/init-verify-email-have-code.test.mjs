@@ -67,6 +67,37 @@ test('the code field is there from the start: the sign-up code verifies and noth
   } finally { delete globalThis.__verifyFixture; }
 });
 
+test('an incomplete code is explained without a request, and editing it clears the message', async () => {
+  const auth = stubAuth();
+  try {
+    const { render, settle } = await loadHook(auth);
+    render().setCode('111111');
+    await render().submit();
+    await settle();
+    assert.equal(render().error, 'Incorrect or expired code.');
+    auth.calls.length = 0;
+    for (const code of ['', '12345', '1234567', '12a456']) {
+      render().setCode(code);
+      let v = render();
+      assert.equal(v.codeInvalid, false);
+      assert.equal(v.canSubmit, true, 'Verify stays available so it can explain');
+      await v.submit();
+      await settle();
+      v = render();
+      assert.equal(v.codeInvalid, true, code);
+      assert.equal(v.error, 'Enter the 6-digit code from the email.');
+      assert.equal(v.status, 'unverified');
+    }
+    assert.deepEqual(auth.calls, [], 'nothing was sent');
+    render().setCode('246 810');
+    assert.equal(render().error, null, 'an older server error does not come back');
+    await render().submit();
+    await settle();
+    assert.equal(render().status, 'verified');
+    assert.deepEqual(auth.calls, [['verify', '246810']], 'a code pasted with a space in it is complete');
+  } finally { delete globalThis.__verifyFixture; }
+});
+
 test('a wrong code fails with the error and leaves the account unverified', async () => {
   const auth = stubAuth();
   try {
@@ -129,6 +160,10 @@ test('both panels lead with the code field and offer a new code second', async (
     assert.match(first, /an earlier code then stops working/, `${ui}: says what a new code does`);
     assert.ok(first.indexOf('>Verify<') < first.indexOf('Send a new code'), `${ui}: Verify comes before Send a new code`);
     assert.doesNotMatch(first, /Email me a code|I already have a code/, ui);
+    assert.doesNotMatch(first, /aria-invalid/, ui);
+    const invalid = renderToStaticMarkup(createElement(module.exports.VerifyEmailPanel, { verification: { ...base, canSubmit: true, codeInvalid: true, error: 'Enter the 6-digit code from the email.' } }));
+    assert.match(invalid, /<input[^>]*aria-invalid="true"[^>]*aria-describedby="verify-code-hint verify-code-error"/, `${ui}: the message belongs to the field`);
+    assert.match(invalid, /id="verify-code-error"[^>]*role="alert"[^>]*>Enter the 6-digit code/, ui);
     const sent = renderToStaticMarkup(createElement(module.exports.VerifyEmailPanel, { verification: { ...base, sent: true } }));
     assert.match(sent, /from the email we just sent\. Earlier codes no longer work\./, ui);
     const verified = renderToStaticMarkup(createElement(module.exports.VerifyEmailPanel, { verification: { ...base, status: 'verified' } }));

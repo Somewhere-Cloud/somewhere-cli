@@ -653,17 +653,21 @@ export function registerBrowser(program: Command) {
   const invalid = (err: unknown): never => {
     throw new InvalidArgumentError(err instanceof Error ? err.message : String(err));
   };
+  // Commander prints the whole argument for an InvalidArgumentError. A fill or
+  // select value may be a password, so these two report only our own message.
+  const refuseMapping = (err: unknown): never =>
+    program.error(`error: ${err instanceof Error ? err.message : String(err)}`);
   const collectClick = (selector: string): string => {
     if (!selector) invalid('--click needs a non-empty CSS selector.');
     actionSequence.push({ click: selector });
     return selector;
   };
   const collectFill = (value: string): string => {
-    try { actionSequence.push(parseFillFlag(value)); } catch (err) { invalid(err); }
+    try { actionSequence.push(parseFillFlag(value)); } catch (err) { refuseMapping(err); }
     return value;
   };
   const collectSelect = (value: string): string => {
-    try { actionSequence.push(parseSelectFlag(value)); } catch (err) { invalid(err); }
+    try { actionSequence.push(parseSelectFlag(value)); } catch (err) { refuseMapping(err); }
     return value;
   };
   const collectUpload = (value: string): string => {
@@ -716,9 +720,9 @@ export function registerBrowser(program: Command) {
     .option('--wait <selector>', 'Wait for a CSS selector to become visible after the ordered action flags and before --eval. For an earlier wait, put it at the right position in --actions.')
     .option('--eval <js>', 'Evaluate JavaScript in the page and print its result after the ordered action flags and --wait. For an earlier evaluation, use --actions.')
     .option('--click <selector>', 'Click a visible CSS selector. Repeat to build an ordered action sequence.', collectClick)
-    .option('--fill <selector=value>', "Fill an input, e.g. --fill '#email=a@b.co'. Repeatable.", collectFill)
+    .option('--fill <selector=value>', "Fill an input, e.g. --fill '#email=a@b.co' or --fill '[data-testid=email]=a@b.co'. Repeatable.", collectFill)
     .option('--upload <selector=file>', "Attach a local file, e.g. --upload '#avatar=./photo.png'. The path is taken from the last '=', so attribute selectors work: --upload '[data-testid=file]=./shot.png'. Use <selector>::<file> when the path itself contains '='. Repeatable.", collectUpload)
-    .option('--select <selector=value>', "Select an option value, e.g. --select '#plan=pro'. Repeatable.", collectSelect)
+    .option('--select <selector=value>', "Select an option value, e.g. --select '#plan=pro' or --select '[data-testid=plan]=pro'. Repeatable.", collectSelect)
     .option('--expect <assertion>', "Assert selector state: '#status:text=Ready', '#title:value=Kindred', '#dialog:visible=true', or '.row:count=2'. Repeatable.", collectExpect)
     .option('--actions <file.json>', 'Append the shared JSON action array, e.g. [{"fill":"#email","value":"a@b.co"},{"click":"#save"}], at this point in the command.', collectActionsFile)
     .option('--expect-request <path:status>', "Treat an observed request status as expected, e.g. --expect-request '/api/tasks:401'. Repeatable.", collectExpectedRequest)

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -388,6 +388,8 @@ test('repeatable action flags and --actions preserve command-line order on the w
     'browser',
     'https://example.com',
     '--fill', '#email=a@b.co',
+    '--fill', '[data-testid=first]=one',
+    '--fill', '[data-testid=second]=two=2',
     '--upload', `#avatar=${uploadFile}`,
     '--click', '#save',
     '--actions', actionsFile,
@@ -403,6 +405,8 @@ test('repeatable action flags and --actions preserve command-line order on the w
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(lastRequest.body.actions, [
     { fill: '#email', value: 'a@b.co' },
+    { fill: '[data-testid=first]', value: 'one' },
+    { fill: '[data-testid=second]', value: 'two=2' },
     { upload: '#avatar', file: `data:image/png;base64,${Buffer.from('png fixture').toString('base64')}`, name: 'shot.png' },
     { click: '#save' },
     { wait: '#ready' },
@@ -416,6 +420,30 @@ test('repeatable action flags and --actions preserve command-line order on the w
   assert.deepEqual(lastRequest.body.expect_requests, [{ path: '/api/tasks', status: 401 }]);
   assert.equal(lastRequest.body.store, true);
   assert.equal(lastRequest.body.visible_only, true);
+});
+
+test('a refused --fill or --select runs nothing and prints neither the selector nor the value', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'sw-browser-refused-mapping-home-'));
+  mkdirSync(join(home, '.somewhere'), { recursive: true });
+  writeFileSync(join(home, '.somewhere', 'config.json'), JSON.stringify({ token: 'smt_test_key' }));
+  lastRequest = null;
+  for (const flag of ['--fill', '--select']) {
+    for (const json of [[], ['--json']]) {
+      const result = await runCli([
+        'browser', 'https://example.com', '--fill', '#email=a@b.co', flag, '[private-field=x=hunter2', ...json,
+      ], home);
+      assert.equal(result.status, 1);
+      const refusal = json.length ? JSON.parse(result.stdout) : { error: 'USAGE_ERROR', message: result.stderr };
+      assert.equal(refusal.error, 'USAGE_ERROR');
+      assert.ok(refusal.message.includes(`${flag} expects <selector>=<value>`), refusal.message);
+      assert.doesNotMatch(result.stdout + result.stderr, /private-field|hunter2/);
+      assert.equal(lastRequest, null);
+    }
+  }
+  // Nor does it leave the value behind in the CLI's own files.
+  for (const file of readdirSync(join(home, '.somewhere'), { recursive: true, withFileTypes: true })) {
+    if (file.isFile()) assert.doesNotMatch(readFileSync(join(file.parentPath, file.name), 'utf8'), /private-field|hunter2/, file.name);
+  }
 });
 
 test('existing --wait/--eval/--screenshot combinations remain on the legacy step contract', async () => {

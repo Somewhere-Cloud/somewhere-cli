@@ -171,6 +171,8 @@ export interface EmailVerification {
   sent: boolean;
   pending: boolean;
   error: string | null;
+  /** Verify was pressed without a 6-digit code: error says what to enter, and nothing was sent. */
+  codeInvalid: boolean;
   canSubmit: boolean;
   setCode(value: string): void;
   /** Emails a new code. Any earlier code, such as the one sent at sign-up, stops working. */
@@ -180,7 +182,7 @@ export interface EmailVerification {
 }
 
 /** Social sign-in the platform hosts; src/config.ts lists which to show. */
-export type SignInProvider = 'google' | 'github' | 'discord';
+export type SignInProvider = 'google' | 'discord';
 
 /** The "Continue with …" buttons: which provider is opening, and why one failed. */
 export interface ProviderSignIn {
@@ -202,7 +204,6 @@ import { getAuth, authErrorMessage } from '../services/auth';
 function signInUrl(provider: SignInProvider, redirectUri: string): Promise<string> {
   const auth = getAuth();
   if (provider === 'google') return auth.googleSignInUrl({ redirectUri });
-  if (provider === 'github') return auth.githubSignInUrl({ redirectUri });
   return auth.discordSignInUrl({ redirectUri });
 }
 
@@ -243,7 +244,7 @@ import { linkTo, ROUTES } from '../routes';
 // here. The SDK exchanges the ?code= for the cookie session; nothing to write.
 // ?provider= names the provider that issued the code (src/auth/useProviderSignIn.ts);
 // anything else is ignored and the SDK's default (google) applies.
-const PROVIDERS: ReadonlyArray<SignInProvider> = ['google', 'github', 'discord'];
+const PROVIDERS: ReadonlyArray<SignInProvider> = ['google', 'discord'];
 
 function callbackProvider(search: string): SignInProvider | undefined {
   const value = new URLSearchParams(search).get('provider');
@@ -3153,6 +3154,7 @@ export function useEmailVerification(): EmailVerification {
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [codeInvalid, setCodeInvalid] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -3166,6 +3168,7 @@ export function useEmailVerification(): EmailVerification {
 
   async function run(action: () => Promise<void>) {
     setPending(true);
+    setCodeInvalid(false);
     setError(null);
     try {
       await action();
@@ -3176,17 +3179,29 @@ export function useEmailVerification(): EmailVerification {
     }
   }
 
+  async function submit() {
+    if (pending) return;
+    const digits = code.replace(/\\s+/g, '');
+    if (!/^[0-9]{6}$/.test(digits)) {
+      setError(null);
+      setCodeInvalid(true);
+      return;
+    }
+    await run(async () => { await auth.verifyEmail({ code: digits }); setStatus('verified'); });
+  }
+
   return {
     status,
     code,
     sent,
     pending,
-    error,
-    canSubmit: !pending && /^[0-9]{6}$/.test(code.trim()),
-    setCode,
+    error: codeInvalid ? 'Enter the 6-digit code from the email.' : error,
+    codeInvalid,
+    canSubmit: !pending,
+    setCode: (value) => { setCodeInvalid(false); setCode(value); },
     // Sign-up has usually emailed a code already; a new one replaces it.
     sendCode: () => run(async () => { await auth.requestEmailVerification(); setSent(true); }),
-    submit: () => run(async () => { await auth.verifyEmail({ code: code.trim() }); setStatus('verified'); }),
+    submit,
     retry: () => setAttempt((value) => value + 1),
   };
 }
@@ -3214,6 +3229,7 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
       <form onSubmit={onSubmit} noValidate>
         <label htmlFor="verify-code">6-digit code</label>{' '}
         <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required
+          aria-invalid={verification.codeInvalid || undefined}
           aria-describedby={verification.error ? 'verify-code-hint verify-code-error' : 'verify-code-hint'}
           value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />{' '}
         <button type="submit" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>{' '}
@@ -3319,9 +3335,9 @@ function readme(selection: InitSelection): string {
 
     'The verification panel accepts the code the platform emails (`auth.requestEmailVerification` / `auth.verifyEmail`',
     'through the same SDK route; the session cookie decides the account).',
-    'Google, GitHub and Discord sign-in are platform-hosted: `SIGN_IN_PROVIDERS`',
-    '(`src/config.ts`) starts empty for email-only sign-in; enable Google or',
-    'add the others. The buttons, `auth.<provider>SignInUrl` and the `/auth/callback`',
+    'Google and Discord sign-in are platform-hosted: `SIGN_IN_PROVIDERS`',
+    '(`src/config.ts`) starts empty for email-only sign-in; add `google` or',
+    '`discord` to show its button. The buttons, `auth.<provider>SignInUrl` and the `/auth/callback`',
     'page (the SDK\'s `AuthCallback`) are already wired.',
     'Optional per-user MFA enrolment UI is not generated; required policy enrols at the next sign-in.',
     '',

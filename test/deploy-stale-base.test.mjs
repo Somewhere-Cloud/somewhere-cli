@@ -684,7 +684,7 @@ test('negative saved version is treated as absent and never sent as base_version
   });
 });
 
-test('project refs that are not the canonical linked project_id do not reuse saved state', async () => {
+test('a linked folder does not deploy to a --project ref that cannot be resolved', async () => {
   const HOME = mkdtempSync(join(tmpdir(), 'sw-stale-wrong-project-home-'));
   const fixtureDir = mkdtempSync(join(tmpdir(), 'sw-stale-wrong-project-fixture-'));
   writeLogin(HOME);
@@ -721,10 +721,9 @@ test('project refs that are not the canonical linked project_id do not reuse sav
       env: { HOME, SOMEWHERE_CONFIG_DIR: `${HOME}/.somewhere`, USERPROFILE: HOME, SOMEWHERE_API_URL: apiUrl },
     });
 
-    assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
-    assert.equal(deployBody.project_id, 'copied-site');
-    assert.equal('base_version' in deployBody, false);
-    assert.equal(deployBody.source, 'cli');
+    assert.equal(result.status, 1, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+    assert.equal(JSON.parse(result.stdout).error, 'NOT_FOUND');
+    assert.equal(deployBody, null, 'nothing uploaded');
   });
 });
 

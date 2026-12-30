@@ -27,6 +27,7 @@ export default class TestReporter implements Reporter {
   private errors = 0;
   private setupDiagnostics: { file?: string; message: string }[] = [];
   private entries: Entry[] = [];
+  private targetsSaid = new Set<string>();
   onBegin(_config: unknown, suite: Suite): void {
     this.total = suite.allTests().length;
     // A preview run's credential is registered for scrubbing before this process writes anything.
@@ -57,7 +58,9 @@ export default class TestReporter implements Reporter {
       if (result.status !== 'passed' && result.status !== 'skipped') {
         console.log(`  step: ${entry.step}\n${entry.errors.map(error => '  ' + error.replaceAll('\n', '\n  ')).join('\n')}\n  last request: ${entry.request ? `${entry.request.method} ${entry.request.path} · HTTP ${entry.request.status} · ${entry.request.code}` : 'none'}\n  screenshot: ${entry.screenshot ?? 'not captured (setup/auth page)'}`);
         // What the failed test itself printed (console.log/console.error), scrubbed like the lines above.
-        const output = scrub([...result.stdout, ...result.stderr].map(chunk => chunk.toString()).join('')).trimEnd();
+        const output = scrub([...result.stdout, ...result.stderr].map(chunk => chunk.toString()).join(''))
+          // Every test that opens the app says which one it tests; the run says it once.
+          .split('\n').filter(line => !/^Testing the (?:preview|live app) at /.test(line) || (!this.targetsSaid.has(line) && this.targetsSaid.add(line))).join('\n').trimEnd();
         if (output.trim()) {
           const cut = output.length - FAILED_OUTPUT_CAP;
           console.log(`  output:\n    ${output.slice(0, FAILED_OUTPUT_CAP).replaceAll('\n', '\n    ')}${cut > 0 ? `\n  (${cut} more characters of output cut)` : ''}`);

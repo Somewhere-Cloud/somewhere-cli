@@ -1,10 +1,9 @@
 import { assertRefused, type RefusalClient } from './test-refusal.js';
 import { localFilesContract } from './declared-data.js';
 import { filesScope, transferTestFile, uploadedFileAddress, type FilesRequest, type UploadLink } from './test-files.js';
-import { ApiClient } from './client.js';
 import { loadProjectConfig } from './config.js';
-import { testingToken } from './claim-handoff.js';
-import { fixtureTestTarget, type TestTarget } from './test-target.js';
+import { linkedTestTarget } from './test-control.js';
+import type { TestTarget } from './test-target.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, testAccessNeedsRefresh, tokenTimes, type PlaywrightStorageState } from './test-identities.js';
 
 const managedFiles = Symbol('managed files');
@@ -197,7 +196,7 @@ export class UserSession {
     if (!this.target) {
       const projectId = loadProjectConfig()?.project_id;
       if (!projectId) throw new Error('Use the ' + helper + ' helper from a linked project folder.');
-      this.target = (process.env.SW_TEST_TARGET ? Promise.resolve(null) : testingToken()).then((token) => fixtureTestTarget(new ApiClient(token), projectId));
+      this.target = linkedTestTarget(projectId);
     }
     const target = await this.target;
     if (target.origin !== this.origin) throw new Error('This session belongs to a different app than the linked test target.');

@@ -23,7 +23,7 @@ export function leftBehindLines(left: Leftover[], script?: string | null): strin
 
 /** One line per call. `from` names the app or test: its newest line replaces its earlier ones, so a clean-up that
  *  succeeds when it is called again leaves nothing behind. Appending keeps parallel Playwright workers apart. */
-interface Line { from: string; leftBehind: Leftover[]; checks?: ReportCheck[]; resultFile?: string; /** What was tested: a preview, or the live app. */ preview?: boolean }
+interface Line { from: string; leftBehind: Leftover[]; checks?: ReportCheck[]; resultFile?: string; /** What was tested: a preview, or the live app. */ preview?: boolean; /** The line naming it was printed. */ told?: 'preview' | 'live' }
 
 /** Returns false when no runner is listening. */
 export function handOver(line: Line): boolean {
@@ -33,7 +33,7 @@ export function handOver(line: Line): boolean {
   return true;
 }
 
-export function readHandOver(path: string): { checks?: ReportCheck[]; resultFile?: string; preview?: boolean; leftBehind: Leftover[] } {
+export function readHandOver(path: string): { checks?: ReportCheck[]; resultFile?: string; preview?: boolean; told: string[]; leftBehind: Leftover[] } {
   const lines = !existsSync(path) ? [] : readFileSync(path, 'utf8').split('\n').filter(Boolean).map((text, i): Partial<Line> => {
     try { return JSON.parse(text) as Partial<Line>; }
     catch { return { from: `unreadable ${i}`, leftBehind: [{ what: 'a clean-up whose report could not be read', unconfirmed: true, goesWithPreview: false }] }; }
@@ -41,5 +41,5 @@ export function readHandOver(path: string): { checks?: ReportCheck[]; resultFile
   const report = lines.filter((line) => line.checks).at(-1);
   const left = new Map(lines.map((line) => [line.from, line.leftBehind ?? []]));
   const tested = lines.flatMap((line) => line.preview ?? []);
-  return { checks: report?.checks, resultFile: report?.resultFile, ...(tested.length ? { preview: tested.every(Boolean) } : {}), leftBehind: [...left.values()].flat() };
+  return { checks: report?.checks, resultFile: report?.resultFile, ...(tested.length ? { preview: tested.every(Boolean) } : {}), told: lines.flatMap((line) => line.told ?? []), leftBehind: [...left.values()].flat() };
 }

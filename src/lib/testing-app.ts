@@ -1,5 +1,4 @@
 import { resolve } from 'node:path';
-import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 import { ApiClient } from './client.js';
 import { deleteRunTestUsers, describeCallError, wasRefused } from './form-accounts.js';
 import { loadProjectConfig } from './config.js';
@@ -7,7 +6,7 @@ import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
 import { previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, pageSessionFor, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
-import { loadTestTarget, type TestTarget } from './test-target.js';
+import { choosePreview, loadTestTarget, pinnedTarget, type TestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
 import { testingToken } from './claim-handoff.js';
 import { runTestJob, testingDeveloperToken, type TestJob, type TestJobOptions, type TestJobTarget } from './testing-jobs.js';
@@ -173,20 +172,16 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const root = resolve(options.projectDir ?? process.cwd());
   const projectId = loadProjectConfig(root)?.project_id;
   if (!projectId) throw new Error(`No linked Somewhere app in ${root} (no .somewhere.json): run the test from the folder you deploy from, or pass projectDir.` + unlinkedFolderHint());
-  // A run started as a preview (somewhere test --preview: the script marker, or the pinned target Playwright gets)
-  // always opens that preview; nothing in the script turns it back to the live app.
-  const pinned = process.env.SW_TEST_TARGET ? JSON.parse(process.env.SW_TEST_TARGET) as TestTarget : null;
-  if (pinned && pinned.projectId !== projectId) throw new Error('Test target belongs to a different project');
-  const previewRun = process.env[TEST_PREVIEW_ENV] === '1' || pinned?.environment === 'preview';
-  if (previewRun && options.preview === false) throw new Error('This run was started with somewhere test --preview, so openTestApp({ preview: false }) would test the live app. Run without --preview to test the live app.');
-  const preview = previewRun || options.preview === true;
+  // A run started as a preview always opens that preview; nothing in the script turns it back to the live app.
+  pinnedTarget(projectId);
+  const { preview, pinned } = choosePreview(projectId, options.preview, 'openTestApp');
   const setup = preview
-    ? previewCredentialFor(root, projectId, pinned?.environment === 'preview' ? pinned.previewSessionId : undefined)
+    ? previewCredentialFor(root, projectId, pinned?.previewSessionId)
     : undefined;
   const tool = setup && previewToolClient(setup.credential);
   const client = tool ? undefined : new ApiClient(await testingToken(testingDeveloperToken), projectId);
   const target = tool && setup
-    ? pinned?.environment === 'preview' ? pinned : await readPreviewTarget(tool, projectId, setup.previewSessionId)
+    ? pinned ?? await readPreviewTarget(tool, projectId, setup.previewSessionId)
     : await loadTestTarget(client!, projectId);
   const control = tool ? previewControl(tool, target) : undefined;
   const inbox = control ?? productionControl(client!, target, { liveInboxOnly: true });

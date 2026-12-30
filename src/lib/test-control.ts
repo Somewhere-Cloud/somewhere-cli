@@ -17,7 +17,7 @@ import { ApiClient, CliApiError } from './client.js';
 import { testingToken } from './claim-handoff.js';
 import { loadPreviewCredential, previewToolClient, isDeadPreviewCredential } from './preview-credential.js';
 import { loadPreviewRecord } from './preview-record.js';
-import { liveReleaseId, loadTestTarget, type TestTarget } from './test-target.js';
+import { liveReleaseId, loadTestTarget, pinnedTarget, previewRun, type TestTarget } from './test-target.js';
 import { messagesAfter, type InboxMessage } from './test-identities.js';
 import { deleteAccounts, accountsDir, describeCallError, droppedDeletion, failedDeletion, wasRefused, inBatches, readDeletionAnswer, teamsOption, type SignupDeletion, type SignupTeams } from './form-accounts.js';
 import { rememberSecrets } from './test-diagnostics.js';
@@ -111,6 +111,16 @@ export async function readPreviewTarget(tool: ToolClient, projectId: string, pre
   }
   const origin = new URL(answer.origin);
   return { projectId, origin: origin.origin, host: origin.host, releaseId: answer.preview_id, contractDigest: answer.contract_digest, environment: 'preview', previewSessionId };
+}
+
+/** The app this run tests, for a helper that opens no app of its own (data(), UserSession). A preview run reads only its
+ *  preview, never your sign-in. */
+export async function linkedTestTarget(projectId: string): Promise<TestTarget> {
+  const pinned = pinnedTarget(projectId);
+  if (pinned) return pinned;
+  if (!previewRun(projectId)) return loadTestTarget(new ApiClient(await testingToken()), projectId);
+  const { previewSessionId, credential } = previewCredentialFor(process.cwd(), projectId);
+  return readPreviewTarget(previewToolClient(credential), projectId, previewSessionId);
 }
 
 /**

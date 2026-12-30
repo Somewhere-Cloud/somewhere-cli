@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.263
+
+- `somewhere test --preview` tests the preview in every test that uses `openAppTest()`. Before, a script or Playwright spec that did not pass `{ preview: true }` tested the live app and could write to its data. `openAppTest({ preview: false })` is refused in a preview run.
+- In a preview run, the `data()` helper and `UserSession` read the preview, not the live app.
+- `openAppTest()` says which app it tests, once per run. In a preview, call `app.prepare(context)` on each browser context before opening a page; without it the page answers 404.
+
 ## 0.38.262
 
 - After a failed test script on a preview, the next step names `preview` and reruns with `test --preview --failed`. Before, it said to run `deploy`, which publishes to production, and its rerun tested the live app.

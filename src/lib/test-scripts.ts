@@ -95,7 +95,7 @@ export function failureReason(output: string): string | null {
 
 /** Run each script once, streaming its output, and return one result per script. */
 export async function runScripts(root: string, scripts: string[], extraArgs: string[], env: NodeJS.ProcessEnv = scriptBrowserEnv(root)): Promise<ScriptResult[]> {
-  env = testImportEnv(root, env);
+  env = { ...testImportEnv(root, env) };
   const results: ScriptResult[] = [];
   for (const script of scripts) {
     if (!existsSync(join(root, script))) { results.push({ script, ok: false, exitCode: 1, ms: 0, reason: 'no such file' }); continue; }
@@ -130,6 +130,8 @@ export async function runScripts(root: string, scripts: string[], extraArgs: str
     if (partial) stderrLines('', true);
     const report = readHandOver(handOver);
     rmSync(handOver, { force: true });
+    // Which app is tested is said once per run, not by every script.
+    if (report.told.length) env.SW_TEST_TOLD = [env.SW_TEST_TOLD, ...report.told].filter(Boolean).join(',');
     results.push({ script, ok: exitCode === 0, exitCode, ms: Math.round(performance.now() - started),
       reason: exitCode === 0 ? null : browserCrashed ? BROWSER_CRASH_REASON : failureReason(output),
       checks: report.checks, resultFile: report.resultFile ?? null, leftBehind: report.leftBehind, ...(browserCrashed ? { browserCrashed } : {}),

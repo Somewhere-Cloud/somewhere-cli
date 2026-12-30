@@ -41,9 +41,9 @@ export function hashSent(sent: Pick<CollectedFiles, 'files' | 'functions' | 'bin
   const out: Record<string, string> = {};
   for (const path of paths) {
     const { kind, key } = classifyKey(path);
-    out[path] = sha256(Object.hasOwn(sent.binaryFiles, key)
-      ? Buffer.from(sent.binaryFiles[key], 'base64')
-      : kind === 'function' ? sent.functions[key] : sent.files[key]);
+    // functions/ keys drop their folder, so one key can name a function and a static file.
+    out[path] = sha256(kind === 'function' ? sent.functions[key]
+      : Object.hasOwn(sent.binaryFiles, key) ? Buffer.from(sent.binaryFiles[key], 'base64') : sent.files[key]);
   }
   return out;
 }

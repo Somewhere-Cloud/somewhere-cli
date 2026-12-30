@@ -28,8 +28,7 @@ installs `cli`, the name `npx @somewhere-cloud/cli` resolves to; use
 ## Inspect the npm package
 
 The package ships an unminified `dist/lib/bundle.js`. Its module labels identify
-the source files and npm packages. The adjacent source map maps back to the
-published source commit and the dependencies in that commit’s build lock.
+the source files and npm packages.
 `NOTICE.third-party.txt` includes their licenses and notices. npm provenance
 links the exact tarball to the build.
 

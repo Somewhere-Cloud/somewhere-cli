@@ -34,7 +34,6 @@
     "dist/commands/init.js",
     "dist/index.js",
     "dist/lib/bundle.js",
-    "dist/lib/bundle.js.map",
     "dist/lib/declared-data.js",
     "dist/lib/files.js",
     "dist/lib/init-feature-template.js",

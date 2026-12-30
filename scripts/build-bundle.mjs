@@ -46,8 +46,6 @@ const result = await build({
   minify: false,
   keepNames: true,
   legalComments: 'eof',
-  sourcemap: 'linked',
-  sourcesContent: false,
   metafile: true,
   // The existing runtime lock does not install debug's optional color package.
   plugins: [{
@@ -61,7 +59,7 @@ const result = await build({
   }],
   banner: { js: [
     '// Somewhere CLI. Module labels name the original source or npm package.',
-    '// See bundle.js.map for original sources and NOTICE.third-party.txt for licenses.',
+    '// See NOTICE.third-party.txt for licenses.',
     'import { createRequire as createBundleRequire } from "node:module";',
     'const require = createBundleRequire(import.meta.url);',
   ].join('\n') },

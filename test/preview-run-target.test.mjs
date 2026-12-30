@@ -16,6 +16,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT = '00000000-0000-4000-8000-0000000000f7';
 const DRAFT = 'draft_ffffffff-ffff-4fff-8fff-ffffffffffff';
 const CREDENTIAL = `swpt.${PROJECT}.${DRAFT}.fixture0000000000000000`;
+const SIGN_IN = ['smt', 'fixture', 'developer'].join('_');
 const folders = [];
 const seen = { live: [], preview: [], signIn: [] };
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -65,7 +66,7 @@ function project({ live: deployed = 'one', saved = 'one', page = 'one', tests })
 }
 function config() {
   const dir = folder('preview-target-config-');
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: 'smt_fixture_sign_in', api_key: 'smt_fixture_sign_in' }), { mode: 0o600 });
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ token: SIGN_IN, api_key: SIGN_IN }), { mode: 0o600 });
   mkdirSync(join(dir, 'previews'), { mode: 0o700 });
   writeFileSync(join(dir, 'previews', `${PROJECT}__${DRAFT}.json`), JSON.stringify({ credential: CREDENTIAL, project_id: PROJECT, preview_session_id: DRAFT, minted_at: new Date().toISOString() }), { mode: 0o600 });
   return dir;

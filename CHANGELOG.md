@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.261
+
+- `somewhere preview --watch` sends what was saved, added or deleted while its first sync was running, and only then says it is watching. Before, such a change stayed out of the preview, with no message, until the file was saved again.
+- `--watch` now follows every file a deploy publishes, including `.scss`, `.yml`, `.csv`, `.pdf` and `.well-known/`. Before, saving those did nothing. It no longer sends files a deploy keeps back, such as tests and root notes.
+- When a save fails or does not compile, all of its files go out with the next save. Before, only the file you saved again did, and the preview could miss the others.
+
 ## 0.38.260
 
 - A file saved while `somewhere preview` is still sending is no longer recorded as sent. Before, if that preview was promoted, the next `somewhere pull` could replace the newer local file with the older live copy, and a test script on the preview (`openAppTest({ preview: true })`) did not say the preview was missing the edit. Now `pull` keeps the file and the script names it. This covers `preview`, `preview --once` and each `--watch` save.

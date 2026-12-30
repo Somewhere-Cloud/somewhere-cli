@@ -12,7 +12,7 @@ import ora from '../lib/spinner.js';
 import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { buildErrorSummary, isBuildError, renderBuildError } from '../lib/build-errors.js';
 import { getToken, loadConfig, loadProjectConfig, readSourceBase, saveSourceBase } from '../lib/config.js';
-import { IGNORE, classifyInto, classifyKey, collectFiles, handlerCollision, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
+import { classifyInto, classifyKey, collectFiles, handlerCollision, neverPublishedName, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
@@ -38,8 +38,9 @@ import {
   type OpenPreview,
 } from '../lib/preview-record.js';
 
-const WATCH_EXTS = /\.(ts|tsx|js|jsx|mjs|html|css|json|svg|md|txt|png|jpe?g|gif|webp|ico|woff2?|ttf|otf)$/i;
 const DEBOUNCE_MS = 500;
+/** A file written without pause (a log) cannot hold a save back longer than this. */
+const MAX_SAVE_WAIT_MS = 3_000;
 const RETRYABLE_DRAFT_CODES = new Set([
   'TIMEOUT',
   'SERVER_SLOW',
@@ -1286,18 +1287,16 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   }
 
   console.log('');
-  console.log(`${green('👀')} ${bold('Watching')} ${dim(cwd)} ${dim('for changes')}`);
   printPreviewHandoff(initialHandoff, initialWarnings);
-  console.log(dim('   private to you — save a file and the preview updates. Not live to users.'));
-  console.log(dim('   Ctrl-C to stop.\n'));
   if (initialAutoOpenUrl) open(initialAutoOpenUrl).catch(() => {});
 
   // Debounced batch of changes. Saving three files in quick succession ships
   // one patch, not three.
   const pendingChanged = new Set<string>();
   const pendingDeleted = new Set<string>();
-  const handlers = new Set(collected.published.filter(path => classifyKey(path).kind === 'function'));
-  // A refused save waits here, untouched, until the next save.
+  // The local paths the preview holds.
+  const inPreview = new Set(collected.published);
+  // A save that was refused or failed waits here until the next save.
   const heldChanged = new Set<string>();
   const heldDeleted = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1314,11 +1313,10 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       if (!rel || rel.startsWith('..')) return false;
       const segments = rel.split(/[\\/]/);
       // Files the sensitive-path policy names are never uploaded.
-      return isSensitiveDeployPath(segments.join('/')) || segments.some(
-        (seg) => IGNORE.has(seg) || (seg.startsWith('.') && seg !== '.' && seg !== ''),
-      );
+      return isSensitiveDeployPath(segments.join('/')) || segments.some(neverPublishedName);
     },
   });
+  const watcherReady = new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
 
   const finishPreview = async (
     reason: 'promoted' | 'closed',
@@ -1355,21 +1353,26 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     info(`To ship these edits: stop here (Ctrl-C), run ${teal(`${cliInvocation()} pull`)} (it keeps your edits), then ${teal(`${cliInvocation()} preview`)}; it opens a fresh preview. Close this one with ${teal(`${cliInvocation()} preview close ${draftId}`)}.`);
   };
 
+  let waitingSince: number | null = null;
   const schedule = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(flush, DEBOUNCE_MS);
+    waitingSince ??= Date.now();
+    timer = setTimeout(flush, Math.max(0, Math.min(DEBOUNCE_MS, waitingSince + MAX_SAVE_WAIT_MS - Date.now())));
   };
 
   const flush = async () => {
+    waitingSince = null;
     if (deploying) {
       schedule(); // re-arm; a deploy is in flight
       return;
     }
-    if (!pendingChanged.size && !pendingDeleted.size && !heldChanged.size && !heldDeleted.size) return;
+    // A change to a file that is not published costs no request.
+    const plan = planPreviewSave(cwd, { pendingChanged, pendingDeleted, heldChanged, heldDeleted }, inPreview);
+    if (plan.action === 'none') return;
     deploying = true;
     try {
-      // Check before consuming the save. Promotion closes a preview; if that
-      // happened between polls, the local edit remains queued and untouched.
+      // Promotion closes a preview. If that happened between polls, this save
+      // is not sent, and the loop ends saying so.
       const { state, stale } = await readPreviewSession(
         client,
         projectId!,
@@ -1383,8 +1386,6 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
         return;
       }
       if (stale) warnStaleOnce();
-      const plan = planPreviewSave(cwd, { pendingChanged, pendingDeleted, heldChanged, heldDeleted }, handlers);
-      if (plan.action === 'none') return;
       if (plan.action === 'refuse') {
         error(plan.message);
         return;
@@ -1400,8 +1401,12 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       );
       if (nextCandidate) {
         candidateReleaseId = nextCandidate;
-        for (const path of plan.deleted) handlers.delete(path);
-        for (const path of plan.upload) if (classifyKey(path).kind === 'function') handlers.add(path);
+        for (const path of plan.deleted) inPreview.delete(path);
+        for (const path of plan.upload) inPreview.add(path);
+      } else {
+        // Not confirmed in the preview: the next save carries it.
+        for (const path of plan.upload) heldChanged.add(path);
+        for (const path of plan.deleted) heldDeleted.add(path);
       }
     } catch (err) {
       if (!(err instanceof PreviewFinishedError)) throw err;
@@ -1414,20 +1419,27 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
 
   const onChange = (abs: string) => {
     const rel = relative(cwd, abs).split(sep).join('/');
-    if (!WATCH_EXTS.test(rel)) return;
     pendingChanged.add(rel);
     pendingDeleted.delete(rel);
     schedule();
   };
   const onUnlink = (abs: string) => {
     const rel = relative(cwd, abs).split(sep).join('/');
-    if (!WATCH_EXTS.test(rel)) return;
     pendingDeleted.add(rel);
     pendingChanged.delete(rel);
     schedule();
   };
 
   watcher.on('add', onChange).on('change', onChange).on('unlink', onUnlink);
+
+  // The watcher reports nothing from before it was ready. Send what changed
+  // since the first sync read this folder, then say it is being watched.
+  await watcherReady;
+  queueChangesSince(cwd, hashSent(collected, collected.published), { pendingChanged, pendingDeleted });
+  await flush();
+  console.log(`${green('👀')} ${bold('Watching')} ${dim(cwd)} ${dim('for changes')}`);
+  console.log(dim('   private to you — save a file and the preview updates. Not live to users.'));
+  console.log(dim('   Ctrl-C to stop.\n'));
 
   const pollSession = async () => {
     if (previewEnded || deploying || pollingSession) return;
@@ -1468,36 +1480,63 @@ export interface PreviewSaveQueue {
   heldDeleted: Set<string>;
 }
 
+/** Queue every published file that is new, different or gone since `sent` (one hash per path) was read. */
+export function queueChangesSince(cwd: string, sent: Record<string, string>, queue: Pick<PreviewSaveQueue, 'pendingChanged' | 'pendingDeleted'>): void {
+  const now = collectFiles(cwd, { allowHandlerCollision: true });
+  const hashes = hashSent(now, now.published);
+  const present = new Set([...now.published, ...now.oversize.map((entry) => entry.path)]);
+  for (const path of present) if (hashes[path] === undefined || hashes[path] !== sent[path]) queue.pendingChanged.add(path);
+  for (const path of Object.keys(sent)) if (!present.has(path)) queue.pendingDeleted.add(path);
+}
+
 /**
  * Decide one preview save. The pending saves (and any save held back earlier)
- * are taken from the queue. Ignored files are dropped; a file over the
- * per-file limit refuses the whole save, which is held unchanged until the
- * next save so nothing is lost and nothing is retried in a loop.
+ * are taken from the queue. Files a deploy would not publish are dropped, and
+ * a save of only those leaves a held save waiting; a file over the per-file
+ * limit refuses the whole save, which is held unchanged until the next save so
+ * nothing is lost and nothing is retried in a loop. `inPreview` is the local
+ * paths the preview holds: only those can be deleted from it.
  */
-export function planPreviewSave(cwd: string, queue: PreviewSaveQueue, handlers: ReadonlySet<string> = new Set()):
+export function planPreviewSave(cwd: string, queue: PreviewSaveQueue, inPreview: ReadonlySet<string>):
   | { action: 'none' }
   | { action: 'refuse'; message: string }
   | { action: 'send'; upload: string[]; deleted: string[] } {
+  if (!queue.pendingChanged.size && !queue.pendingDeleted.size) return { action: 'none' };
   const changed = [...new Set([...queue.heldChanged, ...queue.pendingChanged])].filter((rel) => !queue.pendingDeleted.has(rel));
   const deleted = [...new Set([...queue.heldDeleted, ...queue.pendingDeleted])].filter((rel) => !queue.pendingChanged.has(rel));
-  queue.pendingChanged.clear(); queue.pendingDeleted.clear(); queue.heldChanged.clear(); queue.heldDeleted.clear();
-  if (!changed.length && !deleted.length) return { action: 'none' };
-  const checked = previewBatchCheck(cwd, changed);
-  // Check against untouched handlers too. A refused addition never reached the
-  // preview, so removing it must not delete the original handler.
-  const nextHandlers = new Set(handlers);
-  for (const path of deleted) nextHandlers.delete(path);
-  for (const path of checked.upload) if (classifyKey(path).kind === 'function') nextHandlers.add(path);
-  const collision = handlerCollision(nextHandlers);
-  if (checked.oversize.length || collision) {
+  const refuse = (message: string) => {
+    queue.pendingChanged.clear(); queue.pendingDeleted.clear(); queue.heldChanged.clear(); queue.heldDeleted.clear();
     for (const rel of changed) queue.heldChanged.add(rel);
     for (const rel of deleted) queue.heldDeleted.add(rel);
-    return { action: 'refuse', message: collision
-      ? `Preview unchanged. ${collision} Save again to send the held changes.`
-      : previewOversizeRefusal(checked.oversize) };
+    return { action: 'refuse' as const, message };
+  };
+  let checked: ReturnType<typeof previewBatchCheck>;
+  try {
+    checked = previewBatchCheck(cwd, changed);
+  } catch (err) {
+    return refuse(`Preview unchanged. ${err instanceof Error ? err.message : String(err)} Save again to send the held changes.`);
   }
-  const removed = deleted.filter(path => classifyKey(path).kind !== 'function' || handlers.has(path));
-  return { action: 'send', upload: checked.upload, deleted: removed };
+  const sendable = new Set([...checked.upload, ...checked.oversize.map((entry) => entry.path)]);
+  const counts = [...queue.pendingChanged].some((rel) => sendable.has(rel))
+    || [...queue.pendingDeleted].some((rel) => inPreview.has(rel) || queue.heldChanged.has(rel));
+  if (!counts) {
+    queue.pendingChanged.clear(); queue.pendingDeleted.clear();
+    return { action: 'none' };
+  }
+  // Check against untouched handlers too. A refused addition never reached the
+  // preview, so removing it must not delete the original handler.
+  const next = new Set(inPreview);
+  for (const path of deleted) next.delete(path);
+  for (const path of checked.upload) next.add(path);
+  const collision = handlerCollision(next);
+  if (checked.oversize.length || collision) {
+    return refuse(collision
+      ? `Preview unchanged. ${collision} Save again to send the held changes.`
+      : previewOversizeRefusal(checked.oversize));
+  }
+  queue.pendingChanged.clear(); queue.pendingDeleted.clear(); queue.heldChanged.clear(); queue.heldDeleted.clear();
+  const removed = deleted.filter((path) => inPreview.has(path));
+  return checked.upload.length || removed.length ? { action: 'send', upload: checked.upload, deleted: removed } : { action: 'none' };
 }
 
 async function deployBatch(

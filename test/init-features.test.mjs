@@ -290,6 +290,11 @@ test('social sign-in carries the provider to /auth/callback, so GitHub and Disco
     // With no provider configured the card has no providers slot, so no "or use email" divider.
     const signIn = starter.read('src/pages/SignInPage.tsx');
     assert.match(signIn, /providers=\{SIGN_IN_PROVIDERS\.length > 0 \? <ProviderButtons providers=\{SIGN_IN_PROVIDERS\} signIn=\{providers\} \/> : undefined\}/, `${ui}: providers slot only when configured`);
+    // The provider's page says "continue to Somewhere", so the buttons say it first. Email-only renders none of this.
+    const buttons = starter.read('src/ui/ProviderButtons.tsx');
+    assert.equal(buttons.split('Login powered by Somewhere').length - 1, 1, `${ui}: one attribution line`);
+    assert.match(buttons, /if \(providers\.length === 0\) return null;/, `${ui}: nothing without a provider`);
+    assert.match(buttons, /onClick=\{\(\) => void signIn\.start\(provider\)\}/, `${ui}: a tap goes straight to the provider`);
   }
 });
 

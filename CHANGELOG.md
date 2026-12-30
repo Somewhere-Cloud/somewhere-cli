@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.254
+
+- New sign-in starters show "Login powered by Somewhere" under the Google, GitHub and Discord buttons, because the provider's own page names Somewhere. Email-only sign-in shows nothing extra. Existing apps are unchanged.
+
 ## 0.38.253
 
 - `somewhere cron list` and `cron runs` say when a schedule is stopped because the account used its background runs for the month, and the day it starts again. `cron list` for one app shows the plan's monthly background runs, and saving a schedule that would use more than all of them prints a warning. `cron runs --wait-next` stops waiting with `BACKGROUND_RUN_LIMIT_REACHED`.

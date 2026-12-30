@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.255
+
+- In new sign-in starters, the Google, GitHub and Discord buttons work again when someone presses Back from the provider. Before, a browser that restored the page from memory could leave them disabled until a reload.
+- When someone declines at the provider, the starter's callback page says sign-in was cancelled and nothing was changed. Any other provider error shows its code. Existing apps are unchanged.
+
 ## 0.38.254
 
 - New sign-in starters show "Login powered by Somewhere" under the Google, GitHub and Discord buttons, because the provider's own page names Somewhere. Email-only sign-in shows nothing extra. Existing apps are unchanged.

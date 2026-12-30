@@ -190,7 +190,7 @@ export interface ProviderSignIn {
 }
 `;
 
-const PROVIDER_SIGN_IN_HOOK = `import { useState } from 'react';
+const PROVIDER_SIGN_IN_HOOK = `import { useEffect, useState } from 'react';
 import type { ProviderSignIn, SignInProvider } from '../../types/auth';
 import { getAuth, authErrorMessage } from '../services/auth';
 
@@ -209,6 +209,13 @@ function signInUrl(provider: SignInProvider, redirectUri: string): Promise<strin
 export function useProviderSignIn(): ProviderSignIn {
   const [pending, setPending] = useState<SignInProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Back from the provider can bring this page out of the browser's memory
+  // exactly as it was left, still pending. The person is here again: let them choose.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) setPending(null); };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
   return {
     pending,
     error,
@@ -243,18 +250,37 @@ function callbackProvider(search: string): SignInProvider | undefined {
   return PROVIDERS.find((provider) => provider === value);
 }
 
+// ?error= comes back instead of ?code= when there is nothing to exchange.
+// access_denied means the person declined. Any other code is a real failure,
+// shown so it can be reported; one that is not a plain code is not repeated.
+function callbackFailure(search: string): { title: string; detail: string } | null {
+  const error = new URLSearchParams(search).get('error');
+  if (!error) return null;
+  if (error === 'access_denied') return { title: 'Sign-in was cancelled', detail: 'Nothing was changed.' };
+  const code = /^[a-z0-9_]{1,64}$/i.test(error) ? error : 'unknown_error';
+  return { title: "Sign-in didn't complete", detail: 'Try again. If it keeps happening, report this error code: ' + code };
+}
+
+function SignInStopped({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="panel unavailable" role="alert">
+      <p className="panel__title">{title}</p>
+      <p className="muted">{detail}</p>
+      <LinkButton link={linkTo(ROUTES.home)} variant="primary">Back to sign in</LinkButton>
+    </div>
+  );
+}
+
 export function AuthCallbackPage() {
   const [error, setError] = useState<string | null>(null);
+  const failure = callbackFailure(window.location.search);
+  if (failure) return <main className="loading"><SignInStopped {...failure} /></main>;
   const provider = callbackProvider(window.location.search);
   return (
     <main className="loading">
       <AuthCallback provider={provider} onDone={() => window.location.replace(ROUTES.home)} onError={setError}>
         {error ? (
-          <div className="panel unavailable" role="alert">
-            <p className="panel__title">Sign-in didn't complete</p>
-            <p className="muted">{error}</p>
-            <LinkButton link={linkTo(ROUTES.home)} variant="primary">Back to sign in</LinkButton>
-          </div>
+          <SignInStopped title="Sign-in didn't complete" detail={error} />
         ) : (
           <>
             <span className="spinner" aria-hidden="true" />

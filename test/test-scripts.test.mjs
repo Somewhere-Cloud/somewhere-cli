@@ -40,6 +40,30 @@ test('somewhere test with no specs runs every tests/*.mjs and *.cjs script and r
   assert.equal(passing.at(-1), 'PASSED: 2 scripts');
 });
 
+test('after a preview run the next step names preview, never deploy, and the rerun stays on the preview', async () => {
+  const cli = 'npx @somewhere-cloud/cli';
+  const previewEnv = { ...process.env, SOMEWHERE_TEST_PREVIEW: '1' };
+  const next = async (files, env) => {
+    const root = project(files);
+    const lines = describeScriptResults(await runScripts(root, listScripts(root, []), [], env));
+    return lines.find((line) => line.startsWith('Next: '));
+  };
+  const onPreview = `Next: fix what each FAIL line names, run ${cli} preview, then ${cli} test --preview --failed to rerun each script that failed.`;
+  const onLive = `Next: fix what each FAIL line names, run ${cli} deploy, then ${cli} test --failed to rerun each script that failed.`;
+  const fails = "console.log('FAIL the note is saved'); process.exit(1);\n";
+  // What a script using either kit hands over; `preview` says what it tested.
+  const says = (preview, checks) => `require('node:fs').writeFileSync(process.env.SW_TEST_REPORT, ${JSON.stringify(JSON.stringify({ from: 'x', leftBehind: [], preview, checks }))}); process.exitCode = ${checks.length ? 1 : 0};\n`;
+  const failed = [{ name: 'the note is saved', ok: false, error: 'HTTP 500' }];
+
+  assert.equal(await next({ 'tests/a.mjs': fails }, previewEnv), onPreview, 'started with --preview');
+  assert.equal(await next({ 'tests/a.cjs': says(true, failed) }, process.env), onPreview, 'the script chose its preview itself');
+  assert.equal(await next({ 'tests/a.cjs': says(false, failed) }, previewEnv), onLive, 'the script says it tested the live app');
+  assert.equal(await next({ 'tests/a.mjs': fails }, process.env), onLive);
+  assert.equal(await next({ 'tests/a.cjs': says(true, []) }, process.env), `Next: fix the error in the script's output, then run ${cli} test --preview again.`);
+  assert.equal(await next({ 'tests/a.mjs': "console.error('icudtl.dat not found'); process.exit(1);\n" }, previewEnv),
+    `Next: give the browser access as the FAIL line says, then run ${cli} test --preview again.`);
+});
+
 test('somewhere test --json over scripts prints one JSON line with the listed fields', () => {
   const root = project({
     '.somewhere.json': JSON.stringify({ project_id: 'proj_tj', name: 'tj', subdomain: 'tj' }),

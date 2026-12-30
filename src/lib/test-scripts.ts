@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { describeReport, TEST_COMMAND, type Leftover, type ReportCheck } from './test-report.js';
+import { describeReport, TEST_COMMAND, testCommand, type Leftover, type ReportCheck } from './test-report.js';
 import { readHandOver } from './test-left-behind.js';
 import { dirname, join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { testImportEnv } from './test-run.js';
+import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 import { cliConfigDir } from './config.js';
 
 // `somewhere test <file>` (and --failed) for a project with no tests/**/*.spec.ts: run each named tests/*.mjs or
@@ -12,7 +13,7 @@ import { cliConfigDir } from './config.js';
 // project's Playwright and a browser it can launch, and report each script's result. A script is its own test:
 // its exit code is the verdict.
 
-export interface ScriptResult { script: string; ok: boolean; exitCode: number; ms: number; reason: string | null; checks?: ReportCheck[]; resultFile?: string | null; leftBehind?: Leftover[]; browserCrashed?: boolean }
+export interface ScriptResult { script: string; ok: boolean; exitCode: number; ms: number; reason: string | null; checks?: ReportCheck[]; resultFile?: string | null; leftBehind?: Leftover[]; browserCrashed?: boolean; preview?: boolean }
 
 /** Chromium's own words when it cannot read its files (seen on macOS when the volume it is on is refused). */
 const BROWSER_CRASH = /icudtl\.dat not found|GPU process isn't usable/;
@@ -131,7 +132,9 @@ export async function runScripts(root: string, scripts: string[], extraArgs: str
     rmSync(handOver, { force: true });
     results.push({ script, ok: exitCode === 0, exitCode, ms: Math.round(performance.now() - started),
       reason: exitCode === 0 ? null : browserCrashed ? BROWSER_CRASH_REASON : failureReason(output),
-      checks: report.checks, resultFile: report.resultFile ?? null, leftBehind: report.leftBehind, ...(browserCrashed ? { browserCrashed } : {}) });
+      checks: report.checks, resultFile: report.resultFile ?? null, leftBehind: report.leftBehind, ...(browserCrashed ? { browserCrashed } : {}),
+      // What the script says it tested; one that stopped before saying so tested what it was started for.
+      ...(report.preview ?? env[TEST_PREVIEW_ENV] === '1' ? { preview: true } : {}) });
   }
   return results;
 }
@@ -145,12 +148,12 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
     // A script that failed after reporting only passes (it crashed after finish) still fails, by its own name;
     // so does one whose browser could not start, whatever its checks said.
     const crashed = !result.ok && (result.browserCrashed || !checks.some((check) => !check.ok));
-    return { script: result.script, resultFile: result.resultFile ?? null, counted: result.checks !== undefined, leftBehind: result.leftBehind,
+    return { script: result.script, preview: result.preview, resultFile: result.resultFile ?? null, counted: result.checks !== undefined, leftBehind: result.leftBehind,
       checks: crashed ? [{ name: result.script, ok: false, error: result.reason ?? `exit ${result.exitCode}` }, ...checks] : checks };
   }), options);
   // Nothing in the app needs a redeploy when the browser itself could not start.
   return results.some((result) => result.browserCrashed)
-    ? lines.map((line) => (line.startsWith('Next: ') ? `Next: give the browser access as the FAIL line says, then run ${TEST_COMMAND} again.` : line))
+    ? lines.map((line) => (line.startsWith('Next: ') ? `Next: give the browser access as the FAIL line says, then run ${testCommand(results.every((result) => result.preview))} again.` : line))
     : lines;
 }
 

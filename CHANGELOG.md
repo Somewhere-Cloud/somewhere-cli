@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.262
+
+- After a failed test script on a preview, the next step names `preview` and reruns with `test --preview --failed`. Before, it said to run `deploy`, which publishes to production, and its rerun tested the live app.
+- A compile error in `somewhere preview` no longer says to redeploy. It says the preview was not updated and to run `somewhere preview` again.
+
 ## 0.38.261
 
 - `somewhere preview --watch` sends what was saved, added or deleted while its first sync was running, and only then says it is watching. Before, such a change stayed out of the preview, with no message, until the file was saved again.

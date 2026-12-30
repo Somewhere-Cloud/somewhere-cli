@@ -388,12 +388,12 @@ export class AppTest {
     const reported: ReportCheck[] = this.checks.map(({ ms, ...check }) => ({ ...check,
       ...(check.error ? { error: scrub(check.error) } : {}) }));
     const resultFile = relative(this.root, this.resultsPath);
-    const handedOver = handOver({ from: this.resultsPath, checks: reported, resultFile, leftBehind });
+    const handedOver = handOver({ from: this.resultsPath, checks: reported, resultFile, leftBehind, preview });
     // A Playwright worker's runner reads only what was left behind; the checks are still printed there.
     if (!handedOver || process.env.TEST_WORKER_INDEX !== undefined) {
       const verbose = process.argv.includes('--verbose') || process.env.SW_TEST_VERBOSE === '1';
       const script = process.argv[1] ? relative(this.root, resolve(process.argv[1])) : 'this script';
-      process.stdout.write(describeReport([{ script, checks: reported, resultFile, leftBehind }], { verbose }).join('\n') + '\n');
+      process.stdout.write(describeReport([{ script, preview, checks: reported, resultFile, leftBehind }], { verbose }).join('\n') + '\n');
     }
     // After the version changed there is no same version to rerun on.
     if (live !== this.release) {

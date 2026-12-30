@@ -538,7 +538,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       const rows = rowsLeftToPreview ? ` ${PREVIEW_ROWS_STAY}` : !routeWrites ? '' : control ? ' Rows your app\'s routes created stay in the preview and go with it.'
         : ' If your test did not delete them, rows your app\'s routes created stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
       console.log(`${results.passed} passed, ${results.failed} failed. ${left.length ? unconfirmed(left) + goesWithPreview(left) : 'Test users deleted.'}${rows}`);
-      handOver({ from: reportKey, leftBehind: left });
+      handOver({ from: reportKey, leftBehind: left, preview });
       // The checks decide; a leftover is said above. Another app's failure in this script stays a failure.
       process.exitCode = results.failed ? 1 : process.exitCode ?? 0;
       endFinishedScript('app.done()');

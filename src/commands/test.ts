@@ -93,7 +93,7 @@ export function registerTest(program: Command): void {
         if (results.length) recordScriptResults(root, results, Boolean(opts.failed));
         mark('cli:exit');
         const failed = results.filter((result) => !result.ok).length;
-        if (opts.json) printJsonLine({ passed: results.length - failed, failed, scripts: results });
+        if (opts.json) printJsonLine({ passed: results.length - failed, failed, scripts: results.map(({ preview: _preview, ...result }) => result) });
         else process.stdout.write('\n' + describeScriptResults(results, { verbose: Boolean(opts.verbose) }).join('\n') + '\n');
         process.exitCode = failed || !results.length ? 1 : 0;
         return;

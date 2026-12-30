@@ -1262,7 +1262,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
     initialWarnings = res.warnings ?? [];
   } catch (err) {
     spinner?.fail('Initial sync failed');
-    if (!(isBuildError(err) && renderBuildError(err, cwd))) {
+    if (!(isBuildError(err) && renderBuildError(err, cwd, `The preview was not updated. Fix the error, then run \`${cliInvocation()} preview\` again.`))) {
       error(err instanceof Error ? err.message : String(err), err);
     }
     const code = typedErrorCode(err);
@@ -1644,7 +1644,7 @@ async function deployBatch(
     process.stdout.write('\r\x1b[K');
     if (isBuildError(err)) {
       console.log(`${dim(stamp())} ${label} ${red('✗ compile failed')} ${dim(`(${secs}s)`)} ${yellow(buildErrorSummary(err))}`);
-      renderBuildError(err, cwd);
+      renderBuildError(err, cwd, 'The preview was not updated.');
       info(dim('Your last working preview is still up. Fix and save again.'));
       return null;
     }

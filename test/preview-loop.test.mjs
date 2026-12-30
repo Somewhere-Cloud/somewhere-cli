@@ -101,7 +101,8 @@ async function fakePlatform({ checkNoticeOverlap = false, projectAnswer } = {}) 
         return json(res, { jsonrpc: '2.0', id: body.id, result: {} });
       }
       if (req.method === 'POST' && url.pathname === '/v1/deploy' && body.preview) {
-        state.onSync?.(body);
+        const refusal = state.onSync?.(body);
+        if (refusal) return json(res, refusal, 400);
         const session = body.preview_session_id;
         const existing = state.previews.get(session);
         if (body.expected_preview_id === null) {
@@ -422,6 +423,8 @@ test('a file saved while preview --once is sending is recorded as sent, named by
     const tested = await run(['test', '--preview', 'tests/check.mjs'], dir, env);
     assert.notEqual(tested.status, 0, tested.all);
     assert.match(tested.all, /This folder has changes its preview does not have \(api\/hello\.ts, index\.html, public\/dot\.png\)/);
+    assert.match(tested.all, /Next: fix what each FAIL line names, run npx @somewhere-cloud\/cli preview, then npx @somewhere-cloud\/cli test --preview --failed/);
+    assert.doesNotMatch(tested.all, /cli deploy/);
 
     const promoted = await run(['promote', session, previewId, '--yes'], dir, env);
     assert.match(promoted.all, /This folder now starts from v2/);
@@ -465,6 +468,21 @@ function startWatch(platform, home, dir, answer = () => undefined) {
 }
 const refused = { ok: false, error: { code: 'INVALID_REQUEST', message: 'refused' } };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a compile error in a preview says the preview was not updated, and never to deploy', async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  try {
+    platform.state.onSync = () => ({ ok: false, error: 'BUILD_ERROR', message: 'Build failed', data: { file: 'index.html', line: 1, column: 1, error: 'Unexpected token' } });
+    const result = await run(['preview', '--once'], dir, platform.env(home));
+    assert.equal(result.status, 1, result.all);
+    assert.match(result.all, /Build failed/);
+    assert.match(result.all, /The preview was not updated\. Fix the error, then run `somewhere preview` again\./);
+    assert.doesNotMatch(result.all, /deploy/i);
+  } finally {
+    await platform.close();
+  }
+});
 
 test('preview --watch records each save as sent, also when the file is saved again while it is sending', { skip: process.platform === 'win32' }, async () => {
   const platform = await fakePlatform();

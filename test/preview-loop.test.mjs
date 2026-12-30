@@ -34,7 +34,7 @@ function run(args, cwd, env) {
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
 /** A fake platform holding one live release and its open previews. */
-async function fakePlatform({ checkNoticeOverlap = false } = {}) {
+async function fakePlatform({ checkNoticeOverlap = false, projectAnswer } = {}) {
   let releaseProjectRead;
   let noticesOverlappedProject = false;
   const state = {
@@ -70,6 +70,7 @@ async function fakePlatform({ checkNoticeOverlap = false } = {}) {
       const url = new URL(req.url, 'http://local');
       const body = raw ? JSON.parse(raw) : null;
       state.requests.push({ method: req.method, path: url.pathname, body });
+      if (req.method === 'GET' && url.pathname.startsWith('/v1/projects/') && !url.pathname.endsWith('/notices') && projectAnswer) return json(res, projectAnswer[1], projectAnswer[0]);
       if (req.method === 'GET' && url.pathname === `/v1/projects/${PROJECT}`) {
         if (!checkNoticeOverlap || noticesOverlappedProject) return json(res, { ok: true, data: { cloud_dev_allowed: true } });
         const reply = () => json(res, { ok: true, data: { cloud_dev_allowed: true } });
@@ -250,6 +251,45 @@ test('a stale folder base is refused before any upload, naming somewhere pull', 
     assert.match(result.all, /Production changed since this folder was last pulled or deployed/);
     assert.match(result.all, /somewhere pull/);
     assert.equal(previewDeploys(platform.state).length, 0, 'nothing uploaded');
+  } finally {
+    await platform.close();
+  }
+});
+
+test('a linked folder uploads no preview until --project is confirmed to be the linked project', async () => {
+  for (const [answer, says] of [
+    [[503, { ok: false, error: 'AUTHORITY_UNAVAILABLE', message: 'Try again.' }], /Try again\. Nothing was uploaded\. This folder is linked to project loop-project.*without --project/],
+    [[200, { ok: true, data: { cloud_dev_allowed: true } }], /could not classify.*Nothing was uploaded\./],
+    [[200, { ok: true, data: { id: 'other-project', cloud_dev_allowed: true } }], /names a different project \(other-project\)\. Nothing was uploaded and no preview was opened\./],
+  ]) {
+    const platform = await fakePlatform({ projectAnswer: answer });
+    const { home, dir } = folder();
+    // Even a preview this folder already has open is not continued for an unconfirmed target.
+    platform.state.previews.set('draft_open', { previewId: 'rel_prev_open', base: 'rel_live_1', created: Date.now() });
+    mkdirSync(join(dir, '.somewhere'), { recursive: true });
+    writeFileSync(join(dir, '.somewhere', 'preview.json'), JSON.stringify({ project_id: PROJECT, preview_session_id: 'draft_open', preview_id: 'rel_prev_open', base_release_id: 'rel_live_1', files: {} }));
+    const link = readFileSync(join(dir, '.somewhere.json'), 'utf8');
+    try {
+      const result = await run(['preview', '--project', PROJECT, '--once', '--publish-first', '--json'], dir, platform.env(home));
+      assert.equal(result.status, 1, result.all);
+      assert.match(JSON.parse(result.stdout).message, says);
+      assert.deepEqual(platform.state.requests.filter((r) => r.method !== 'GET'), [], 'only reads reached the platform');
+      assert.equal(readFileSync(join(dir, '.somewhere.json'), 'utf8'), link);
+    } finally {
+      await platform.close();
+    }
+  }
+});
+
+test('--project naming the linked project by its slug previews it with this folder\'s own base', async () => {
+  const platform = await fakePlatform({ projectAnswer: [200, { ok: true, data: { id: PROJECT, cloud_dev_allowed: true } }] });
+  const { home, dir } = folder();
+  try {
+    const result = await run(['preview', '--project', 'loop', '--once'], dir, platform.env(home));
+    assert.equal(result.status, 0, result.all);
+    const [sent] = previewDeploys(platform.state);
+    assert.equal(sent.body.project_id, PROJECT);
+    assert.equal(sent.body.base_release_id, 'rel_live_1');
   } finally {
     await platform.close();
   }

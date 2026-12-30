@@ -164,7 +164,8 @@ async function runTypedPreviewRefusal({ projectData, statusData, expected, sourc
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   try {
-    const result = await run(['preview', '--project', 'preview-project', '--json'], source, {
+    // A linked folder names its project by its link; --project there needs a confirmed lookup (preview-loop tests).
+    const result = await run(['preview', ...(sourceBase === undefined ? ['--project', 'preview-project'] : []), '--json'], source, {
       HOME: home, SOMEWHERE_CONFIG_DIR: `${home}/.somewhere`,
       USERPROFILE: home,
       SOMEWHERE_API_URL: `http://127.0.0.1:${port}/v1`,

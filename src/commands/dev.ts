@@ -1,4 +1,5 @@
 import { cliInvocation } from '../lib/cli-invocation.js';
+import { shellQuote } from '../lib/next-actions.js';
 import { Command } from 'commander';
 import { startFrontendDev } from '../lib/frontend-dev.js';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +16,7 @@ import { IGNORE, classifyInto, classifyKey, collectFiles, handlerCollision, over
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
+import { readConfirmedProject, reportUnconfirmedTarget } from '../lib/linked-target.js';
 import { showProjectNotices } from '../lib/project-notices.js';
 import { getDeployedProjectServingUrl } from '../lib/project-urls.js';
 import { callPlatformTool } from '../lib/platform-tools.js';
@@ -977,6 +979,17 @@ async function reportCloudDevUnavailable(client: ApiClient, json?: boolean): Pro
   process.exitCode = 1;
 }
 
+/** `preview --project <ref>` named a project other than the one this folder is linked to. */
+export function formatLinkedPreviewMismatch(linkedProjectId: string, ref: string, resolvedProjectId: string): string {
+  return [
+    `This folder is linked to project ${linkedProjectId} (in .somewhere.json), but --project ${ref} names a different project (${resolvedProjectId}). Nothing was uploaded and no preview was opened.`,
+    '',
+    'Next steps:',
+    `  Preview this folder's linked project: run \`${cliInvocation()} preview\` (no --project).`,
+    `  Work on ${ref}: run \`${cliInvocation()} pull ${shellQuote(ref)} --out <fresh-folder>\`, re-apply your changes there, then run \`${cliInvocation()} preview\`.`,
+  ].join('\n');
+}
+
 async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; json?: boolean; once?: boolean; new?: boolean }) {
   const token = getToken();
   const client = new ApiClient(token);
@@ -999,9 +1012,28 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   const login = loadConfig();
   // Near expiry, a read can rotate the shared refresh token.
   const parallelReads = !login?.refresh_token || Date.parse(login.access_expires_at ?? '') - Date.now() > 120_000;
-  const projectRead = client.call<{ cloud_dev_allowed?: boolean }>('GET', `/projects/${encodeURIComponent(projectId)}`).catch(() => null);
+  // In a linked folder an explicit --project is confirmed against the link before anything is uploaded, as in `deploy`.
+  const linkedProjectId = opts.project ? loadProjectConfig(cwd)?.project_id : undefined;
+  type PreviewProject = { id?: string; cloud_dev_allowed?: boolean };
+  const projectRead: Promise<PreviewProject | null> = linkedProjectId
+    ? readConfirmedProject<PreviewProject>(client, projectId)
+    : client.call<PreviewProject>('GET', `/projects/${encodeURIComponent(projectId)}`).catch(() => null);
   const earlyNotices = parallelReads ? showProjectNotices(client, projectId) : undefined;
-  const project = await projectRead;
+  let project: PreviewProject | null;
+  try {
+    project = await projectRead;
+  } catch (err) {
+    reportUnconfirmedTarget(err, 'preview', linkedProjectId!, projectId, opts.json === true);
+    process.exit(1);
+  }
+  if (linkedProjectId && project?.id) {
+    if (project.id !== linkedProjectId) {
+      error(formatLinkedPreviewMismatch(linkedProjectId, projectId, project.id));
+      process.exit(1);
+    }
+    // The ref may have been the linked project's slug: this folder's own base and preview are recorded under its id.
+    projectId = project.id;
+  }
   const previewAllowed = typeof project?.cloud_dev_allowed === 'boolean' ? project.cloud_dev_allowed : null;
   if (previewAllowed === false) {
     await reportCloudDevUnavailable(client, opts.json);

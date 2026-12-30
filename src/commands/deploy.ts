@@ -21,6 +21,7 @@ import { basename, resolve } from 'node:path';
 import prompts from 'prompts';
 import ora, { type Ora } from '../lib/spinner.js';
 import { ApiClient, CliApiError, formatErrorReference, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
+import { readConfirmedProject, reportUnconfirmedTarget } from '../lib/linked-target.js';
 import { awaitPostLiveRender, POST_LIVE_RENDER_STILL_RUNNING, type PostLiveRenderRecord } from '../lib/post-live-render.js';
 import { formatLiveRefusalMessage, formatPublicationStillFinishing, liveRefusal, liveRefusalHeadline, publicationStillFinishing } from '../lib/live-refusal.js';
 import { isBuildError, renderBuildError } from '../lib/build-errors.js';
@@ -539,9 +540,12 @@ export function formatExplicitProjectBaseRequiredExplanation(ref: string): strin
 const CANONICAL_PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Resolve an explicit `--project <ref>` (uuid, slug or subdomain) to its
- *  canonical project id, or null when the ref cannot be resolved (the deploy
- *  itself then names the real error). Read-only. */
-export async function resolveExplicitProjectId(client: ApiClient, ref: string): Promise<string | null> {
+ *  canonical project id. Read-only. From an unlinked folder a ref that cannot
+ *  be resolved is null (the deploy itself then names the real error). From a
+ *  linked folder it throws: the link cannot be compared, so nothing may be
+ *  uploaded. */
+export async function resolveExplicitProjectId(client: ApiClient, ref: string, linked: boolean): Promise<string | null> {
+  if (linked) return (await readConfirmedProject(client, ref)).id;
   try {
     const project = await client.call<{ id?: unknown }>('GET', `/projects/${encodeURIComponent(ref)}`);
     return typeof project?.id === 'string' && project.id ? project.id : null;
@@ -1181,13 +1185,18 @@ export function registerDeploy(program: Command) {
         && lastDeploy && localBase?.release_id && localBase.project_id === projectId
         && lastDeploy.release_id === localBase.release_id
         && lastDeploy.last_deployed_version === localBase.raw_full_deploy_version;
-      const stopPrestart = projectId && !opts.dryRun && !storedConfig?.claim_access && !deferPrestart
+      const startPrestart = (): (() => void) => projectId && !opts.dryRun && !storedConfig?.claim_access && !deferPrestart
         ? startDeployPrestart(client, projectId) : () => undefined;
+      // A linked folder sends nothing to a --project target before the target is confirmed below.
+      const confirmTargetFirst = Boolean(opts.project && linkedProjectEntry && !besideRealLogin);
+      let stopPrestart = confirmTargetFirst ? () => undefined : startPrestart();
 
       // An explicit --project is bound to the VERIFIED current project before
       // anything is uploaded (founder 2026-10-23). A folder linked to a different
-      // project is refused, never silently redirected. An unresolvable ref falls
-      // through to the deploy itself, which names the real error.
+      // project is refused, never silently redirected, and so is a linked folder
+      // whose target cannot be confirmed; --force skips neither. From an unlinked
+      // folder an unresolvable ref falls through to the deploy itself, which
+      // names the real error.
       let explicitProjectId: string | null = null;
       // The live-base read below depends only on the canonical project id. When the ref already IS one and this folder
       // records no base for it, the read starts beside the resolve; its result is used only if the resolve confirms
@@ -1198,7 +1207,12 @@ export function registerDeploy(program: Command) {
         ? { projectId, read: readExplicitProjectLiveBase(client, projectId) }
         : null;
       if (opts.project && projectId && !besideRealLogin) {
-        explicitProjectId = await resolveExplicitProjectId(client, projectId);
+        try {
+          explicitProjectId = await resolveExplicitProjectId(client, projectId, Boolean(linkedProjectEntry));
+        } catch (err) {
+          reportUnconfirmedTarget(err, 'deploy', linkedProjectEntry!.config.project_id, projectId, Boolean(opts.json));
+          process.exit(1);
+        }
         if (explicitProjectId) {
           if (linkedProjectEntry && linkedProjectEntry.config.project_id !== explicitProjectId) {
             error(formatLinkedProjectMismatchExplanation(linkedProjectEntry.config.project_id, projectId, explicitProjectId));
@@ -1212,6 +1226,7 @@ export function registerDeploy(program: Command) {
           projectId = explicitProjectId;
         }
       }
+      if (confirmTargetFirst) stopPrestart = startPrestart();
 
       if (tempSession && projectId && !opts.dryRun) {
         if (besideRealLogin) {

@@ -3,6 +3,7 @@
 ## 0.38.258
 
 - `somewhere browser --fill` and `--select` keep an attribute selector whole: `--fill '[data-testid=email]=a@b.co'` fills that field. Before, the selector was cut at its first `=`, so the text could go into a different field and the step still passed. When the selector and value cannot be told apart, the command stops before any browser opens and does not repeat what was typed.
+- In a folder linked to a project, `somewhere deploy --project <ref>` and `somewhere preview --project <ref>` stop before uploading anything when the platform cannot confirm which project `<ref>` is. They print the lookup's own error. `--force` does not skip this. `somewhere preview --project` also refuses a project other than the linked one, as `somewhere deploy` already did, and accepts the linked project's slug.
 
 ## 0.38.256
 

@@ -110,6 +110,16 @@ test('--project <uuid>: one prestart for the named project, before the upload', 
   });
 });
 
+test('a linked folder with --project: the prestart waits until the target is confirmed', async () => {
+  const f = fixture(); const srv = server();
+  await withServer(srv.handler, async (apiUrl) => {
+    const r = await run(['deploy', '--project', 'prestart-site', '--json'], { cwd: f.dir, env: env(f, apiUrl) });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(srv.prestarts, [{ project_id: UUID }], 'one prestart, for the confirmed id');
+    assert.deepEqual(srv.log.map((l) => l.req).slice(0, 2), ['GET /v1/projects/prestart-site', 'POST /v1/deploy/prestart']);
+  });
+});
+
 for (const outcome of ['404', '500']) {
   test(`a prestart answered ${outcome} (an older platform, or an error) changes nothing`, async () => {
     const f = fixture(); const srv = server({ prestart: outcome });

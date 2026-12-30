@@ -70,7 +70,7 @@ test('the signed-out helper names supported calls instead of throwing a TypeErro
   } finally { await stub.close(); }
 });
 
-test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() retries it before reporting success', async () => {
+test('a failed cleanup callback is named and does not fail the run; a second done() retries it', async () => {
   const stub = await platform();
   try {
     const { out } = await run(stub.base, `
@@ -82,7 +82,7 @@ test('a failed cleanup callback stays unconfirmed: exit 2, then a second done() 
       await app.done(); console.log('EXIT2', process.exitCode, 'CALLS', calls);
       await app.done(); console.log('EXIT3', process.exitCode, 'CALLS', calls);
       process.exitCode = 0;`);
-    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action \(Error: refused\)\.\nEXIT1 2/);
+    assert.match(out, /0 passed, 0 failed\. Could not confirm cleanup of offline action \(Error: refused\)\.\nEXIT1 0/);
     assert.match(out, /0 passed, 0 failed\. Test users deleted\.\nEXIT2 0 CALLS 2/);
     assert.match(out, /EXIT3 0 CALLS 2/, 'a confirmed step is not run again');
     assert.equal(stub.live.size, 0);
@@ -105,7 +105,7 @@ test('onCleanup(action) runs with a default label, and a call with no action is 
       app.onCleanup(async () => { throw new Error('refused'); });
       await app.done(); console.log('EXIT1', process.exitCode, 'CALLS', calls, refused);
       process.exitCode = 0;`);
-    assert.match(out, /Could not confirm cleanup of an onCleanup action with no label \(Error: refused\)\.\nEXIT1 2 CALLS 1 Use app\.onCleanup\(action\) or app\.onCleanup\(label, action\)/);
+    assert.match(out, /Could not confirm cleanup of an onCleanup action with no label \(Error: refused\)\.\nEXIT1 0 CALLS 1 Use app\.onCleanup\(action\) or app\.onCleanup\(label, action\)/);
     assert.doesNotMatch(out, /TypeError/);
   } finally { await stub.close(); }
 });
@@ -124,14 +124,15 @@ test('a partial deletion receipt still checks which identities remain', async ()
       await app.users('a', 'b');
       await app.done();
     `);
-    assert.equal(code, 2, out);
+    assert.equal(code, 0, out);
     assert.match(out, /Could not confirm cleanup of test user/);
+    assert.doesNotMatch(out, /goes with the preview/, 'a live app promises nothing about the leftover');
     assert.equal(stub.live.size, 1);
     assert.deepEqual(stub.seen.filter(call => call.path === '/v1/auth/test-users').map(call => call.method), ['POST', 'DELETE', 'GET']);
   } finally { await stub.close(); }
 });
 
-test('a callback that keeps failing never turns exit 2 into 0, and a failed check does not mask it', async () => {
+test('a failed check exits 1 with the leftover still named, however often done() runs', async () => {
   const stub = await platform();
   try {
     const { out } = await run(stub.base, `
@@ -142,8 +143,8 @@ test('a callback that keeps failing never turns exit 2 into 0, and a failed chec
       await app.done(); console.log('EXIT1', process.exitCode);
       await app.done(); console.log('EXIT2', process.exitCode);
       process.exitCode = 0;`);
-    assert.match(out, /EXIT1 2/);
-    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action \(Error: refused\)\.\nEXIT2 2/);
+    assert.match(out, /EXIT1 1/);
+    assert.match(out, /0 passed, 1 failed\. Could not confirm cleanup of stuck action \(Error: refused\)\.\nEXIT2 1/);
     assert.doesNotMatch(out, /Test users deleted/);
   } finally { await stub.close(); }
 });
@@ -161,8 +162,9 @@ test('a create whose answer was lost leaves cleanup unconfirmed even though no i
       await app.done(); console.log('EXIT2', process.exitCode);
       process.exitCode = 0;`);
     assert.match(out, /create request\(s\) whose answer was lost/);
-    assert.match(out, /EXIT1 2/);
-    assert.match(out, /EXIT2 2/);
+    // The failed check decides the exit code; the lost create stays named each time.
+    assert.match(out, /EXIT1 1/);
+    assert.match(out, /EXIT2 1/);
     assert.doesNotMatch(out, /Test users deleted/);
   } finally { await stub.close(); }
 });
@@ -560,7 +562,7 @@ test('a test user kept as a team\'s last owner leaves done() unconfirmed, naming
       await app.users('owner');
       await app.done();
     `);
-    assert.equal(code, 2, out);
+    assert.equal(code, 0, out);
     assert.match(out, /Could not confirm cleanup of test users 0000/);
     assert.match(out, /Run team with a guest/);
   } finally { await stub.close(); }

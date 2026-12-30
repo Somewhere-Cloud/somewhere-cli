@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, APIResponse, BrowserContext, Locator, Page, TestType, PlaywrightTestArgs, PlaywrightTestOptions, PlaywrightWorkerArgs, PlaywrightWorkerOptions } from '@playwright/test';
 import { fixtureTestTarget } from './test-target.js';
 import { ApiClient } from './client.js';
@@ -9,7 +10,9 @@ import { testingToken } from './claim-handoff.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE, buildStorageState, createTestIdentities, expiryOf, messagesAfter, testAccessNeedsRefresh, type IssuedIdentity, type InboxMessage } from './test-identities.js';
 import { diagnostics, rememberSecrets, scrub, scrubTestErrors, describeError, timed, titled } from './test-diagnostics.js';
 import { mark as timelineMark, markProcessStart, span, trackPage } from './test-timeline.js';
-import { forgetRecord } from './form-accounts.js';
+import { describeCallError, forgetRecord, wasRefused } from './form-accounts.js';
+import { handOver, leftBehindLines } from './test-left-behind.js';
+import type { Leftover } from './test-report.js';
 import { ready, signUp, signIn, signOut, verify, code as readCode, type FormHost, type FormControl, type Attempt, type Person, type FormSteps, type CodeSteps, type SignUpOptions, type SignInOptions, type FormAdapter } from './form-auth.js';
 import { openPreviewControl, openProductionControl, type TestControl } from './test-control.js';
 import { safeToScreenshot } from './screenshot-guard.js';
@@ -96,6 +99,12 @@ async function previewControlForWorker(): Promise<TestControl | null> {
   return openPreviewControl({ root: process.cwd(), projectId, expect: target });
 }
 
+/** Says what a test could not remove. It never fails the test: `somewhere test` repeats it after its summary; under
+ *  Playwright's own runner nothing would, so it is printed here. */
+function leaveBehind(info: TestInfo, left: Leftover[]): void {
+  if (left.length && !handOver({ from: randomUUID(), leftBehind: left })) for (const line of leftBehindLines(left, info.title)) process.stderr.write(scrub(line) + '\n');
+}
+
 function runner() {
   if (loaded) return loaded;
   const require = createRequire(join(process.cwd(), 'package.json'));
@@ -178,6 +187,8 @@ function runner() {
       }
       async function cleanup(): Promise<void> {
         const failures: string[] = [];
+        const left: Leftover[] = [];
+        const leave = (what: string, unconfirmed: boolean) => { left.push({ what, unconfirmed, goesWithPreview: false }); };
         for (const context of contexts) try {
           rememberSecrets(...(await context.cookies()).map(cookie => cookie.value));
           if (info.status !== info.expectedStatus && !diagnostics(info).screenshot) {
@@ -193,16 +204,19 @@ function runner() {
         // Contexts close while the exact ids are deleted. The DELETE answer names the ids it removed;
         // only when it does not name every one is the list read back to confirm.
         await Promise.all([
-          ...contexts.map(context => context.close().catch(() => { failures.push('Browser context cleanup failed'); })),
+          ...contexts.map(context => context.close().catch(() => { leave('a test browser context', true); })),
           ids.length ? (async () => {
+            let sent = false;
             try {
               const deleted = await timed(info, 'test-user deletion', () => client.call<{ ids?: string[] }>('DELETE', '/auth/test-users', { project_id: projectId, ids }));
+              sent = true;
               if (ids.every(id => deleted.ids?.includes(id))) return;
               const remaining = await timed(info, 'cleanup confirmation', () => client.call<{ identities: { id: string }[] }>('GET', '/auth/test-users', undefined, { project_id: projectId }));
-              if (remaining.identities.some(identity => ids.includes(identity.id))) failures.push('Test user cleanup unconfirmed');
-            } catch { failures.push('Test user cleanup unconfirmed; app rows remain'); }
+              for (const { id } of remaining.identities) if (ids.includes(id)) leave(`test user ${id} (still listed after its delete)`, false);
+            } catch (error) { leave(`test users ${ids.join(', ')} (${sent ? 'the delete was sent, but the list could not be read: ' : ''}${describeCallError(error)})`, sent || !wasRefused(error)); }
           })() : Promise.resolve(),
         ]);
+        leaveBehind(info, left);
         if (failures.length) throw new Error(failures.join('; '));
       }
     },
@@ -286,6 +300,7 @@ async function previewNewUser(control: TestControl, args: { browser: import('@pl
   } finally {
     while (inflight.size) await Promise.allSettled([...inflight]);
     const failures: string[] = [];
+    const left: Leftover[] = [];
     for (const context of contexts) {
       try { rememberSecrets(...(await context.cookies()).map((cookie) => cookie.value)); } catch { /* closed */ }
       const page = context.pages()[0];
@@ -294,11 +309,12 @@ async function previewNewUser(control: TestControl, args: { browser: import('@pl
         catch { failures.push('Failure screenshot capture failed'); }
       }
     }
-    await Promise.all(contexts.map((context) => context.close().catch(() => { failures.push('Browser context cleanup failed'); })));
+    await Promise.all(contexts.map((context) => context.close().catch(() => { left.push({ what: 'a test browser context', unconfirmed: true, goesWithPreview: false }); })));
     for (const id of ids) {
-      const refused = await timed(info, 'test-user deletion', () => control.deleteManagedUser!(id));
-      if (refused !== null) failures.push(`Preview test user cleanup unconfirmed (${refused})`);
+      const kept = await timed(info, 'test-user deletion', () => control.deleteManagedUser!(id));
+      if (kept) left.push({ what: `test user ${id} (${kept.why})`, unconfirmed: kept.unconfirmed, goesWithPreview: true });
     }
+    leaveBehind(info, left);
     if (failures.length) throw new Error(failures.join('; '));
   }
 }
@@ -514,6 +530,8 @@ class FormRun implements FormHost {
       } catch { failures.push('Failure screenshot capture failed'); }
     }
     // This test's accounts are deleted together by their exact ids, with the teams only they belong to.
+    const left: Leftover[] = [];
+    const leave = (what: string, unconfirmed: boolean) => { left.push({ what, unconfirmed, goesWithPreview: this.preview !== null }); };
     const withIds = this.attempts.filter(attempt => attempt.id);
     if (withIds.length) {
       const { control } = await this.control();
@@ -525,17 +543,23 @@ class FormRun implements FormHost {
           // Not a cleanup failure: there is nothing left to delete (the run fails for the closed preview itself).
           forgetRecord(attempt.record);
           (diagnostics(this.info).notes ??= []).push(`Dropped the cleanup record of ${attempt.email}: ${deletion.dropped.get(id)}.`);
-        } else failures.push(`Could not delete the form sign-up account ${attempt.email} (${deletion.kept.get(id) ?? 'not deleted'}); its record is kept and the next somewhere test retries`);
+        } else {
+          const why = deletion.kept.get(id) ?? 'not deleted';
+          // `somewhere test` tries this record once more after the tests and says what is left then.
+          if (process.env.SW_TEST_RESULTS) (diagnostics(this.info).notes ??= []).push(`Form sign-up account ${attempt.email} was not deleted yet (${why}); it is tried once more after the tests.`);
+          else leave(`form sign-up account ${attempt.email} (${why}); its record is kept and the next somewhere test retries`, deletion.unconfirmed.has(id));
+        }
       }
       if (deletion.teamsDeleted.length) (diagnostics(this.info).notes ??= []).push(`Deleted ${deletion.teamsDeleted.length} team(s) that only this test's sign-ups belonged to: ${deletion.teamsDeleted.map(team => `"${team.name}" (${team.id})`).join(', ')}.`);
     }
     for (const attempt of this.attempts.filter(attempt => !attempt.id)) {
       if (attempt.submitted && !attempt.refused) {
         // Never delete by address: the account may exist, but this run never learned its id.
-        failures.push(`A sign-up for ${attempt.email} was submitted but no account id came back, so nothing was deleted; if it exists, delete it from the project's users list`);
+        leave(`any account for ${attempt.email} (its sign-up was submitted but no account id came back, so nothing was deleted; if it exists, delete it from the project's users list)`, true);
       }
       forgetRecord(attempt.record);
     }
+    leaveBehind(this.info, left);
     if (failures.length) throw new Error(failures.join('; '));
   }
 }

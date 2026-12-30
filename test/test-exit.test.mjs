@@ -24,8 +24,8 @@ test('a finished script that holds nothing open exits at once, with no line', ()
 test('a finished script held open by what it opened gets one line and the kit\'s exit code', () => {
   const r = run("import { createServer } from 'node:net';\n"
     + "createServer().listen(0, '127.0.0.1');\n"
-    + "process.exitCode = 2; endFinishedScript('app.finish()'); console.log('summary');");
-  assert.equal(r.status, 2, r.stderr);
+    + "process.exitCode = 1; endFinishedScript('app.finish()'); console.log('summary');");
+  assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /^The test finished, but something the script opened is still open, .*Playwright browser.*before app\.finish\(\)\. Ending the process now\.\n$/);
   assert.ok(r.ms >= 1400 && r.ms < 10_000, `took ${r.ms} ms`);
 });

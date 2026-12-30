@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import { testAddressOrder } from './test-connectivity.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { describeReport, type CheckFailure, type ReportCheck } from './test-report.js';
+import { describeReport, type CheckFailure, type Leftover, type ReportCheck } from './test-report.js';
 import type { APIRequestContext, BrowserContext, LaunchOptions, Locator, Page } from '@playwright/test';
 import { loadProjectConfig } from './config.js';
 import type { TestTarget } from './test-target.js';
@@ -17,6 +17,7 @@ import { browserStoppedMessage, ready, signIn, signOut, signUp, verify, type Att
 import { rememberSecrets, scrub } from './test-diagnostics.js';
 import { span } from './test-timeline.js';
 import { endFinishedScript } from './test-exit.js';
+import { handOver } from './test-left-behind.js';
 
 // Helpers for an ordinary Node or Playwright script that tests a linked Somewhere app: no runner,
 // no fixtures, no config. The script owns its browser; this owns only the accounts it signs up
@@ -337,7 +338,8 @@ export class AppTest {
   }
 
   /** Confirm the release did not change, delete this script's sign-up accounts by exact id, write
-   *  the result once, print one summary, and set a non-zero exit code if anything failed or was skipped. */
+   *  the result once, print one summary, and set a non-zero exit code if a check failed or was skipped. An account
+   *  that could not be deleted is said beside the result, with the reason; it does not fail the checks. */
   async finish(): Promise<{ passed: number; failed: number; file: string }> {
     if (this.finished) throw new Error('finish() already ran');
     this.finished = true;
@@ -348,7 +350,8 @@ export class AppTest {
       error: preview
         ? (live ? `the preview was saved again during the script (${this.release} → ${live}); these results describe no single version` : `${ended || 'the preview could not be confirmed at the end'}; nothing ran against production`)
         : live ? `the live release changed from ${this.release} to ${live} during the script; these results describe no single release` : (ended || 'the live release could not be confirmed at the end') });
-    const cleanup: string[] = [];
+    const leftBehind: Leftover[] = [];
+    const leave = (what: string, unconfirmed: boolean) => { leftBehind.push({ what: scrub(what), unconfirmed, goesWithPreview: preview }); };
     // The script's accounts are deleted together by their exact ids, with the teams only they belong to.
     const withIds = this.host.attempts.filter(attempt => attempt.id);
     const notes: string[] = [];
@@ -358,18 +361,17 @@ export class AppTest {
         const id = attempt.id!;
         if (deletion.done.includes(id)) forgetRecord(attempt.record);
         else if (deletion.dropped.has(id)) { forgetRecord(attempt.record); notes.push(`dropped the cleanup record of ${attempt.email}: ${deletion.dropped.get(id)}`); }
-        else cleanup.push(`could not delete ${attempt.email} (${deletion.kept.get(id) ?? 'not deleted'}); its record is kept and the next run retries`);
+        else leave(`sign-up account ${attempt.email} (${deletion.kept.get(id) ?? 'not deleted'}); its record is kept and the next run retries`, deletion.unconfirmed.has(id));
       }
       if (deletion.teamsDeleted.length) notes.push(`deleted ${deletion.teamsDeleted.length} team(s) that only this script's sign-ups belonged to: ${deletion.teamsDeleted.map(team => `"${team.name}" (${team.id})`).join(', ')}`);
     }
     for (const attempt of this.host.attempts.filter(attempt => !attempt.id)) {
-      if (attempt.submitted && !attempt.refused) cleanup.push(`a sign-up for ${attempt.email} was submitted but returned no account id, so nothing was deleted`);
+      if (attempt.submitted && !attempt.refused) leave(`any account for ${attempt.email} (its sign-up was submitted but returned no account id, so nothing was deleted)`, true);
       forgetRecord(attempt.record);
     }
     for (const note of notes) process.stderr.write(note + '\n');
     await this.rememberPageSecrets();
     await this.control.close();
-    if (cleanup.length) this.checks.push({ name: 'cleanup of sign-up accounts', ok: false, ms: 0, error: cleanup.join('; ') });
     for (const check of this.checks) {
       if (!check.ok && !check.skipped && !check.failure) {
         check.failure = describeCheckFailure(check.error ?? '', check.name, check.name, this.origin);
@@ -379,19 +381,19 @@ export class AppTest {
     const failed = this.checks.filter(check => !check.ok && !check.skipped).length;
     mkdirSync(dirname(this.resultsPath), { recursive: true });
     writeFileSync(this.resultsPath, JSON.stringify({ identity: this.identity(), origin: this.origin, environment: this.control.environment, ...(preview ? { preview_session_id: this.target.previewSessionId } : {}), release: this.release,
-      started: this.started.toISOString(), finished: new Date().toISOString(), passed, failed, checks: this.checks.map((check) => ({ ...check, ...(check.error ? { error: scrub(check.error) } : {}) })) }, null, 2) + '\n');
+      started: this.started.toISOString(), finished: new Date().toISOString(), passed, failed, leftBehind, checks: this.checks.map((check) => ({ ...check, ...(check.error ? { error: scrub(check.error) } : {}) })) }, null, 2) + '\n');
     // The result: failures first, one line each, then passes, one summary line, what to do next and (after a
     // failure, or with --verbose) the result file relative to the project. Under `somewhere test` the runner prints
     // it for every script together, so this script hands its checks over instead of printing them.
     const reported: ReportCheck[] = this.checks.map(({ ms, ...check }) => ({ ...check,
       ...(check.error ? { error: scrub(check.error) } : {}) }));
     const resultFile = relative(this.root, this.resultsPath);
-    const handOver = process.env.SW_TEST_REPORT;
-    if (handOver) writeFileSync(handOver, JSON.stringify({ checks: reported, resultFile }) + '\n');
-    else {
+    const handedOver = handOver({ from: this.resultsPath, checks: reported, resultFile, leftBehind });
+    // A Playwright worker's runner reads only what was left behind; the checks are still printed there.
+    if (!handedOver || process.env.TEST_WORKER_INDEX !== undefined) {
       const verbose = process.argv.includes('--verbose') || process.env.SW_TEST_VERBOSE === '1';
       const script = process.argv[1] ? relative(this.root, resolve(process.argv[1])) : 'this script';
-      process.stdout.write(describeReport([{ script, checks: reported, resultFile }], { verbose }).join('\n') + '\n');
+      process.stdout.write(describeReport([{ script, checks: reported, resultFile, leftBehind }], { verbose }).join('\n') + '\n');
     }
     // After the version changed there is no same version to rerun on.
     if (live !== this.release) {

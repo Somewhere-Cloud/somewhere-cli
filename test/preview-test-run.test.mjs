@@ -26,7 +26,7 @@ const CREDENTIAL = `swpt.${PROJECT}.${DRAFT}.${'s'.repeat(10)}${randomUUID().rep
 const COOKIE = 'sw_draft_cap'; // the platform names it; on an http test origin it cannot be __Host-
 
 // ── Shared state: the preview's store, mail and sessions; every secret seen ─────────────────────
-const state = { candidate: CANDIDATE, dead: false, requests: [], production: [], users: new Map(), sessions: new Map(), mail: [], notes: new Map(), teams: new Map(), mailCalls: [], grantedRoles: [], secrets: new Set([CREDENTIAL]) };
+const state = { candidate: CANDIDATE, dead: false, requests: [], production: [], users: new Map(), liveManaged: new Set(), sessions: new Map(), mail: [], notes: new Map(), teams: new Map(), mailCalls: [], grantedRoles: [], secrets: new Set([CREDENTIAL]) };
 /** The platform's rule (DESIGN.md slice 3a follow-ups, part B): delete the listed accounts together, with the
  *  teams whose every member is listed; the only owner of a team with a member outside the list is kept. */
 function deleteTogether(ids, { option, kindOf }) {
@@ -71,6 +71,19 @@ const platform = createServer(async (req, res) => {
       const address = url.searchParams.get('address');
       return json(res, 200, { ok: true, data: { messages: [...state.mail].reverse().filter((m) => m.to === address) } });
     }
+    if (url.pathname === '/v1/auth/test-users') {
+      if (req.method === 'GET') return json(res, 200, { ok: true, data: { identities: [...state.liveManaged].map((id) => ({ id })) } });
+      const body = JSON.parse(raw);
+      if (req.method === 'DELETE') {
+        if (state.keepManaged) { const { status, ...answer } = state.keepManaged; return json(res, status, { ok: false, ...answer }); }
+        for (const id of body.ids) state.liveManaged.delete(id);
+        return json(res, 200, { ok: true, data: { deleted: body.ids.length, ids: body.ids } });
+      }
+      const id = randomUUID(); state.liveManaged.add(id);
+      const access = ['live', 'access', id].join('-'), refresh = ['live', 'refresh', id].join('-');
+      state.secrets.add(access); state.secrets.add(refresh);
+      return json(res, 201, { ok: true, data: { identities: [{ user: { id, email: `t-${id.slice(0, 8)}@e5.test.somewhere.site`, test: true }, access_token: access, refresh_token: refresh, expires_in: 60, session_ttl_seconds: 3600 }] } });
+    }
     if (req.method === 'POST' && url.pathname === '/v1/auth/users/delete') {
       const body = JSON.parse(raw);
       state.requests.push(`POST /v1/auth/users/delete ${JSON.stringify(body)}`);
@@ -111,9 +124,11 @@ const platform = createServer(async (req, res) => {
     const id = decodeURIComponent(path.split('/')[2]); const u = state.users.get(id);
     if (!u) return json(res, 404, { ok: false, error: 'USER_NOT_FOUND', message: 'no' });
     if (!u.test) return json(res, 409, { ok: false, error: 'NOT_A_TEST_USER', message: 'no' });
+    if (state.keepManaged) { const { status, ...answer } = state.keepManaged; return json(res, status, { ok: false, ...answer }); }
     state.users.delete(id); return json(res, 200, { ok: true, data: { deleted: true } });
   }
   if (req.method === 'POST' && path === '/signups/delete') {
+    if (state.failSignupDeletes > 0) { state.failSignupDeletes--; return json(res, 500, { ok: false, error: 'INTERNAL_ERROR', message: 'boom' }); }
     return json(res, 200, { ok: true, data: { preview_session_id: DRAFT, ...deleteTogether(body.ids, { option: body.delete_groups_only_they_belong_to === true, kindOf: (id) => {
       const u = state.users.get(id);
       if (!id.startsWith('pvu_')) return { id, outcome: 'refused', code: 'VALIDATION_ERROR', message: 'exact id' };
@@ -325,6 +340,13 @@ test('a team shared with someone outside the run', async ({ page, signUp }) => {
   expect((await page.request.post('/api/teams/add', { data: { team: team_id, user: 'pvu_outsider' } })).status()).toBe(200);
 });
 `;
+const MANAGED = `import { test, expect } from '@somewhere-cloud/cli/testing';
+test('a managed user', async ({ newUser }) => { expect((await newUser()).id.startsWith('pvu_')).toBe(true); });
+`;
+const MANAGED_FAILS = MANAGED.replace('toBe(true)', 'toBe(false)');
+const LIVE_MANAGED = `import { test, expect } from '@somewhere-cloud/cli/testing';
+test('a live managed user', async ({ newUser }) => { expect((await newUser()).email).toContain('@'); });
+`;
 const CLOSE = `import { test, expect } from '@somewhere-cloud/cli/testing';
 test('the preview is closed mid-run', async ({ page, signUp }) => {
   await signUp(page);
@@ -374,7 +396,7 @@ function makeProject(lightweight = false) {
   symlinkSync(join(repoRoot, 'node_modules', 'playwright-core'), join(dir, 'node_modules', 'playwright-core'));
   if (!lightweight) symlinkSync(repoRoot, join(dir, 'node_modules', '@somewhere-cloud', 'cli'));
   mkdirSync(join(dir, 'tests'));
-  for (const [name, content] of [['preview.spec.ts', SPEC], ['fails.spec.ts', FAILS], ['save.spec.ts', SAVE], ['save-unnoticed.spec.ts', SAVE_UNNOTICED], ['close.spec.ts', CLOSE], ['teams.spec.ts', TEAMS], ['shared.spec.ts', SHARED], ['check.mjs', SCRIPT], ['save-unnoticed.mjs', SCRIPT_SAVE_UNNOTICED]]) writeFileSync(join(dir, 'tests', name), content);
+  for (const [name, content] of [['preview.spec.ts', SPEC], ['fails.spec.ts', FAILS], ['save.spec.ts', SAVE], ['save-unnoticed.spec.ts', SAVE_UNNOTICED], ['close.spec.ts', CLOSE], ['teams.spec.ts', TEAMS], ['shared.spec.ts', SHARED], ['managed.spec.ts', MANAGED], ['managed-fails.spec.ts', MANAGED_FAILS], ['live-managed.spec.ts', LIVE_MANAGED], ['check.mjs', SCRIPT], ['save-unnoticed.mjs', SCRIPT_SAVE_UNNOTICED]]) writeFileSync(join(dir, 'tests', name), content);
   // What `somewhere preview` records after a save: the folder's published files exactly as sent.
   writeFileSync(join(dir, '.somewhere', 'preview.json'), JSON.stringify({ project_id: PROJECT, preview_session_id: DRAFT, preview_id: CANDIDATE, files: hashFiles(dir, collectFiles(dir).published), saved_at: new Date().toISOString() }));
   return dir;
@@ -607,26 +629,81 @@ test('cleanup deletes the sign-ups of a test together with a team only they belo
   assert.deepEqual(state.production, []);
 });
 
-test('a team with a member outside the run is left alone: its owner is kept, the team named, the record kept', { timeout: 300_000 }, async () => {
+test('a team with a member outside the run is left alone: its owner is kept and named, and the passed test stays passed', { timeout: 300_000 }, async () => {
   reset();
   // Someone in the preview who is not one of the run's sign-ups (a person the app's own users invited).
   state.users.set('pvu_outsider', { id: 'pvu_outsider', email: 'outsider@e5.test', password: 'x', test: false, verified: true });
   const r = await somewhere(['test', '--preview', 'tests/shared.spec.ts', '--workers', '1']);
-  assert.equal(r.status, 1, r.all);
+  assert.equal(r.status, 0, r.all);
+  assert.match(r.stdout, /1 passed, 0 failed/);
+  assert.match(r.stdout.trimEnd().split('\n').at(-1), /^LEFT BEHIND: form sign-up account sw-[0-9a-f]+@example\.com \(it is the only owner of the team "Shared" .*\)\. It goes with the preview\.$/, 'said last, after the summary');
   assert.match(r.all, /it is the only owner of the team "Shared" \(grp_[0-9a-f]+\), which has members outside this run's sign-ups; the team and the account were left alone/);
   const [teamId, team] = [...state.teams].find(([, t]) => t.name === 'Shared');
   assert.ok(team.members.has('pvu_outsider') && state.users.has('pvu_outsider'), 'the outsider and the team stay');
   const kept = files(join(root, '.somewhere', 'tests', 'preview-accounts')).filter((f) => f.endsWith('.json'));
   assert.equal(kept.length, 1, 'the record is kept for a later run');
+  // --json: one answer, finished after the last clean-up attempt, the same as the result file.
+  const json = await somewhere(['test', '--preview', 'tests/shared.spec.ts', '--workers', '1', '--json']);
+  assert.equal(json.status, 0, json.all);
+  const answer = JSON.parse(json.stdout.trim());
+  assert.equal(answer.passed, 1);
+  assert.equal(answer.leftBehind.length, 2, 'this run\'s account and the earlier one');
+  assert.ok(answer.leftBehind.every((item) => !item.unconfirmed && item.goesWithPreview && /only owner of the team "Shared"/.test(item.what)), json.stdout);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, '.somewhere', 'tests', 'results.json'), 'utf8')), answer);
+  assert.ok([...state.teams.values()].filter((t) => t.name === 'Shared').every((t) => t.members.has('pvu_outsider')), 'both teams stay');
   // Hand the team over as the app would, then the next run finishes the record.
-  const owner = [...team.members].find(([, role]) => role === 'owner')[0];
-  team.members.set('pvu_outsider', 'owner'); team.members.delete(owner);
+  const shared = [...state.teams].filter(([, t]) => t.name === 'Shared');
+  for (const [, t] of shared) {
+    const owner = [...t.members].find(([, role]) => role === 'owner')[0];
+    t.members.set('pvu_outsider', 'owner'); t.members.delete(owner);
+  }
   const again = await somewhere(['test', '--preview', 'tests/teams.spec.ts', '--workers', '1']);
   assert.equal(again.status, 0, again.all);
-  assert.match(again.all, /Before this run: deleted 1 leftover form sign-up account\(s\) by their recorded ids/);
+  assert.match(again.all, /Before this run: deleted 2 leftover form sign-up account\(s\) by their recorded ids/);
   assert.ok(state.teams.has(teamId), 'the shared team stays with its new owner');
   assert.deepEqual(state.production, []);
-  state.teams.delete(teamId); state.users.delete('pvu_outsider');
+  for (const [id] of shared) state.teams.delete(id);
+  state.users.delete('pvu_outsider');
+});
+
+test('Playwright clean-up decides nothing: managed users, a delete that succeeds on the last try, and a failing test', { timeout: 300_000 }, async () => {
+  reset();
+  const spec = (name, args) => somewhere(['test', '--preview', `tests/${name}.spec.ts`, '--workers', '1', ...args]);
+  try {
+    // A managed user the platform keeps: known to remain.
+    state.keepManaged = { status: 409, error: 'LAST_OWNER', message: 'Nothing was deleted: this account is the only owner of "Crew".' };
+    const kept = await spec('managed', ['--json']);
+    assert.equal(kept.status, 0, kept.all);
+    assert.deepEqual(JSON.parse(kept.stdout.trim()).leftBehind.map((item) => [/^test user pvu_\S+ \(Nothing was deleted: /.test(item.what), item.unconfirmed, item.goesWithPreview]), [[true, false, true]]);
+    // The same with a failing test: 1, and both are said.
+    const failed = await spec('managed-fails', []);
+    assert.equal(failed.status, 1, failed.all);
+    assert.match(failed.stdout, /0 passed, 1 failed/);
+    assert.match(failed.stdout, /^LEFT BEHIND: test user pvu_/m);
+    // A 5xx proves nothing either way.
+    state.keepManaged = { status: 500, error: 'INTERNAL_ERROR', message: 'boom' };
+    const unsure = await spec('managed', []);
+    assert.equal(unsure.status, 0, unsure.all);
+    assert.match(unsure.stdout, /^CLEAN-UP UNCONFIRMED: test user pvu_\S+ \(.*boom\)\. Anything left goes with the preview\.$/m);
+    assert.doesNotMatch(unsure.stdout, /LEFT BEHIND/);
+    state.keepManaged = null;
+    // The test's own delete fails once; the runner's last try succeeds, so nothing is reported as left behind.
+    state.failSignupDeletes = 1;
+    const retried = await spec('teams', ['--json']);
+    assert.equal(retried.status, 0, retried.all);
+    assert.match(retried.stderr, /After this run: deleted 2 leftover form sign-up account\(s\)/);
+    assert.deepEqual(JSON.parse(retried.stdout.trim()).leftBehind, []);
+    // Every delete fails: the last sweep's failure is in the answer.
+    state.failSignupDeletes = 2;
+    const swept = await spec('teams', ['--json']);
+    assert.equal(swept.status, 0, swept.all);
+    assert.deepEqual(JSON.parse(swept.stdout.trim()).leftBehind.map((item) => [/^form sign-up account sw-/.test(item.what), item.unconfirmed]), [[true, true], [true, true]]);
+    assert.deepEqual(state.production, []);
+  } finally {
+    state.keepManaged = null; state.failSignupDeletes = 0;
+    for (const [id, user] of [...state.users]) if (user.test) state.users.delete(id);
+    await spec('teams', []); // finishes the records kept above
+  }
 });
 
 test('no open preview, or no credential for it on this machine: refused before any request, never minting with your sign-in', async () => {
@@ -681,4 +758,24 @@ test('the production runner: at the moment of failure no artifact, report or out
   assert.deepEqual(leakedIn(errorContexts), [], 'no secret entered the error-context writes');
   assert.deepEqual(leakedIn(watched.seen.map((f) => f.text)), [], 'no secret in any artifact at the moment it was written');
   assert.deepEqual(leaked(r.all), []);
+});
+
+test('live Playwright runs: a managed user that was not deleted is named and the passed test stays passed', { timeout: 300_000 }, async () => {
+  reset(); state.productionAllowed = true;
+  const spec = (...args) => somewhere(['test', 'tests/live-managed.spec.ts', '--workers', '1', ...args]);
+  try {
+    const clean = await spec('--json');
+    assert.equal(clean.status, 0, clean.all);
+    assert.deepEqual(JSON.parse(clean.stdout.trim()).leftBehind, []);
+    assert.equal(state.liveManaged.size, 0);
+    state.keepManaged = { status: 409, error: 'LAST_OWNER', message: 'Nothing was deleted: this account is the only owner of "Crew".' };
+    const kept = await spec();
+    assert.equal(kept.status, 0, kept.all);
+    assert.match(kept.stdout.trimEnd().split('\n').at(-1), /^LEFT BEHIND: test users? \S+ \(.*only owner of "Crew"\.\)\.$/, 'a live run promises nothing about it');
+    state.keepManaged = { status: 500, error: 'INTERNAL_ERROR', message: 'boom' };
+    const unsure = await spec();
+    assert.equal(unsure.status, 0, unsure.all);
+    assert.match(unsure.stdout, /^CLEAN-UP UNCONFIRMED: test users? /m);
+    assert.doesNotMatch(unsure.all, /LEFT BEHIND|goes with the preview/);
+  } finally { state.productionAllowed = false; state.keepManaged = null; state.liveManaged.clear(); }
 });

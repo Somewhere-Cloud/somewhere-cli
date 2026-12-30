@@ -98,6 +98,7 @@ test('the run record is private, never holds a secret, and cleanup is by exact i
   assert.deepEqual({ ...calls[0].body, ids: [...calls[0].body.ids].sort() }, { ids: ['user-1', 'user-3', 'user-4'], delete_groups_only_they_belong_to: true }, 'by exact id only, never by address');
   assert.deepEqual(result.deleted.sort(), ['user-1', 'user-3']);
   assert.deepEqual(result.failed, ['sw-4@example.com (it is the only owner of the team "Shared" (grp_1), which has members outside this run\'s sign-ups; the team and the account were left alone)'], 'a kept account says which team and that it was left alone');
+  assert.deepEqual(result.unconfirmed, [], 'the platform said that account is still there');
   assert.deepEqual(result.teamsDeleted, ['"Only them" (grp_2)']);
   assert.deepEqual(result.unknownId, ['sw-2@staff.example']);
   const left = readdirSync(dir).map(name => JSON.parse(readFileSync(join(dir, name), 'utf8')).email).sort();
@@ -115,6 +116,7 @@ test('the run record is private, never holds a secret, and cleanup is by exact i
   try {
     const again = await sweepAccounts(productionControl(broken, { projectId: project, origin: 'https://app.test', host: 'app.test', releaseId: 'rel_1', contractDigest: null }), root);
     assert.deepEqual(again.failed, ['sw-4@example.com (HTTP 500 INTERNAL_ERROR: boom)']);
+    assert.deepEqual(again.unconfirmed, again.failed, 'after a 5xx nobody knows whether the account is gone');
   } finally { Object.defineProperty(process, 'pid', { value: original, configurable: true }); }
 });
 
@@ -230,7 +232,7 @@ function fakeTestUsers(refuse) {
 test('test-user cleanup: one batch when nothing is kept', async () => {
   const client = fakeTestUsers(null);
   const result = await deleteRunTestUsers(client, 'p1', ['t1', 't2', 't3']);
-  assert.deepEqual(result, { deleted: ['t1', 't2', 't3'], remains: [] });
+  assert.deepEqual(result, { deleted: ['t1', 't2', 't3'], remains: [], unconfirmed: [] });
   assert.deepEqual(client.calls, [['DELETE', '/auth/test-users', ['t1', 't2', 't3']]]);
 });
 

@@ -49,11 +49,11 @@ async function fixture({ mode = 'failed', json = true, flow, temporary = false }
       if (req.url === '/v1/deploy') {
         attemptId = JSON.parse(body).deploy_attempt_id;
         attemptIds.push(attemptId);
-        if (mode === 'retry-then-control' && attemptIds.length === 1) {
+        if (mode.startsWith('retry-then-') && attemptIds.length === 1) {
           return send({ ok: false, error: 'RELEASE_PREVERIFY_UNAVAILABLE', message: 'Retryable fixture.', retry: true, retry_after_ms: 0 }, 503);
         }
         if (mode.startsWith('control-') || mode === 'retry-then-control') return send({ ok: false, error: 'CONTROL_UNAVAILABLE', message: 'The control service did not answer.', retry: false }, 502);
-        if (mode === 'unknown') { req.socket.destroy(); return; }
+        if (mode === 'unknown' || mode === 'retry-then-unknown') { req.socket.destroy(); return; }
         if (mode === 'prelive') return send({ ok: false, error: 'BUILD_FAILED', message: 'Synthetic compile failure.', retry: false }, 400);
         return send({ ok: true, data: live });
       }
@@ -143,6 +143,50 @@ test('unknown deployment transport outcome never saves or claims a live release'
   assert.equal(output.error, 'NETWORK_ERROR'); assert.equal(output.deployment_outcome, 'unknown'); // never 'live'
   assert.equal(result.requests.some(r => r === 'POST /v1/browser/test'), false);
 });
+/** Run a command exactly as the CLI printed it, through a shell, and return the request it made. */
+async function runPrinted(command) {
+  const configDir = mkdtempSync(join(tmpdir(), 'sw-printed-command-'));
+  writeFileSync(join(configDir, 'config.json'), JSON.stringify({ token: 'smt_synthetic_outcome' }));
+  let request;
+  const server = createServer((req, res) => {
+    if (req.url.startsWith('/v1/deploy')) request = { method: req.method, url: req.url };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, data: { deployment_outcome: 'pending' } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    return await new Promise(resolve => {
+      const child = spawn('sh', ['-c', `somewhere() { "$NODE" "$CLI" "$@"; }; ${command}`], { cwd: configDir, env: {
+        ...process.env, NODE: process.execPath, CLI: join(root, 'dist/index.js'), SOMEWHERE_CONFIG_DIR: configDir,
+        SOMEWHERE_API_URL: `http://127.0.0.1:${server.address().port}/v1`, CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1',
+      } });
+      let stderr = '';
+      child.stderr.on('data', c => stderr += c);
+      child.on('close', status => resolve({ status, stderr, request }));
+    });
+  } finally { await new Promise(resolve => server.close(resolve)); }
+}
+for (const mode of ['unknown', 'retry-then-unknown']) for (const json of [false, true]) {
+  test(`${mode}: the exact unanswered attempt is reported with a read-only check (${json ? 'JSON' : 'text'})`, async () => {
+    const result = await fixture({ mode, json });
+    assert.equal(result.status, 1);
+    assert.equal(result.attemptIds.length, mode === 'unknown' ? 1 : 2);
+    const id = result.attemptIds.at(-1);
+    const command = `somewhere api GET '/deploy/status?project_id=${live.project_id}&deploy_attempt_id=${id}'`;
+    const message = json ? JSON.parse(result.stdout).message : result.stderr;
+    assert.ok(message.includes(command), message);
+    assert.ok(message.includes(`deploy attempt ${id}`), message);
+    if (json) {
+      assert.equal(JSON.parse(result.stdout).deploy_attempt_id, id);
+      assert.deepEqual(JSON.parse(result.stdout).next_steps, [command]);
+    }
+    // The printed command runs as printed and reads exactly this attempt.
+    const checked = await runPrinted(command);
+    assert.equal(checked.status, 0, checked.stderr);
+    assert.deepEqual(checked.request, { method: 'GET', url: `/v1/deploy/status?project_id=${live.project_id}&deploy_attempt_id=${id}` });
+    if (result.attemptIds.length > 1) assert.ok(!message.includes(result.attemptIds[0]), 'the refused first attempt is not named');
+  });
+}
 for (const json of [false, true]) test(`passing verification keeps its success exit (${json ? 'JSON' : 'text'})`, async () => {
   const result = await fixture({ mode: 'passed', json });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -168,7 +212,9 @@ test('a settled non-live attempt leaves the local anchor alone', async () => {
   assert.equal(result.status, 1);
   assert.deepEqual(result.state, result.initial);
   assert.equal(result.requests.filter(r => r === 'POST /v1/deploy').length, 1);
-  assert.equal(JSON.parse(result.stdout).error, 'DEPLOY_NOT_LIVE');
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.error, 'DEPLOY_NOT_LIVE');
+  assert.equal(output.data.deploy_attempt_id, result.attemptIds[0]);
 });
 
 test('a recovered unverified release exits nonzero and preserves the original base', async () => {
@@ -180,6 +226,7 @@ test('a recovered unverified release exits nonzero and preserves the original ba
   assert.equal(output.error, 'DEPLOY_UNVERIFIED');
   assert.equal(output.deployment_outcome, 'unverified');
   assert.equal(output.base_recorded, false);
+  assert.equal(output.deploy_attempt_id, result.attemptIds[0]);
   assert.equal(output.active_release_id, live.release_id);
   assert.match(output.next_steps[0], /status --project proj_verify_outcome/);
 });

@@ -182,7 +182,7 @@ export interface EmailVerification {
 }
 
 /** Social sign-in the platform hosts; src/config.ts lists which to show. */
-export type SignInProvider = 'google' | 'github' | 'discord';
+export type SignInProvider = 'google' | 'discord';
 
 /** The "Continue with …" buttons: which provider is opening, and why one failed. */
 export interface ProviderSignIn {
@@ -204,7 +204,6 @@ import { getAuth, authErrorMessage } from '../services/auth';
 function signInUrl(provider: SignInProvider, redirectUri: string): Promise<string> {
   const auth = getAuth();
   if (provider === 'google') return auth.googleSignInUrl({ redirectUri });
-  if (provider === 'github') return auth.githubSignInUrl({ redirectUri });
   return auth.discordSignInUrl({ redirectUri });
 }
 
@@ -245,7 +244,7 @@ import { linkTo, ROUTES } from '../routes';
 // here. The SDK exchanges the ?code= for the cookie session; nothing to write.
 // ?provider= names the provider that issued the code (src/auth/useProviderSignIn.ts);
 // anything else is ignored and the SDK's default (google) applies.
-const PROVIDERS: ReadonlyArray<SignInProvider> = ['google', 'github', 'discord'];
+const PROVIDERS: ReadonlyArray<SignInProvider> = ['google', 'discord'];
 
 function callbackProvider(search: string): SignInProvider | undefined {
   const value = new URLSearchParams(search).get('provider');
@@ -3336,9 +3335,9 @@ function readme(selection: InitSelection): string {
 
     'The verification panel accepts the code the platform emails (`auth.requestEmailVerification` / `auth.verifyEmail`',
     'through the same SDK route; the session cookie decides the account).',
-    'Google, GitHub and Discord sign-in are platform-hosted: `SIGN_IN_PROVIDERS`',
-    '(`src/config.ts`) starts empty for email-only sign-in; enable Google or',
-    'add the others. The buttons, `auth.<provider>SignInUrl` and the `/auth/callback`',
+    'Google and Discord sign-in are platform-hosted: `SIGN_IN_PROVIDERS`',
+    '(`src/config.ts`) starts empty for email-only sign-in; add `google` or',
+    '`discord` to show its button. The buttons, `auth.<provider>SignInUrl` and the `/auth/callback`',
     'page (the SDK\'s `AuthCallback`) are already wired.',
     'Optional per-user MFA enrolment UI is not generated; required policy enrols at the next sign-in.',
     '',

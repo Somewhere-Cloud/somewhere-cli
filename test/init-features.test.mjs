@@ -270,20 +270,24 @@ test('every auth starter routes /auth/magic before the gate; magic-link adds onl
   }
 });
 
-test('social sign-in carries the provider to /auth/callback, so GitHub and Discord codes are exchanged with their own provider (reviewer B1)', (t) => {
+test('social sign-in carries the provider to /auth/callback, so a Discord code is exchanged with its own provider (reviewer B1)', (t) => {
   for (const ui of ['styled', 'headless']) {
     const starter = generate(t, 'auth', ui);
     const hook = starter.read('src/auth/useProviderSignIn.ts');
     assert.match(hook, /window\.location\.origin \+ '\/auth\/callback\?provider=' \+ provider/, `${ui}: the redirect URI names the provider`);
     const callback = starter.read('src/pages/AuthCallbackPage.tsx');
     assert.match(callback, /<AuthCallback provider=\{provider\}/, `${ui}: the SDK exchanges with the named provider`);
-    assert.match(callback, /\['google', 'github', 'discord'\]/, `${ui}: only a platform provider is accepted`);
+    assert.match(callback, /\['google', 'discord'\]/, `${ui}: only a platform provider is accepted`);
     assert.match(callback, /new URLSearchParams\(search\)\.get\('provider'\)/, `${ui}: read from the callback query`);
     // No generated app file names README.md: the deploy collector publishes a root file that
     // app code references by name, and the README is a developer file, never served.
     for (const file of createFeatureTemplate(starter.selection, { appName: 'Fieldbook' })) {
       if (file.path.endsWith('.md')) continue;
       assert.doesNotMatch(file.content, /README\.md/, `${ui} ${file.path} names README.md`);
+    }
+    // The platform refuses GitHub sign-in, so no generated file offers it: only the config note says it is not available.
+    for (const file of createFeatureTemplate(starter.selection, { appName: 'Fieldbook' })) {
+      assert.doesNotMatch(file.content.replace('GitHub sign-in is not available.', ''), /github(?!\.com)/i, `${ui} ${file.path} offers GitHub sign-in`);
     }
     // Google is on by default (founder task ); the platform owns the OAuth client.
     assert.match(starter.read('src/config.ts'), /export const SIGN_IN_PROVIDERS: SignInProvider\[\] = \[\];/, `${ui}: email-only by default`);

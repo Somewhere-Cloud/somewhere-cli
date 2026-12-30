@@ -8,7 +8,7 @@ import ts from 'typescript';
 import { createFeatureTemplate } from '../dist/lib/init-feature-template.js';
 import { resolveInitSelection } from '../dist/lib/init-features.js';
 
-// Coming back from Google, GitHub or Discord without signing in. Two live faults, Dec 29:
+// Coming back from Google or Discord without signing in. Two live faults, Dec 29:
 // Back could restore the page with its buttons still disabled, and declining showed
 // "Missing ?code in the callback URL."
 const STYLES = ['styled', 'headless'];
@@ -106,7 +106,7 @@ for (const ui of STYLES) {
     assert.doesNotMatch(declined.shown, /Missing|code/);
     assert.equal(declined.exchanged, false);
 
-    const failed = await open('?provider=github&error=oauth_failed');
+    const failed = await open('?provider=discord&error=oauth_failed');
     assert.match(failed.shown, /Sign-in didn't complete\|.*report this error code: oauth_failed.*Back to sign in/);
     assert.doesNotMatch(failed.shown, /cancelled|Missing/, 'a real failure is not called a cancel');
     assert.equal(failed.exchanged, false);

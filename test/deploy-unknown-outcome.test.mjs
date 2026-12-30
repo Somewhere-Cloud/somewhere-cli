@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deployOperationReference, formatUnknownDeployOutcomeExplanation, outcomeUnknown, unknownDeployOutcomeJson } from '../dist/commands/deploy.js';
+import { deployAttemptCheckCommand, deployOperationReference, formatUnknownDeployOutcomeExplanation, outcomeUnknown, unknownDeployOutcomeJson } from '../dist/commands/deploy.js';
 import { responseRefusal } from '../dist/lib/client.js';
 
 // The deploy body may have reached the server and no authoritative answer was
@@ -61,7 +61,7 @@ function run(args, apiUrl = `http://127.0.0.1:${server.address().port}/v1`, extr
 }
 
 function assertUnknownOutcome(out) {
-  assert.match(out, /Its outcome is unknown: it may have gone live, may have been refused, or may still be running\. It was not sent again, and this CLI cannot confirm what happened to it\./);
+  assert.match(out, /Its outcome is unknown: it may have gone live, may have been refused, or may still be running\. It was not sent again, and this CLI could not confirm what happened to it\./);
   assert.match(out, /Look, for investigation only: somewhere call project_deploys '\{"project_id":"proj_fixture"\}'/);
   // Collision case: another actor's deploy can land in history while this one
   // still runs, and clocks differ. No history entry is ever offered as this
@@ -157,6 +157,26 @@ for (const [form, opId] of [['hash', hashOp], ['UUID', uuidOp]]) {
     assert.doesNotMatch(JSON.stringify(payload), /rel_fixture|rel_before|Platform text|Platform hint|deploy\/status/);
   });
 }
+
+test('attempt ID: reported beside the operation id, never replaced by it', () => {
+  const id = '0f1e2d3c-4b5a-4968-8776-655443322111';
+  const err = platformAnswer('DEPLOY_OUTCOME_UNKNOWN', { op_id: uuidOp });
+  const payload = unknownDeployOutcomeJson(err, 'proj_fixture', sentAt, { id, checkCommand: deployAttemptCheckCommand('proj_fixture', id) });
+  assert.equal(payload.deploy_attempt_id, id);
+  assert.equal(payload.op_id, uuidOp);
+  assert.deepEqual(payload.next_steps, [`somewhere api GET '/deploy/status?project_id=proj_fixture&deploy_attempt_id=${id}'`]);
+  assert.ok(payload.message.includes(payload.next_steps[0]));
+  assertUnknownOutcome(payload.message);
+});
+
+test('attempt ID: without a usable lookup or a project ID it is only a reference', () => {
+  const id = '0f1e2d3c-4b5a-4968-8776-655443322111';
+  const payload = unknownDeployOutcomeJson(platformAnswer('CONTROL_UNAVAILABLE', undefined), undefined, sentAt, { id });
+  assert.equal(payload.deploy_attempt_id, id);
+  assert.equal(payload.next_steps, undefined);
+  assert.match(payload.message, new RegExp(`find this exact request: sent at .*deploy attempt ${id}`));
+  assert.doesNotMatch(payload.message, /undefined|deploy\/status|project_deploys/);
+});
 
 test('operation reference: kept without request or trace ids', () => {
   const { text, json } = report(platformAnswer('DEPLOY_OUTCOME_UNKNOWN', { op_id: hashOp }, {}));

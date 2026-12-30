@@ -1356,6 +1356,8 @@ export function registerDeploy(program: Command) {
       let deployAnswered = false;
       // When the deploy request went out, for unknown-outcome readback.
       let deployRequestStartedAt = new Date().toISOString();
+      // The deploy_attempt_id of the last deploy request sent, set only when that request failed.
+      let failedDeployAttemptId: string | undefined;
       // The target came from this folder's link, not --project or a project
       // created just now: a not-found then means the link itself is stale.
       const targetFromLink = !opts.project && Boolean(linkedProjectEntry) && projectId === linkedProjectEntry?.config.project_id;
@@ -1524,6 +1526,7 @@ export function registerDeploy(program: Command) {
           baseText: spinner?.text ?? 'Deploying...',
         }).catch(async (err: unknown) => {
           const attemptId = body.deploy_attempt_id;
+          if (typeof attemptId === 'string') failedDeployAttemptId = attemptId;
           if (!projectId || typeof attemptId !== 'string' || !outcomeUnknown(err)) throw err;
           if (spinner) spinner.text = 'Checking whether the deploy went live...';
           return await recoverDeployOutcome(client, projectId, attemptId) ?? Promise.reject(err);
@@ -1866,10 +1869,16 @@ export function registerDeploy(program: Command) {
         // applied", never a blind retry.
         if (!opts.dryRun && outcomeUnknown(err)) {
           const unknown = err as CliApiError;
-          const message = formatUnknownDeployOutcomeExplanation(unknown, String(projectId), deployRequestStartedAt);
+          // A temporary session kept beside a real login is not the login `somewhere api` uses, so that
+          // command could not read this attempt. The ID is still reported.
+          const attempt: UnansweredDeployAttempt | undefined = failedDeployAttemptId === undefined ? undefined : {
+            id: failedDeployAttemptId,
+            ...(projectId && !besideRealLogin ? { checkCommand: deployAttemptCheckCommand(projectId, failedDeployAttemptId) } : {}),
+          };
+          const message = formatUnknownDeployOutcomeExplanation(unknown, projectId, deployRequestStartedAt, attempt);
           noteFailure(unknown);
           if (opts.json) {
-            printJson(unknownDeployOutcomeJson(unknown, projectId, deployRequestStartedAt));
+            printJson(unknownDeployOutcomeJson(unknown, projectId, deployRequestStartedAt, attempt));
           } else {
             spinner?.fail('Deploy outcome unknown');
             console.error(message);
@@ -2415,15 +2424,15 @@ async function recoverDeployOutcome(client: ApiClient, projectId: string, attemp
       && typeof status.release_id === 'string' && status.release_id === status.active_release_id) {
       const next = `${cliInvocation()} status --project ${shellQuote(projectId)}`;
       throw new CliApiError('DEPLOY_UNVERIFIED',
-        `The deploy failed verification. The release is still selected for production. Run \`${next}\` to inspect the current release.`, 409, {
-          deployment_outcome: 'unverified', base_recorded: false,
+        `The deploy failed verification. The release is still selected for production. Run \`${next}\` to inspect the current release. Deploy attempt: ${attemptId}.`, 409, {
+          deployment_outcome: 'unverified', base_recorded: false, deploy_attempt_id: attemptId,
           release_id: status.release_id, active_release_id: status.active_release_id,
           ...(typeof status.version === 'number' ? { version: status.version } : {}),
           next_steps: [next],
         });
     }
     if (status?.deployment_outcome === 'not_live') {
-      throw new CliApiError('DEPLOY_NOT_LIVE', 'This deploy is not live. Check the deploy log for details.', 409);
+      throw new CliApiError('DEPLOY_NOT_LIVE', `This deploy is not live. Check the deploy log for details. Deploy attempt: ${attemptId}.`, 409, { deploy_attempt_id: attemptId });
     }
     // Older platform versions return their normal status shape or reject the
     // extra field. Neither can identify this deploy.
@@ -2432,37 +2441,62 @@ async function recoverDeployOutcome(client: ApiClient, projectId: string, attemp
   return null;
 }
 
-/** The deploy request may have been applied and no answer was read. Nothing
- *  the CLI can read ties a deploy-history entry to this exact request (history
- *  entries carry no request or trace id), so the outcome stays unconfirmed: a
- *  later entry may be another actor's deploy, and client and server clocks
- *  differ. History is offered for investigation only, never as a signal to
- *  deploy again. */
-export function formatUnknownDeployOutcomeExplanation(err: CliApiError, projectId: string, startedAt: string): string {
+/** The deploy request whose answer was lost. */
+export interface UnansweredDeployAttempt {
+  /** The deploy_attempt_id that request sent. Never the platform's op_id. */
+  id: string;
+  /** Reads this attempt's status. Left out when the saved login or a missing project ID could not read it. */
+  checkCommand?: string;
+}
+
+/** The existing raw API command, reading the status of one exact attempt. */
+export function deployAttemptCheckCommand(projectId: string, attemptId: string): string {
+  const query = new URLSearchParams({ project_id: projectId, deploy_attempt_id: attemptId });
+  return `${cliInvocation()} api GET ${shellQuote(`/deploy/status?${query}`)}`;
+}
+
+/** The deploy request may have been applied and no answer was read. Only the
+ *  attempt ID ties a later status read to this exact request. A deploy-history
+ *  entry never does (entries carry no request, trace or attempt id): a later
+ *  entry may be another actor's deploy, and client and server clocks differ.
+ *  History is offered for investigation only, never as a signal to deploy
+ *  again. */
+export function formatUnknownDeployOutcomeExplanation(err: CliApiError, projectId: string | undefined, startedAt: string, attempt?: UnansweredDeployAttempt): string {
   const what = err.meta.responseBodyIncomplete ? 'got a response that was cut off before its result could be read'
     : err.code === 'CONTROL_UNAVAILABLE' || err.code === 'DEPLOY_OUTCOME_UNKNOWN' ? 'did not get a confirmed result'
     : err.code === 'TIMEOUT' ? 'timed out' : err.code === 'SERVER_SLOW' ? 'stalled waiting for the server' : 'lost its connection';
   const operation = deployOperationReference(err);
-  const ids = [err.meta.requestId ? `request ${err.meta.requestId}` : '', err.meta.traceId ? `trace ${err.meta.traceId}` : '', operation ? `operation ${operation}` : ''].filter(Boolean);
+  const ids = [attempt ? `deploy attempt ${attempt.id}` : '', err.meta.requestId ? `request ${err.meta.requestId}` : '', err.meta.traceId ? `trace ${err.meta.traceId}` : '', operation ? `operation ${operation}` : ''].filter(Boolean);
   return [
-    `The deploy request ${what} after it may have reached the platform. Its outcome is unknown: it may have gone live, may have been refused, or may still be running. It was not sent again, and this CLI cannot confirm what happened to it.`,
+    `The deploy request ${what} after it may have reached the platform. Its outcome is unknown: it may have gone live, may have been refused, or may still be running. It was not sent again, and this CLI could not confirm what happened to it.`,
     '',
     'What you can do:',
-    `  Look, for investigation only: ${cliInvocation()} call project_deploys '${JSON.stringify({ project_id: projectId })}' lists the project's recent deploys. No entry there is tied to this request, and deploys by anyone else can appear in it, so a later entry does not show what happened to this one.`,
-    `  Ask for help with this reference so the platform can find this exact request: project ${projectId}, sent at ${startedAt} (this machine's clock)${ids.length ? `, ${ids.join(', ')}` : ''}.`,
+    ...(attempt?.checkCommand ? [
+      '  Check this exact deploy with the same login. This only reads its status:',
+      `    ${attempt.checkCommand}`,
+      '  The attempt ID names this request, not an earlier or later deploy. The answer gives a deployment_outcome:',
+      '    live: it is serving.',
+      '    unverified: it may be serving, so check the live app before you change anything.',
+      "    pending: no confirmed result yet, or no record of it. Check again about 3 minutes after sending a project's first deploy, or about 11 minutes after a later one.",
+      '    not_live: it finished and is not serving now. It may have been live and replaced since, or the project may be offline.',
+    ] : []),
+    ...(projectId ? [`  Look, for investigation only: ${cliInvocation()} call project_deploys '${JSON.stringify({ project_id: projectId })}' lists the project's recent deploys. No entry there is tied to this request, and deploys by anyone else can appear in it, so a later entry does not show what happened to this one.`] : []),
+    `  Ask for help with this reference so the platform can find this exact request: ${projectId ? `project ${projectId}, ` : ''}sent at ${startedAt} (this machine's clock)${ids.length ? `, ${ids.join(', ')}` : ''}.`,
     '  Deploying again is your call; nothing here says this request has finished, and a deploy sent while it may still be running can race it.',
   ].join('\n');
 }
 
 /** The --json answer for a deploy whose outcome is unknown. */
-export function unknownDeployOutcomeJson(err: CliApiError, projectId: string | undefined, startedAt: string): Record<string, unknown> {
+export function unknownDeployOutcomeJson(err: CliApiError, projectId: string | undefined, startedAt: string, attempt?: UnansweredDeployAttempt): Record<string, unknown> {
   const operation = deployOperationReference(err);
   return {
     ok: false, error: err.code, deployment_outcome: 'unknown',
-    message: formatUnknownDeployOutcomeExplanation(err, String(projectId), startedAt),
+    message: formatUnknownDeployOutcomeExplanation(err, projectId, startedAt, attempt),
     project_id: projectId, request_started_at: startedAt,
+    ...(attempt ? { deploy_attempt_id: attempt.id } : {}),
     ...(err.meta.requestId ? { request_id: err.meta.requestId } : {}), ...(err.meta.traceId ? { trace_id: err.meta.traceId } : {}),
     ...(operation ? { op_id: operation } : {}),
+    ...(attempt?.checkCommand ? { next_steps: [attempt.checkCommand] } : {}),
   };
 }
 

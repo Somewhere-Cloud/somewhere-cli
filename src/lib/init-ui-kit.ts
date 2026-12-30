@@ -381,7 +381,8 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
   border-bottom: 1px solid var(--color-border);
 }
 .topbar__error { width: min(var(--content-width), calc(100% - 2 * var(--space-6))); margin: var(--space-2) auto 0; }
-.brand { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 44px; min-height: 44px; font: 600 var(--text-lg)/1 var(--font-display); letter-spacing: var(--tracking-display); color: inherit; text-decoration: none; }
+/* Let long names wrap and reserve room for the sign-out button on narrow screens. */
+.brand { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); min-width: 44px; max-width: min(50%, calc(100% - 10.5rem)); min-height: 44px; overflow-wrap: anywhere; font: 600 var(--text-lg)/1.15 var(--font-display); letter-spacing: var(--tracking-display); color: inherit; text-decoration: none; }
 .account { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .account__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: var(--text-sm); }
 .content { width: min(var(--content-width), calc(100% - 2 * var(--space-6))); margin: 0 auto; padding: var(--space-8) 0 var(--space-16); outline: none; }
@@ -555,6 +556,7 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
         <div className="field">
           <label className="field__label" htmlFor="verify-code">6-digit code</label>
           <input id="verify-code" className="control" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required placeholder="000000"
+            aria-invalid={verification.codeInvalid || undefined}
             aria-describedby={verification.error ? 'verify-code-hint verify-code-error' : 'verify-code-hint'}
             value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />
         </div>

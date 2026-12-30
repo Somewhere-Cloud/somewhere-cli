@@ -171,6 +171,8 @@ export interface EmailVerification {
   sent: boolean;
   pending: boolean;
   error: string | null;
+  /** Verify was pressed without a 6-digit code: error says what to enter, and nothing was sent. */
+  codeInvalid: boolean;
   canSubmit: boolean;
   setCode(value: string): void;
   /** Emails a new code. Any earlier code, such as the one sent at sign-up, stops working. */
@@ -3153,6 +3155,7 @@ export function useEmailVerification(): EmailVerification {
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [codeInvalid, setCodeInvalid] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -3166,6 +3169,7 @@ export function useEmailVerification(): EmailVerification {
 
   async function run(action: () => Promise<void>) {
     setPending(true);
+    setCodeInvalid(false);
     setError(null);
     try {
       await action();
@@ -3176,17 +3180,29 @@ export function useEmailVerification(): EmailVerification {
     }
   }
 
+  async function submit() {
+    if (pending) return;
+    const digits = code.replace(/\\s+/g, '');
+    if (!/^[0-9]{6}$/.test(digits)) {
+      setError(null);
+      setCodeInvalid(true);
+      return;
+    }
+    await run(async () => { await auth.verifyEmail({ code: digits }); setStatus('verified'); });
+  }
+
   return {
     status,
     code,
     sent,
     pending,
-    error,
-    canSubmit: !pending && /^[0-9]{6}$/.test(code.trim()),
-    setCode,
+    error: codeInvalid ? 'Enter the 6-digit code from the email.' : error,
+    codeInvalid,
+    canSubmit: !pending,
+    setCode: (value) => { setCodeInvalid(false); setCode(value); },
     // Sign-up has usually emailed a code already; a new one replaces it.
     sendCode: () => run(async () => { await auth.requestEmailVerification(); setSent(true); }),
-    submit: () => run(async () => { await auth.verifyEmail({ code: code.trim() }); setStatus('verified'); }),
+    submit,
     retry: () => setAttempt((value) => value + 1),
   };
 }
@@ -3214,6 +3230,7 @@ export function VerifyEmailPanel({ verification }: { verification: EmailVerifica
       <form onSubmit={onSubmit} noValidate>
         <label htmlFor="verify-code">6-digit code</label>{' '}
         <input id="verify-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required
+          aria-invalid={verification.codeInvalid || undefined}
           aria-describedby={verification.error ? 'verify-code-hint verify-code-error' : 'verify-code-hint'}
           value={verification.code} onChange={(event) => verification.setCode(event.target.value)} />{' '}
         <button type="submit" disabled={!verification.canSubmit} aria-busy={verification.pending}>Verify</button>{' '}

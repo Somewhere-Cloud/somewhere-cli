@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.256
+
+- In new styled starters, a long word in the app name no longer runs over the signed-in email in the phone header. Short names stay on one line where they fit, long ones wrap, and Sign out keeps its room.
+- In new sign-in starters, Verify in the "Verify your email" panel can always be pressed. With an incomplete code it says "Enter the 6-digit code from the email." and sends nothing. A code pasted with a space in it is accepted. Existing apps are unchanged.
+
 ## 0.38.255
 
 - In new sign-in starters, the Google, GitHub and Discord buttons work again when someone presses Back from the provider. Before, a browser that restored the page from memory could leave them disabled until a reload.

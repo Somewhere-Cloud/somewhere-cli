@@ -331,7 +331,7 @@ test('every auth starter verifies email through the packaged route, with no toke
     const hook = starter.read('src/auth/useEmailVerification.ts');
     assert.match(hook, /auth\.emailVerified\(\)/);
     assert.match(hook, /auth\.requestEmailVerification\(\)/);
-    assert.match(hook, /auth\.verifyEmail\(\{ code: code\.trim\(\) \}\)/);
+    assert.match(hook, /auth\.verifyEmail\(\{ code: digits \}\)/);
     assert.match(starter.read('src/pages/SignedInLayout.tsx'), /<VerifyEmailPanel verification=\{verification\} \/>/);
     assert.match(starter.read('types/auth.ts'), /export interface EmailVerification/);
     const functions = new Set(['api/auth/[...path].ts', 'api/forgot-password.ts', 'api/reset-password.ts']);

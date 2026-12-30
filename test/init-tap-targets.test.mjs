@@ -36,8 +36,8 @@ test('generated styled starter links meet 44x44 on desktop/mobile and retain key
   };
   try {
     await session.send('Page.enable');
-    for (const width of [1280, 390]) {
-      await session.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width === 390 });
+    for (const width of [1280, 390, 320]) {
+      await session.send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width <= 390 });
       await session.send('Page.navigate', { url: 'about:blank' });
       const tree = await session.send('Page.getFrameTree');
       await session.send('Page.setDocumentContent', { frameId: tree.frameTree.frame.id, html });
@@ -45,6 +45,21 @@ test('generated styled starter links meet 44x44 on desktop/mobile and retain key
       const sizes = await evaluate(`['.skip-link','.brand'].map(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {selector,width:r.width,height:r.height};})`);
       for (const size of sizes) {
         assert(size.width >= 44 && size.height >= 44, JSON.stringify({ viewport: width, ...size }));
+      }
+      for (const signOut of ['Sign out', 'Signing out…']) for (const appName of ['X', 'Harbor Planner', 'Neighborhood Garden Volunteer Planner', 'Supercalifragilisticexpialidocious']) {
+        const row = await evaluate(`(() => {
+          const brand = document.querySelector('.brand'); const label = document.querySelector('.account__label');
+          brand.textContent = ${JSON.stringify(appName)};
+          document.querySelector('.account button').textContent = ${JSON.stringify(signOut)};
+          label.textContent = 'a.rather.long.address.for.a.person@example.com';
+          const box = (element) => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }; };
+          const text = document.createRange(); text.selectNodeContents(brand);
+          return { name: box(text), email: box(label), signOut: box(document.querySelector('.account button')), bar: box(document.querySelector('.topbar')) };
+        })()`);
+        const where = JSON.stringify({ viewport: width, appName, signOut, ...row });
+        assert(row.name.right <= row.email.left && row.email.right <= row.signOut.left, where);
+        assert(row.email.width > 0 && row.signOut.right <= row.bar.right + 0.5, where);
+        assert(row.signOut.width >= 44 && row.signOut.height >= 44, where);
       }
       await key('Tab', 9);
       assert.equal(await evaluate('document.activeElement.className'), 'skip-link');

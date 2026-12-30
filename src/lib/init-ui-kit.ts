@@ -362,7 +362,7 @@ code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
 .auth__form .button { width: 100%; }
 .auth__providers { display: grid; gap: var(--space-2); }
 .auth__forgot { margin: 0; text-align: right; font-size: var(--text-sm); }
-.auth__switch { margin: 0; text-align: center; color: var(--color-muted); font-size: var(--text-sm); }
+.auth__switch, .auth__powered { margin: 0; text-align: center; color: var(--color-muted); font-size: var(--text-sm); }
 .auth__forgot a, .auth__switch a { display: inline-flex; align-items: center; min-height: 44px; }
 .divider { display: flex; align-items: center; gap: var(--space-3); color: var(--color-muted); font-size: var(--text-sm); }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
@@ -1042,7 +1042,9 @@ function Icon({ provider }: { provider: SignInProvider }) {
 }
 
 /** "Continue with …" buttons for SIGN_IN_PROVIDERS (src/config.ts). The
- *  SignInPage passes useProviderSignIn's state; this view only renders it. */
+ *  SignInPage passes useProviderSignIn's state; this view only renders it.
+ *  The line under the buttons prepares people for the provider's own page,
+ *  which names Somewhere. */
 export function ProviderButtons({ providers, signIn }: { providers: ReadonlyArray<SignInProvider>; signIn: ProviderSignIn }) {
   if (providers.length === 0) return null;
   return (
@@ -1054,6 +1056,7 @@ export function ProviderButtons({ providers, signIn }: { providers: ReadonlyArra
         </Button>
       ))}
       {signIn.error ? <p className="error" role="alert">{signIn.error}</p> : null}
+      <p className="auth__powered">Login powered by Somewhere</p>
     </div>
   );
 }
@@ -1477,7 +1480,9 @@ import { Button } from './Button';
 const LABEL: Record<SignInProvider, string> = { google: 'Google', github: 'GitHub', discord: 'Discord' };
 
 /** "Continue with …" buttons for SIGN_IN_PROVIDERS (src/config.ts). The
- *  SignInPage passes useProviderSignIn's state; this view only renders it. */
+ *  SignInPage passes useProviderSignIn's state; this view only renders it.
+ *  The line under the buttons prepares people for the provider's own page,
+ *  which names Somewhere. */
 export function ProviderButtons({ providers, signIn }: { providers: ReadonlyArray<SignInProvider>; signIn: ProviderSignIn }) {
   if (providers.length === 0) return null;
   return (
@@ -1489,6 +1494,7 @@ export function ProviderButtons({ providers, signIn }: { providers: ReadonlyArra
         </Button>
       ))}
       {signIn.error ? <span role="alert">{signIn.error}</span> : null}
+      <br /><small>Login powered by Somewhere</small>
     </p>
   );
 }

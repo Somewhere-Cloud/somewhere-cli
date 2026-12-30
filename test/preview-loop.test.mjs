@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,7 @@ async function fakePlatform({ checkNoticeOverlap = false, projectAnswer } = {}) 
         return json(res, { jsonrpc: '2.0', id: body.id, result: {} });
       }
       if (req.method === 'POST' && url.pathname === '/v1/deploy' && body.preview) {
+        state.onSync?.(body);
         const session = body.preview_session_id;
         const existing = state.previews.get(session);
         if (body.expected_preview_id === null) {
@@ -116,6 +117,18 @@ async function fakePlatform({ checkNoticeOverlap = false, projectAnswer } = {}) 
         }
         const p = state.previews.get(session);
         return json(res, { ok: true, data: { preview_session_id: session, preview_id: p.previewId, preview_url: 'https://loop-dev.example.test/', warnings: [sampleNotice] } });
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/deploy/patch') {
+        const answer = state.onPatch(body);
+        if (answer) return json(res, answer, 422);
+        const p = state.previews.get(body.preview_session_id);
+        p.previewId = `rel_prev_${++n}`;
+        return json(res, { ok: true, data: { preview_session_id: body.preview_session_id, preview_id: p.previewId } });
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/deploy/source') return json(res, { ok: true, data: state.source });
+      if (req.method === 'GET' && url.pathname === '/v1/preview-tools/target') {
+        const [session, p] = [...state.previews][0];
+        return json(res, { ok: true, data: { project_id: PROJECT, preview_session_id: session, preview_id: p.previewId, origin: `http://${req.headers.host}`, contract_digest: null } });
       }
       if (req.method === 'POST' && url.pathname === `/v1/projects/${PROJECT}/preview/mint`) {
         return json(res, { ok: true, data: { preview_url: `https://loop-dev.example.test/__sw_cap?t=tok${++n}` } });
@@ -361,6 +374,106 @@ test('promote of a preview this folder did not make, or with kept functions, lea
     assert.match(promoted.all, /somewhere pull/);
     assert.equal(JSON.parse(readFileSync(join(dir, '.somewhere.json'), 'utf8')).source_base.release_id, 'rel_live_1');
   } finally {
+    await platform.close();
+  }
+});
+
+// A static page, a handler and an image: each is sent in its own part of the request.
+const SAVED = {
+  'index.html': ['<h1>v1</h1>\n', '<h1>edited while sending</h1>\n'],
+  'api/hello.ts': ['export default 1;\n', 'export default 2;\n'],
+  'public/dot.png': [Buffer.from([0x89, 0x50, 0xff, 1]), Buffer.from([0x89, 0x50, 0xff, 2])],
+};
+const write = (dir, version) => {
+  for (const [path, contents] of Object.entries(SAVED)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), contents[version]);
+  }
+};
+const recorded = (dir) => Object.fromEntries(Object.keys(SAVED).map((path) => [path, record(dir).files[path]]));
+const hashes = (version) => Object.fromEntries(Object.entries(SAVED).map(([path, contents]) => [path, sha(contents[version])]));
+
+test('a file saved while preview --once is sending is recorded as sent, named by a preview test script, and kept by pull after promote', async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  const env = platform.env(home);
+  try {
+    write(dir, 0);
+    platform.state.onSync = () => write(dir, 1);
+    const synced = await run(['preview', '--once'], dir, env);
+    assert.equal(synced.status, 0, synced.all);
+    const [{ body: sent }] = previewDeploys(platform.state);
+    assert.equal(sent.files['index.html'], SAVED['index.html'][0], 'the sync carried the first contents');
+    assert.deepEqual(recorded(dir), hashes(0), 'the record holds what was sent, not what is on disk');
+
+    // The test script refuses before it opens a browser.
+    const { preview_session_id: session, preview_id: previewId } = record(dir);
+    mkdirSync(join(home, '.somewhere', 'previews'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, '.somewhere', 'previews', `${PROJECT}__${session}.json`), JSON.stringify({
+      credential: 'swpv_fixture', project_id: PROJECT, preview_session_id: session, minted_at: new Date().toISOString(),
+    }), { mode: 0o600 });
+    mkdirSync(join(dir, 'node_modules', '@somewhere-cloud'), { recursive: true });
+    symlinkSync(repoRoot, join(dir, 'node_modules', '@somewhere-cloud', 'cli'), 'junction');
+    for (const name of ['@playwright', 'playwright', 'playwright-core']) {
+      symlinkSync(join(repoRoot, 'node_modules', name), join(dir, 'node_modules', name), 'junction');
+    }
+    mkdirSync(join(dir, 'tests'));
+    writeFileSync(join(dir, 'tests', 'check.mjs'), "import { openAppTest } from '@somewhere-cloud/cli/script';\nawait openAppTest({ preview: true });\n");
+    const tested = await run(['test', '--preview', 'tests/check.mjs'], dir, env);
+    assert.notEqual(tested.status, 0, tested.all);
+    assert.match(tested.all, /This folder has changes its preview does not have \(api\/hello\.ts, index\.html, public\/dot\.png\)/);
+
+    const promoted = await run(['promote', session, previewId, '--yes'], dir, env);
+    assert.match(promoted.all, /This folder now starts from v2/);
+    platform.state.source = {
+      project_id: PROJECT, version: 2, active_release_id: 'rel_live_2', source_release_id: 'rel_live_2', base_release_id: 'rel_live_2',
+      static_files: sent.files, binary_files: sent.binary_files, functions: sent.functions,
+      counts: { static_files: 1, binary_files: 1, functions: 1 },
+    };
+    const pulled = await run(['pull'], dir, env);
+    assert.equal(pulled.status, 0, pulled.all);
+    for (const [path, contents] of Object.entries(SAVED)) {
+      assert.deepEqual(readFileSync(join(dir, path)), Buffer.from(contents[1]), `${path} keeps the edit`);
+    }
+    assert.match(pulled.all, /Kept your local edits/);
+  } finally {
+    await platform.close();
+  }
+});
+
+test('preview --watch records each save as sent, also when the file is saved again while it is sending', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  let patches = 0;
+  // The first save goes through; the file changes meanwhile, and that second save is refused.
+  platform.state.onPatch = () => {
+    patches += 1;
+    if (patches > 1) return { ok: false, error: { code: 'INVALID_REQUEST', message: 'refused' } };
+    write(dir, 1);
+  };
+  write(dir, 0);
+  const child = spawn(process.execPath, [distIndex, 'preview', '--watch'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: {
+    ...process.env, ...platform.env(home), CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_NO_UPDATE_CHECK: '1',
+    SOMEWHERE_PREVIEW_POLL_MS: '600000', BROWSER: '/usr/bin/false',
+  } });
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk)); child.stderr.on('data', (chunk) => (out += chunk));
+  const closed = new Promise((resolve) => child.on('close', resolve));
+  const until = async (check, what) => {
+    for (const end = Date.now() + 15_000; !check(); await new Promise((r) => setTimeout(r, 50))) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${out}`);
+    }
+  };
+  try {
+    await until(() => /Watching/.test(out), 'the first sync');
+    await new Promise((r) => setTimeout(r, 1500)); // watcher ready
+    writeFileSync(join(dir, 'index.html'), '<h1>first save</h1>\n');
+    await until(() => patches > 1 && /✗ failed/.test(out), 'the refused second save');
+    assert.equal(record(dir).files['index.html'], sha('<h1>first save</h1>\n'), 'the preview holds the first save');
+    assert.deepEqual({ ...recorded(dir), 'index.html': null }, { ...hashes(0), 'index.html': null }, 'files whose save was refused stay as last sent');
+  } finally {
+    child.kill('SIGKILL');
+    await closed;
     await platform.close();
   }
 });

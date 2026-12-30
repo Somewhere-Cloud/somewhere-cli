@@ -23,7 +23,7 @@ import { callPlatformTool } from '../lib/platform-tools.js';
 import { isRecord, unwrapPlatformData } from '../lib/platform-command.js';
 import { countPublishSurface, formatPublishSurface } from '../lib/surface-counts.js';
 import { promoteCommandForShell, promoteCommandLines } from '../lib/promote-handoff.js';
-import { hashFiles } from '../lib/base-files.js';
+import { hashSent } from '../lib/base-files.js';
 import { table } from '../lib/output.js';
 import { forgetPreviewCredential, isDeadPreviewCredential, loadPreviewCredential, mintPreviewCredential, previewToolClient } from '../lib/preview-credential.js';
 import { folderPreviewTool, waitForPreviewJob } from '../lib/preview-jobs.js';
@@ -1243,7 +1243,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
       project_id: projectId,
       preview_session_id: draftId,
       preview_id: candidateReleaseId,
-      files: hashFiles(cwd, collected.published),
+      files: hashSent(collected, collected.published),
     });
     // Watch mode opens a browser. Its one-use link must be separate from the
     // link printed for the builder. --once only prints the link.
@@ -1513,11 +1513,14 @@ async function deployBatch(
   const updateFunctions: Record<string, string> = {};
   const updateBinary: Record<string, string> = {};
   const deleteKeys: string[] = [];
+  const update = { files: updateFiles, functions: updateFunctions, binaryFiles: updateBinary };
+  const sent: string[] = [];
 
   for (const rel of changed) {
     const abs = join(cwd, rel);
     if (!existsSync(abs)) continue; // changed-then-deleted within the window
-    classifyInto({ files: updateFiles, functions: updateFunctions, binaryFiles: updateBinary }, cwd, rel);
+    classifyInto(update, cwd, rel);
+    sent.push(rel);
   }
   for (const rel of deleted) {
     const { kind, key } = classifyKey(rel);
@@ -1586,7 +1589,7 @@ async function deployBatch(
     if (record && record.preview_session_id === draftId) {
       const nextFiles = { ...record.files };
       for (const rel of deleted) delete nextFiles[rel];
-      for (const rel of changed) if (existsSync(join(cwd, rel))) Object.assign(nextFiles, hashFiles(cwd, [rel]));
+      Object.assign(nextFiles, hashSent(update, sent));
       savePreviewRecord(cwd, { ...record, preview_id: nextCandidate, files: nextFiles });
     }
     try {

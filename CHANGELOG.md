@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.260
+
+- A file saved while `somewhere preview` is still sending is no longer recorded as sent. Before, if that preview was promoted, the next `somewhere pull` could replace the newer local file with the older live copy, and a test script on the preview (`openAppTest({ preview: true })`) did not say the preview was missing the edit. Now `pull` keeps the file and the script names it. This covers `preview`, `preview --once` and each `--watch` save.
+
 ## 0.38.259
 
 - A test run whose checks all passed is no longer reported as failed because clean-up left something behind. `app.done()`, `app.finish()` and Playwright specs exit with 1 if a check failed, otherwise 0; `app.done()` no longer uses exit code 2. What clean-up left is still named with the reason, as `LEFT BEHIND` or, when it may be gone, `CLEAN-UP UNCONFIRMED`. A script or CI job that relied on exit code 2 can read `leftBehind` in the `--json` answer (for scripts, on each script). In a preview, `app.deleteRow` and `app.deleteRows` do nothing inside `app.onCleanup()`, because the rows go with the preview; in the body of a test they still refuse.

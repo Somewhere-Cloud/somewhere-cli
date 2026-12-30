@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { classifyKey, type CollectedFiles } from './files.js';
 
 /**
  * What this folder's published files looked like at the version it came from
@@ -29,6 +30,21 @@ export function sha256(content: Buffer | string): string {
 export function hashFiles(dir: string, paths: Iterable<string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const path of paths) out[path] = sha256(readFileSync(join(dir, path)));
+  return out;
+}
+
+/**
+ * The same hashes, of the content a request carries. A file saved while the
+ * request is in flight keeps the hash of what was sent, so it still reads as edited.
+ */
+export function hashSent(sent: Pick<CollectedFiles, 'files' | 'functions' | 'binaryFiles'>, paths: Iterable<string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const path of paths) {
+    const { kind, key } = classifyKey(path);
+    out[path] = sha256(Object.hasOwn(sent.binaryFiles, key)
+      ? Buffer.from(sent.binaryFiles[key], 'base64')
+      : kind === 'function' ? sent.functions[key] : sent.files[key]);
+  }
   return out;
 }
 

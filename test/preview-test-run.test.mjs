@@ -12,7 +12,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hashFiles } from '../dist/lib/base-files.js';
 import { collectFiles } from '../dist/lib/files.js';
 import { CLI_PACKAGE_VERSION } from './local-cli-pack.mjs';
@@ -772,6 +772,28 @@ test('live Playwright runs: a managed user that was not deleted is named and the
     const kept = await spec();
     assert.equal(kept.status, 0, kept.all);
     assert.match(kept.stdout.trimEnd().split('\n').at(-1), /^LEFT BEHIND: test users? \S+ \(.*only owner of "Crew"\.\)\.$/, 'a live run promises nothing about it');
+    // --json: stdout is the one JSON document; the line for a person goes to stderr.
+    const json = await spec('--json');
+    assert.equal(json.status, 0, json.all);
+    assert.equal(JSON.parse(json.stdout).leftBehind.length, 1);
+    assert.match(json.stderr, /^LEFT BEHIND: test users? /m);
+    // A project holding only this spec: deploy --test runs every spec in the folder.
+    const deployRoot = makeProject();
+    for (const name of readdirSync(join(deployRoot, 'tests'))) if (name !== 'live-managed.spec.ts') rmSync(join(deployRoot, 'tests', name));
+    // deploy --test --json: the deploy prints its own document from the returned results; the runner's goes to stderr.
+    const dist = (name) => JSON.stringify(pathToFileURL(join(repoRoot, 'dist', 'lib', name)).href);
+    const deploy = await run(['--input-type=module', '-e', `import { runDeployTests } from ${dist('deploy-tests.js')};
+import { prepareRunner } from ${dist('test-run.js')};
+import { ApiClient } from ${dist('client.js')};
+import { getToken } from ${dist('config.js')};
+const tests = await runDeployTests({ client: new ApiClient(getToken()), root: process.cwd(), projectId: ${JSON.stringify(PROJECT)}, json: true, release: 'rel_live_1', renderPending: false, prepared: prepareRunner(process.cwd()).then((value) => ({ value })) });
+process.stdout.write(JSON.stringify(tests));`], deployRoot, configDir);
+    assert.equal(deploy.status, 0, deploy.all);
+    const answer = JSON.parse(deploy.stdout);
+    assert.equal(answer.status, 'passed', deploy.all);
+    assert.equal(answer.results.leftBehind.length, 1);
+    assert.deepEqual(JSON.parse(deploy.stderr.split('\n').find((line) => line.startsWith('{'))), answer.results, 'the same final result');
+    assert.match(deploy.stderr, /^LEFT BEHIND: test users? /m);
     state.keepManaged = { status: 500, error: 'INTERNAL_ERROR', message: 'boom' };
     const unsure = await spec();
     assert.equal(unsure.status, 0, unsure.all);

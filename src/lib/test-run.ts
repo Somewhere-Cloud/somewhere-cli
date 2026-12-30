@@ -156,8 +156,8 @@ export async function runTests(input: { root: string; client?: ApiClient; projec
   // The tests decide. What is left behind is known only now, so the runner says it, last, beside their result.
   const results = existsSync(resultsPath) ? { ...JSON.parse(readFileSync(resultsPath, 'utf8')) as Record<string, unknown>, leftBehind } : null;
   if (results) writePrivateFile(resultsPath, JSON.stringify(results) + '\n');
-  if (results && options.json && !input.toStderr) process.stdout.write(JSON.stringify(results) + '\n');
-  else for (const line of leftBehindLines(leftBehind)) (input.toStderr || options.json ? process.stderr : process.stdout).write(line + '\n');
+  if (results && options.json) (input.toStderr ? process.stderr : process.stdout).write(JSON.stringify(results) + '\n');
+  for (const line of leftBehindLines(leftBehind)) (input.toStderr || options.json ? process.stderr : process.stdout).write(line + '\n');
   // A run that wrote no result never passes: its JSON would miss what was left behind.
   return { exitCode: status || (results && status === 0 ? 0 : 1), results, target };
 }

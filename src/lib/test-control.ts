@@ -19,10 +19,12 @@ import { loadPreviewCredential, previewToolClient, isDeadPreviewCredential } fro
 import { loadPreviewRecord } from './preview-record.js';
 import { liveReleaseId, loadTestTarget, type TestTarget } from './test-target.js';
 import { messagesAfter, type InboxMessage } from './test-identities.js';
-import { deleteAccounts, accountsDir, describeCallError, failedDeletion, inBatches, readDeletionAnswer, teamsOption, type SignupDeletion, type SignupTeams } from './form-accounts.js';
+import { deleteAccounts, accountsDir, describeCallError, droppedDeletion, failedDeletion, wasRefused, inBatches, readDeletionAnswer, teamsOption, type SignupDeletion, type SignupTeams } from './form-accounts.js';
 import { rememberSecrets } from './test-diagnostics.js';
 
 export interface ManagedUser { id: string; email: string; password: string }
+/** Why a user was not seen deleted. `unconfirmed`: it may be gone all the same. */
+export interface NotDeleted { why: string; unconfirmed: boolean }
 export interface TestControl {
   readonly environment: 'production' | 'preview';
   readonly projectId: string;
@@ -43,7 +45,7 @@ export interface TestControl {
   /** Preview only: a managed test user through the preview's developer tool, and its removal by id. */
   previewCookie?(): Promise<{ name: string; value: string; expiresAt: number }>;
   createManagedUser?(roles?: string[]): Promise<ManagedUser>;
-  deleteManagedUser?(id: string): Promise<string | null>;
+  deleteManagedUser?(id: string): Promise<NotDeleted | null>;
 }
 
 // ── production ─────────────────────────────────────────────────────────────────────────────────
@@ -157,8 +159,8 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
         } catch (error) {
           // A closed, promoted or expired preview took its accounts with it: nothing is left to delete,
           // and no later run can reach that preview, so the record is dropped, not retried for ever.
-          if (isDeadPreviewCredential(error)) return failedDeletion(batch, 'the preview is closed, promoted or expired, and its accounts went with it', true);
-          return failedDeletion(batch, describeCallError(error));
+          if (isDeadPreviewCredential(error)) return droppedDeletion(batch, 'the preview is closed, promoted or expired, and its accounts went with it');
+          return failedDeletion(batch, error);
         }
       });
     },
@@ -202,10 +204,11 @@ export async function createPreviewManagedUser(tool: ToolClient, roles: string[]
   rememberSecrets(created.password);
   return { id: created.user.id, email: created.user.email, password: created.password };
 }
-export async function deletePreviewManagedUser(tool: ToolClient, id: string): Promise<string | null> {
+export async function deletePreviewManagedUser(tool: ToolClient, id: string): Promise<NotDeleted | null> {
   try { await tool.call('DELETE', `/preview-tools/users/${encodeURIComponent(id)}`); return null; }
   catch (error) {
     if (error instanceof CliApiError && error.statusCode === 404) return null;
-    return isDeadPreviewCredential(error) ? 'the preview is closed, promoted or expired, or its credential was revoked' : error instanceof CliApiError ? error.message : String(error instanceof Error ? error.message : error).slice(0, 200);
+    if (isDeadPreviewCredential(error)) return { why: 'the preview is closed, promoted or expired, or its credential was revoked', unconfirmed: true };
+    return { why: error instanceof CliApiError ? error.message : String(error instanceof Error ? error.message : error).slice(0, 200), unconfirmed: !wasRefused(error) };
   }
 }

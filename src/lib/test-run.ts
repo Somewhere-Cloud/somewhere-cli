@@ -15,6 +15,7 @@ import { openPreviewControl, productionControl, type TestControl } from './test-
 import { testAddressOrder } from './test-connectivity.js';
 import { INSTALL_PROJECT_DEPENDENCIES, missingProjectDependencies } from './typecheck.js';
 import { mark, span } from './test-timeline.js';
+import { leftBehindLines, readHandOver } from './test-left-behind.js';
 
 export interface PreparedRunner { cli: string; channel: 'chrome' | undefined; version: string; browserLaunchMs: number; playwright: string }
 export interface RunOptions { workers: string; files?: string[]; grep?: string; failed?: boolean; json?: boolean; phone?: boolean; preview?: boolean }
@@ -127,22 +128,36 @@ export async function runTests(input: { root: string; client?: ApiClient; projec
   const rerunFlags = `${options.preview ? ' --preview' : ''}${options.phone ? ' --phone' : ''}${options.workers !== '5' ? ` --workers ${options.workers}` : ''}`;
   const resultsPath = join(dir, 'results.json');
   rmSync(resultsPath, { force: true });
+  const handOver = join(dir, 'report-specs.json');
+  rmSync(handOver, { force: true });
   mark('runner:spawn');
-  const child = spawn(process.execPath, args, { cwd: root, stdio: ['inherit', input.toStderr ? 'pipe' : 'inherit', 'inherit'], env: { ...runnerEnv, SW_TEST_TARGET: JSON.stringify(target), SW_TEST_RELEASE: target.releaseId, PLAYWRIGHT_NO_COPY_PROMPT: '1', SW_TEST_ORIGIN: origin, SW_TEST_BROWSER_LAUNCH_MS: String(prepared.browserLaunchMs), SW_TEST_BROWSER: browser, SW_TEST_SUBSET: String(subset), SW_TEST_JSON: String(Boolean(options.json)), SW_TEST_RESULTS: resultsPath, SW_TEST_RUN: process.env.SW_TEST_RUN, SW_TEST_RUN_PID: String(process.pid), SW_TEST_RERUN_FLAGS: rerunFlags } });
+  const child = spawn(process.execPath, args, { cwd: root, stdio: ['inherit', input.toStderr ? 'pipe' : 'inherit', 'inherit'], env: { ...runnerEnv, SW_TEST_TARGET: JSON.stringify(target), SW_TEST_RELEASE: target.releaseId, PLAYWRIGHT_NO_COPY_PROMPT: '1', SW_TEST_ORIGIN: origin, SW_TEST_BROWSER_LAUNCH_MS: String(prepared.browserLaunchMs), SW_TEST_BROWSER: browser, SW_TEST_SUBSET: String(subset), SW_TEST_JSON: String(Boolean(options.json)), SW_TEST_RESULTS: resultsPath, SW_TEST_REPORT: handOver, SW_TEST_RUN: process.env.SW_TEST_RUN, SW_TEST_RUN_PID: String(process.pid), SW_TEST_RERUN_FLAGS: rerunFlags } });
   if (input.toStderr) child.stdout?.pipe(process.stderr);
   const status = await new Promise<number | null>(resolve => child.on('close', code => resolve(code)));
   mark('runner:exit', { status: status ?? -1 });
   // Anything a test's own cleanup could not finish (its record is kept) is retried once more here.
-  const after = await span('sweep:after', {}, () => sweepAccounts(control, root).catch(error => { process.stderr.write(`Could not finish form sign-up cleanup: ${error instanceof Error ? error.message : String(error)}\n`); return null; }));
+  const after = await span('sweep:after', {}, () => sweepAccounts(control, root).catch(error => ({ error: error instanceof Error ? error.message : String(error) })));
   await control.close();
-  for (const line of after ? describeSweep(after, 'After this run') : []) process.stderr.write(line + '\n');
+  const leftBehind = readHandOver(handOver).leftBehind;
+  rmSync(handOver, { force: true });
+  const leave = (what: string, unconfirmed: boolean) => { leftBehind.push({ what, unconfirmed, goesWithPreview: target.environment === 'preview' }); };
+  if ('error' in after) leave(`form sign-up accounts (their clean-up could not finish: ${after.error})`, true);
+  else {
+    for (const line of describeSweep(after, 'After this run')) process.stderr.write(line + '\n');
+    for (const account of after.failed) leave(`form sign-up account ${account}`, after.unconfirmed.includes(account));
+    for (const email of after.unknownId) leave(`any account for ${email} (its sign-up returned no account id, so nothing was deleted)`, true);
+  }
   // Playwright may create raw error-context text; retain only screenshots and rerun state.
   const cleanArtifacts = (path: string): void => {
     if (!existsSync(path)) return;
     for (const entry of readdirSync(path, { withFileTypes: true })) { const file = join(path, entry.name); if (entry.isDirectory()) cleanArtifacts(file); else if (entry.name !== '.last-run.json' && !entry.name.endsWith('.png')) rmSync(file); }
   };
   cleanArtifacts(artifacts);
-  const exitCode = status === null ? 1 : status || (after === null || after.failed.length || after.unknownId.length ? 1 : 0);
-  const results = existsSync(resultsPath) ? JSON.parse(readFileSync(resultsPath, 'utf8')) as Record<string, unknown> : null;
-  return { exitCode, results, target };
+  // The tests decide. What is left behind is known only now, so the runner says it, last, beside their result.
+  const results = existsSync(resultsPath) ? { ...JSON.parse(readFileSync(resultsPath, 'utf8')) as Record<string, unknown>, leftBehind } : null;
+  if (results) writePrivateFile(resultsPath, JSON.stringify(results) + '\n');
+  if (results && options.json) (input.toStderr ? process.stderr : process.stdout).write(JSON.stringify(results) + '\n');
+  for (const line of leftBehindLines(leftBehind)) (input.toStderr || options.json ? process.stderr : process.stdout).write(line + '\n');
+  // A run that wrote no result never passes: its JSON would miss what was left behind.
+  return { exitCode: status || (results && status === 0 ? 0 : 1), results, target };
 }

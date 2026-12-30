@@ -1,0 +1,44 @@
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { scrub } from './test-diagnostics.js';
+import type { Leftover, ReportCheck } from './test-report.js';
+
+// What a test run made and did not see removed. It is always said, with its reason, and never decides whether the run
+// passed: only the tests do. A kit running under `somewhere test` hands it to the runner through the report file
+// (SW_TEST_REPORT), and the runner repeats it in its summary and in --json.
+
+export function goesWithPreview(left: Leftover[]): string {
+  if (!left.length || !left.every((item) => item.goesWithPreview)) return '';
+  if (left.some((item) => item.unconfirmed)) return ' Anything left goes with the preview.';
+  return left.length === 1 ? ' It goes with the preview.' : ' They go with the preview.';
+}
+
+/** The summary's lines: what is known to remain, then what could not be confirmed. `script`: named when the summary
+ *  covers several. */
+export function leftBehindLines(left: Leftover[], script?: string | null): string[] {
+  return [['LEFT BEHIND', left.filter((item) => !item.unconfirmed)] as const, ['CLEAN-UP UNCONFIRMED', left.filter((item) => item.unconfirmed)] as const]
+    .filter(([, items]) => items.length)
+    .map(([title, items]) => `${title}${script ? ` (${script})` : ''}: `
+      + `${items.map((item) => item.what.replace(/\s+/g, ' ').trim().replace(/\.$/, '')).join('; ')}.${goesWithPreview(items)}`);
+}
+
+/** One line per call. `from` names the app or test: its newest line replaces its earlier ones, so a clean-up that
+ *  succeeds when it is called again leaves nothing behind. Appending keeps parallel Playwright workers apart. */
+interface Line { from: string; leftBehind: Leftover[]; checks?: ReportCheck[]; resultFile?: string }
+
+/** Returns false when no runner is listening. */
+export function handOver(line: Line): boolean {
+  const path = process.env.SW_TEST_REPORT;
+  if (!path) return false;
+  appendFileSync(path, JSON.stringify({ ...line, leftBehind: line.leftBehind.map((item) => ({ ...item, what: scrub(item.what) })) }) + '\n');
+  return true;
+}
+
+export function readHandOver(path: string): { checks?: ReportCheck[]; resultFile?: string; leftBehind: Leftover[] } {
+  const lines = !existsSync(path) ? [] : readFileSync(path, 'utf8').split('\n').filter(Boolean).map((text, i): Partial<Line> => {
+    try { return JSON.parse(text) as Partial<Line>; }
+    catch { return { from: `unreadable ${i}`, leftBehind: [{ what: 'a clean-up whose report could not be read', unconfirmed: true, goesWithPreview: false }] }; }
+  });
+  const report = lines.filter((line) => line.checks).at(-1);
+  const left = new Map(lines.map((line) => [line.from, line.leftBehind ?? []]));
+  return { checks: report?.checks, resultFile: report?.resultFile, leftBehind: [...left.values()].flat() };
+}

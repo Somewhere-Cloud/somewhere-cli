@@ -100,10 +100,10 @@ test('deleteRow removes exactly one row by id through the runner, at once and in
 
 test('cleanup retries only a pre-run refusal, once, before removing test users', async () => {
   const limit = { error: 'RATE_LIMITED', environment: 'live', retry: true, retry_after_ms: 1000 };
-  for (const [responses, calls, exit] of [
-    [[limit], 2, 0], [[limit, limit], 2, 2],
-    [[{ ...limit, environment: undefined }], 1, 2], [[{ ...limit, retry: false }], 1, 2],
-    [[{ ...limit, retry_after_ms: undefined }], 1, 2],
+  for (const [responses, calls, kept] of [
+    [[limit], 2, false], [[limit, limit], 2, true],
+    [[{ ...limit, environment: undefined }], 1, true], [[{ ...limit, retry: false }], 1, true],
+    [[{ ...limit, retry_after_ms: undefined }], 1, true],
   ]) {
     const stub = await platform([['plots', 7], ['plots', 8]], responses);
     try {
@@ -113,11 +113,12 @@ test('cleanup retries only a pre-run refusal, once, before removing test users',
         app.onCleanup('plot', () => app.deleteRow('plots', 7));
         await app.done();
       `);
-      assert.equal(code, exit, out);
+      assert.equal(code, 0, out);
+      assert.equal(/Could not confirm cleanup of plot \(/.test(out), kept, out);
       assert.equal(stub.runs().length, calls, out);
       assert.deepEqual(stub.runs()[0].body, stub.runs().at(-1).body);
       assert.ok(stub.seen.findIndex(r => r.method === 'DELETE') > stub.seen.indexOf(stub.runs().at(-1)));
-      assert.deepEqual(stub.table.map(r => r.id), exit ? [7, 8] : [8]);
+      assert.deepEqual(stub.table.map(r => r.id), kept ? [7, 8] : [8]);
     } finally { await stub.close(); }
   }
 });

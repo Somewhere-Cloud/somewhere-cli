@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { describeReport, TEST_COMMAND, type ReportCheck } from './test-report.js';
+import { describeReport, TEST_COMMAND, type Leftover, type ReportCheck } from './test-report.js';
+import { readHandOver } from './test-left-behind.js';
 import { dirname, join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { testImportEnv } from './test-run.js';
@@ -11,7 +12,7 @@ import { cliConfigDir } from './config.js';
 // project's Playwright and a browser it can launch, and report each script's result. A script is its own test:
 // its exit code is the verdict.
 
-export interface ScriptResult { script: string; ok: boolean; exitCode: number; ms: number; reason: string | null; checks?: ReportCheck[]; resultFile?: string | null; browserCrashed?: boolean }
+export interface ScriptResult { script: string; ok: boolean; exitCode: number; ms: number; reason: string | null; checks?: ReportCheck[]; resultFile?: string | null; leftBehind?: Leftover[]; browserCrashed?: boolean }
 
 /** Chromium's own words when it cannot read its files (seen on macOS when the volume it is on is refused). */
 const BROWSER_CRASH = /icudtl\.dat not found|GPU process isn't usable/;
@@ -100,7 +101,8 @@ export async function runScripts(root: string, scripts: string[], extraArgs: str
     process.stdout.write(`\n▶ ${script}\n`);
     const started = performance.now();
     let output = '';
-    // A script using openAppTest hands its checks over here instead of printing its own summary.
+    // A script using openAppTest hands its checks over here instead of printing its own summary, and either kit
+    // hands over what its clean-up left behind.
     const handOver = join(root, '.somewhere', 'tests', `report-${results.length}.json`);
     mkdirSync(dirname(handOver), { recursive: true });
     rmSync(handOver, { force: true });
@@ -125,12 +127,11 @@ export async function runScripts(root: string, scripts: string[], extraArgs: str
     child.stderr.on('data', (chunk: Buffer) => stderrLines(chunk.toString('utf8')));
     const exitCode = await new Promise<number>((done) => child.on('close', (code) => done(code ?? 1)));
     if (partial) stderrLines('', true);
-    let report: { checks?: ReportCheck[]; resultFile?: string } | null = null;
-    try { report = existsSync(handOver) ? JSON.parse(readFileSync(handOver, 'utf8')) : null; } catch { report = null; }
+    const report = readHandOver(handOver);
     rmSync(handOver, { force: true });
     results.push({ script, ok: exitCode === 0, exitCode, ms: Math.round(performance.now() - started),
       reason: exitCode === 0 ? null : browserCrashed ? BROWSER_CRASH_REASON : failureReason(output),
-      checks: report?.checks, resultFile: report?.resultFile ?? null, ...(browserCrashed ? { browserCrashed } : {}) });
+      checks: report.checks, resultFile: report.resultFile ?? null, leftBehind: report.leftBehind, ...(browserCrashed ? { browserCrashed } : {}) });
   }
   return results;
 }
@@ -144,7 +145,7 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
     // A script that failed after reporting only passes (it crashed after finish) still fails, by its own name;
     // so does one whose browser could not start, whatever its checks said.
     const crashed = !result.ok && (result.browserCrashed || !checks.some((check) => !check.ok));
-    return { script: result.script, resultFile: result.resultFile ?? null, counted: result.checks !== undefined,
+    return { script: result.script, resultFile: result.resultFile ?? null, counted: result.checks !== undefined, leftBehind: result.leftBehind,
       checks: crashed ? [{ name: result.script, ok: false, error: result.reason ?? `exit ${result.exitCode}` }, ...checks] : checks };
   }), options);
   // Nothing in the app needs a redeploy when the browser itself could not start.

@@ -2,6 +2,7 @@
 // `somewhere test`: failures with their evidence first, then short passes and skips, one
 // summary line; what to do next; and, only after a failure or with --verbose, the full result file, relative to the
 // project. No release ids and no absolute paths on the result lines.
+import { leftBehindLines } from './test-left-behind.js';
 
 /** The one way the docs, the starter's test file and this output write the commands: works in a fresh project
  *  with no global install (the starter pins @somewhere-cloud/cli). */
@@ -16,9 +17,12 @@ export interface ReportCheck {
   error?: string;
   failure?: CheckFailure;
 }
+/** `what`: the thing and the reason. `unconfirmed`: it may be gone (a lost answer, a failed step of the test's own);
+ *  otherwise the platform said it is still there. `goesWithPreview`: it is held in the preview, which is deleted whole. */
+export interface Leftover { what: string; unconfirmed: boolean; goesWithPreview: boolean }
 /** `counted: false`: the script reported no checks of its own (a testing-kit script prints its own), so its one entry
  *  stands for the whole script and the summary counts scripts, not checks. */
-export interface ReportGroup { script: string; checks: ReportCheck[]; resultFile: string | null; counted?: boolean }
+export interface ReportGroup { script: string; checks: ReportCheck[]; resultFile: string | null; counted?: boolean; leftBehind?: Leftover[] }
 
 const firstLine = (text: string | undefined) => (text ?? '').split('\n').map((line) => line.trim())
   .find((line) => line && !/^(?:hint:|Usage details:|Platform bug reports:)/i.test(line)) ?? '';
@@ -58,6 +62,8 @@ export function describeReport(groups: ReportGroup[], options: { verbose?: boole
   // A skipped check is never a pass: the summary names each one and why, and the run does not pass.
   else if (skipped.length) lines.push(`NOT ALL CHECKED: ${checks.length - skipped.length} passed, ${skipped.length} skipped in ${scripts}. A skipped check proves nothing: ${skipped.map((check) => `“${check.name}” (${firstLine(check.error).replace(/\.$/, '') || 'skipped'})`).join('; ')}.`);
   else lines.push(byScript ? `PASSED: ${scripts}` : `PASSED: ${plural(checks.length, 'check')} in ${scripts}`);
+  // Beside the verdict, never part of it.
+  for (const group of groups) lines.push(...leftBehindLines(group.leftBehind ?? [], many ? group.script : null));
   if (!checks.length) lines.push(`Next: fix the error in the script's output, then run ${TEST_COMMAND} again.`);
   else if (failed.length) lines.push(`Next: fix what each FAIL line names, run ${DEPLOY_COMMAND}, then ${TEST_COMMAND} --failed to rerun each script that failed.`);
   const files = [...new Set(groups.map((group) => group.resultFile).filter((file): file is string => Boolean(file)))];

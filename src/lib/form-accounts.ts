@@ -32,12 +32,14 @@ export interface SweepControl { environment: 'production' | 'preview'; projectId
  * What one cleanup did with each listed id. The runner
  * deletes all the sign-ups it created together, with the teams only they belong to.
  * - `done`: gone (deleted now, or already gone); its record is finished.
- * - `kept`: still there, with why; the record is kept and the next run retries.
+ * - `kept`: not seen deleted, with why; the record is kept and the next run retries. Those also in `unconfirmed`
+ *   may be gone all the same (the answer was lost); the platform said the others are still there.
  * - `dropped`: can never be deleted (a closed preview's accounts went with it); the record is dropped.
  */
 export interface SignupDeletion {
   done: string[];
   kept: Map<string, string>;
+  unconfirmed: Set<string>;
   dropped: Map<string, string>;
   teamsDeleted: { id: string; name: string }[];
 }
@@ -57,11 +59,11 @@ const named = (teams: { id: string; name: string }[]) => teams.map((team) => `"$
 /** Read the platform's per-id answer. `groups`: whether the call asked to delete the teams only these accounts belong
  *  to; without it the platform keeps the only owner of any team, whoever else is in it, so the reason says so. */
 export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups: SignupTeams = true): SignupDeletion {
-  const out: SignupDeletion = { done: [], kept: new Map(), dropped: new Map(), teamsDeleted: answer.groups_deleted ?? [] };
+  const out: SignupDeletion = { done: [], kept: new Map(), unconfirmed: new Set(), dropped: new Map(), teamsDeleted: answer.groups_deleted ?? [] };
   const byId = new Map(answer.results.map((result) => [result.id, result]));
   for (const id of ids) {
     const result = byId.get(id);
-    if (!result) out.kept.set(id, 'the platform did not answer for this account');
+    if (!result) { out.kept.set(id, 'the platform did not answer for this account'); out.unconfirmed.add(id); }
     else if (result.outcome === 'deleted' || result.outcome === 'not_found') out.done.push(id);
     else if (result.outcome === 'kept') {
       const teams = result.groups ?? [];
@@ -78,22 +80,34 @@ export function readDeletionAnswer(ids: string[], answer: DeletionAnswer, groups
   return out;
 }
 
-/** Every id kept (or, with `drop`, dropped) for one reason: the call itself failed. */
-export function failedDeletion(ids: string[], why: string, drop = false): SignupDeletion {
-  return { done: [], kept: drop ? new Map() : new Map(ids.map((id) => [id, why])), dropped: drop ? new Map(ids.map((id) => [id, why])) : new Map(), teamsDeleted: [] };
+/** Every id kept for one reason: the call itself failed. */
+export function failedDeletion(ids: string[], error: unknown): SignupDeletion {
+  const why = describeCallError(error);
+  return { done: [], kept: new Map(ids.map((id) => [id, why])), unconfirmed: new Set(wasRefused(error) ? [] : ids), dropped: new Map(), teamsDeleted: [] };
+}
+
+/** Every id dropped for one reason: none can ever be deleted. */
+export function droppedDeletion(ids: string[], why: string): SignupDeletion {
+  return { done: [], kept: new Map(), unconfirmed: new Set(), dropped: new Map(ids.map((id) => [id, why])), teamsDeleted: [] };
 }
 
 /** Merge the answers of several calls (the platform takes 50 ids at a time). */
 export async function inBatches(ids: string[], call: (batch: string[]) => Promise<SignupDeletion>): Promise<SignupDeletion> {
-  const out: SignupDeletion = { done: [], kept: new Map(), dropped: new Map(), teamsDeleted: [] };
+  const out: SignupDeletion = { done: [], kept: new Map(), unconfirmed: new Set(), dropped: new Map(), teamsDeleted: [] };
   for (let i = 0; i < ids.length; i += 50) {
     const part = await call(ids.slice(i, i + 50));
     out.done.push(...part.done);
     for (const [id, why] of part.kept) out.kept.set(id, why);
+    for (const id of part.unconfirmed) out.unconfirmed.add(id);
     for (const [id, why] of part.dropped) out.dropped.set(id, why);
     out.teamsDeleted.push(...part.teamsDeleted);
   }
   return out;
+}
+
+/** Whether the platform refused the call (4xx), so it changed nothing. After a lost answer or a 5xx nobody knows. */
+export function wasRefused(error: unknown): boolean {
+  return error instanceof CliApiError && error.statusCode >= 400 && error.statusCode < 500;
 }
 
 /** What a failed call answered, for the record's line. */
@@ -181,7 +195,7 @@ export function deleteAccounts(client: ApiClient, projectId: string, ids: string
     try {
       return readDeletionAnswer(batch, await client.call<DeletionAnswer>('POST', '/auth/users/delete', { ids: batch, ...teamsOption(groups) }, { project_id: projectId }), groups);
     } catch (error) {
-      return failedDeletion(batch, describeCallError(error));
+      return failedDeletion(batch, error);
     }
   });
 }
@@ -191,13 +205,14 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
-export interface SweepResult { deleted: string[]; failed: string[]; unknownId: string[]; dropped: string[]; teamsDeleted: string[] }
+/** `unconfirmed`: the entries of `failed` whose account may be gone all the same. */
+export interface SweepResult { deleted: string[]; failed: string[]; unconfirmed: string[]; unknownId: string[]; dropped: string[]; teamsDeleted: string[] }
 
 /** Finish the records of runs that ended (this one, or one that was interrupted): delete each
  *  recorded id, and report addresses whose id was never learned (they are never deleted by
  *  address). Records of another `somewhere test` still running are left to it. */
 export async function sweepAccounts(control: SweepControl, root: string): Promise<SweepResult> {
-  const result: SweepResult = { deleted: [], failed: [], unknownId: [], dropped: [], teamsDeleted: [] };
+  const result: SweepResult = { deleted: [], failed: [], unconfirmed: [], unknownId: [], dropped: [], teamsDeleted: [] };
   const projectId = control.projectId;
   const dir = control.journalDir(root);
   if (!existsSync(dir)) return result;
@@ -205,7 +220,7 @@ export async function sweepAccounts(control: SweepControl, root: string): Promis
   for (const name of readdirSync(dir).filter((entry) => /^\d+-[0-9a-f]{8}\.json$/.test(entry))) {
     const path = join(dir, name);
     let record: AccountRecord;
-    try { record = JSON.parse(readFileSync(path, 'utf8')) as AccountRecord; } catch { result.failed.push(name); continue; }
+    try { record = JSON.parse(readFileSync(path, 'utf8')) as AccountRecord; } catch { result.failed.push(name); result.unconfirmed.push(name); continue; }
     if (record.project_id !== projectId) continue;
     // A record is finished only by a run against the same environment (and the same preview); a record
     // written before records named one is a production record.
@@ -221,7 +236,11 @@ export async function sweepAccounts(control: SweepControl, root: string): Promis
   for (const entry of pending) {
     if (deletion.done.includes(entry.id)) { result.deleted.push(entry.id); forgetRecord(entry.path); }
     else if (deletion.dropped.has(entry.id)) { result.dropped.push(`${entry.email} (${deletion.dropped.get(entry.id)})`); forgetRecord(entry.path); }
-    else result.failed.push(`${entry.email} (${deletion.kept.get(entry.id) ?? 'not deleted'})`);
+    else {
+      const line = `${entry.email} (${deletion.kept.get(entry.id) ?? 'not deleted'})`;
+      result.failed.push(line);
+      if (deletion.unconfirmed.has(entry.id)) result.unconfirmed.push(line);
+    }
   }
   result.teamsDeleted.push(...deletion.teamsDeleted.map((team) => `"${team.name}" (${team.id})`));
   return result;
@@ -246,25 +265,32 @@ export function describeSweep(result: SweepResult, when: string): string[] {
  */
 export async function deleteRunTestUsers(
   client: Pick<ApiClient, 'call'>, projectId: string, requested: string[], keptInvitees: string[] = [],
-): Promise<{ deleted: string[]; remains: string[] }> {
+): Promise<{ deleted: string[]; remains: string[]; unconfirmed: string[] }> {
   const remains: string[] = [];
+  const unconfirmed: string[] = [];
   const once = async (batch: string[]) => {
     const receipt = await client.call<{ deleted?: number; ids?: string[] }>('DELETE', '/auth/test-users', { project_id: projectId, ids: batch });
     const confirmed = receipt?.ids;
     if (receipt?.deleted === batch.length && Array.isArray(confirmed) && confirmed.length === batch.length && batch.every(id => confirmed.includes(id))) return batch;
-    const { identities } = await client.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId });
+    let identities: Array<{ id: string }>;
+    try { ({ identities } = await client.call<{ identities: Array<{ id: string }> }>('GET', '/auth/test-users', undefined, { project_id: projectId })); }
+    catch (error) {
+      // The delete was sent: a failed read says nothing about whether the users are gone.
+      unconfirmed.push(`test users ${batch.join(', ')} (the delete was sent, but the list could not be read: ${describeCallError(error)})`);
+      return [];
+    }
     const left = new Set(identities.map(user => user.id));
     for (const id of batch) if (left.has(id)) remains.push(`test user ${id}`);
     return batch.filter(id => !left.has(id));
   };
   try {
-    return { deleted: await once(requested), remains };
+    return { deleted: await once(requested), remains, unconfirmed };
   } catch (error) {
     const held = heldOwners(error, requested, keptInvitees);
     if (!held) throw error;
     for (const [id, why] of held) remains.push(`test user ${id} (${why})`);
     const rest = requested.filter(id => !held.has(id));
-    return { deleted: rest.length ? await once(rest) : [], remains };
+    return { deleted: rest.length ? await once(rest) : [], remains, unconfirmed };
   }
 }
 

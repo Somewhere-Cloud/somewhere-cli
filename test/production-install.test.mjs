@@ -18,9 +18,11 @@ test('packed CLI starts and offers deploy notes after an offline production-only
   assert.ok(!packed.files.some(({ path }) => path.startsWith('node_modules/')));
   const paths = packed.files.map(({ path }) => path);
   assert.ok(!paths.some((path) => path.startsWith('dist/docs/')));
-  for (const path of ['dist/lib/bundle.js', 'dist/lib/bundle.js.map', 'NOTICE.third-party.txt']) {
+  for (const path of ['dist/lib/bundle.js', 'NOTICE.third-party.txt']) {
     assert.ok(paths.includes(path));
   }
+  assert.ok(!paths.some((path) => path.endsWith('.map')), 'no source map ships');
+  assert.doesNotMatch(readFileSync(join(root, 'node_modules/@somewhere-cloud/cli/dist/lib/bundle.js'), 'utf8').slice(-500), /sourceMappingURL/, 'and the bundle names none');
   assert.equal(existsSync(join(root, 'node_modules/typescript')), false);
   const installed = join(root, 'node_modules/@somewhere-cloud/cli');
   const cli = join(installed, 'bin/somewhere.js');

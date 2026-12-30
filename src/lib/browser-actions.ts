@@ -257,10 +257,37 @@ export function normalizeBrowserActions(raw: unknown, baseDir = process.cwd()):
   return { ok: true, actions };
 }
 
+/**
+ * Split at the first unescaped `=` outside `[...]` and `(...)`, so a selector
+ * such as `[data-testid=email]` stays whole and the value keeps every later
+ * `=`, bracket and quote exactly as typed. Quotes only group text inside
+ * brackets: outside them an apostrophe is ordinary text (`aria/Bob's name`).
+ *
+ * The error never includes `raw`: the value may be a password.
+ */
 function splitSelectorValue(raw: string, flag: '--fill' | '--select'): { selector: string; value: string } {
-  const at = raw.indexOf('=');
-  if (at <= 0) throw new Error(`${flag} expects <selector>=<value> (for example ${flag} '#email=a@b.co').`);
-  return { selector: raw.slice(0, at), value: raw.slice(at + 1) };
+  const closers: string[] = [];
+  let quote = '';
+  for (let at = 0; at < raw.length; at++) {
+    const char = raw[at];
+    if (char === '\\') at++; // the next character is escaped
+    else if (quote) {
+      if (char === quote) quote = '';
+    } else if (closers.length && (char === '"' || char === "'")) quote = char;
+    else if (char === '[') closers.push(']');
+    else if (char === '(') closers.push(')');
+    else if (char === ']' || char === ')') {
+      if (closers.pop() !== char) break;
+    } else if (char === '=' && !closers.length) {
+      const selector = raw.slice(0, at);
+      if (!selector.trim()) break;
+      return { selector, value: raw.slice(at + 1) };
+    }
+  }
+  throw new Error(
+    `${flag} expects <selector>=<value>, with every bracket and quote in the selector closed ` +
+      `(for example ${flag} '[name=plan]=pro'). You can also put the step in --actions. No browser step ran.`,
+  );
 }
 
 const UPLOAD_USAGE =
@@ -285,8 +312,8 @@ const UPLOAD_USAGE =
  * a file attaches to the `<input type="file">` itself. Pseudo-CLASSES use a
  * single colon (`input:not([disabled])`) and are unaffected.
  *
- * --fill and --select keep first-`=` splitting: their values routinely contain
- * `=` (query strings, base64, tokens), which is the opposite trade-off.
+ * --fill and --select split at the first `=` outside brackets instead: their
+ * values routinely contain `=` (query strings, base64, tokens).
  */
 export function splitUploadMapping(raw: string): { selector: string; value: string } {
   const explicit = raw.indexOf('::');

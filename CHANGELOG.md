@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.258
+
+- `somewhere browser --fill` and `--select` keep an attribute selector whole: `--fill '[data-testid=email]=a@b.co'` fills that field. Before, the selector was cut at its first `=`, so the text could go into a different field and the step still passed. When the selector and value cannot be told apart, the command stops before any browser opens and does not repeat what was typed.
+
 ## 0.38.256
 
 - In new styled starters, a long word in the app name no longer runs over the signed-in email in the phone header. Short names stay on one line where they fit, long ones wrap, and Sign out keeps its room.

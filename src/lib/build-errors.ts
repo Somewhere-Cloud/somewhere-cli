@@ -107,9 +107,10 @@ export function isBuildError(err: unknown): err is CliApiError {
 /**
  * Print a structured build failure: file:line heading, local code frame,
  * remaining errors, missing assets, hint. Returns true if it rendered
- * (caller falls back to generic output otherwise).
+ * (caller falls back to generic output otherwise). `next` is said when the
+ * platform's message does not say what this failure means.
  */
-export function renderBuildError(err: CliApiError, baseDir: string): boolean {
+export function renderBuildError(err: CliApiError, baseDir: string, next = 'Nothing from this deploy is live. Fix the error and redeploy.'): boolean {
   const data = (err.data ?? {}) as BuildErrorData;
   let details: BuildErrorDetail[] =
     Array.isArray(data.errors) && data.errors.length > 0
@@ -156,7 +157,7 @@ export function renderBuildError(err: CliApiError, baseDir: string): boolean {
     // What the platform said that the lines above do not already show: a what-to-do paragraph (such as the exact
     // package.json line for a package that is not installed) and whether anything is live. Printed as written.
     const said = platformParagraphs(err.message, data);
-    if (said.length === 0) said.push('Nothing from this deploy is live. Fix the error and redeploy.');
+    if (said.length === 0) said.push(next);
     said.forEach((paragraph, i) => info(i === said.length - 1 ? `${paragraph} ${dim(`[BUILD_ERROR, HTTP ${err.statusCode}]`)}` : paragraph));
   } else {
     // Non-BUILD_ERROR codes (DEPLOY_BLANK_PAGE) carry context the frame

@@ -27,6 +27,11 @@ export const IGNORE = new Set([
   '.vercel',
 ]);
 
+/** A file or folder name a project deploy never publishes, at any depth. */
+export function neverPublishedName(name: string): boolean {
+  return IGNORE.has(name) || (name.startsWith('.') && name !== '.well-known');
+}
+
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB per file
 export const MAX_DEPLOY_BLOB_BYTES = 25 * 1024 * 1024;
 /** The platform's inline deploy limit (RELEASE_DEPLOY_PAYLOAD_LIMIT_BYTES in the platform worker's
@@ -154,6 +159,8 @@ export interface CollectOptions {
   deployBlobs?: boolean;
   checkCliCredentials?: boolean;
   inlineFileLimitBytes?: number;
+  /** Publish both sources of one handler key instead of refusing: preview's save loop judges that per save. */
+  allowHandlerCollision?: boolean;
   /**
    * The folder is the site (`deploy --prebuilt <folder>`, tsk_24706ca5): publish everything in it except the
    * never-publish set (SITE_NEVER_PUBLISH, dotfiles other than .well-known, the sensitive-path policy, database files,
@@ -292,7 +299,7 @@ export function collectFiles(baseDir: string, options: CollectOptions = {}): Col
     out.sensitive.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  const collision = handlerCollision(publish);
+  const collision = options.allowHandlerCollision ? null : handlerCollision(publish);
   if (collision) throw new Error(collision);
 
   if (options.deployBlobs && (
@@ -390,8 +397,7 @@ function walk(
       }
     } else if (!IGNORE.has(entry.name) && entry.name.startsWith('.') && entry.name !== '.well-known') out.dotfilesLeftOut = true;
     if (
-      (!siteFolder && IGNORE.has(entry.name)) ||
-      (entry.name.startsWith('.') && entry.name !== '.well-known') ||
+      (!siteFolder && neverPublishedName(entry.name)) ||
       ignore.ignores(relPath, entry.isDirectory())
     ) {
       continue;
@@ -694,32 +700,20 @@ function includeHadNoEffect(baseDir: string, raw: string, published: string[]): 
   if (!existsSync(join(baseDir, path))) return 'there is no such file or folder in this project';
   if (published.some((p) => p === path || p.startsWith(`${path}/`))) return null;
   if (isSensitiveDeployPath(path)) return 'it is blocked by the sensitive-path policy, which --include does not override';
-  if (path.split('/').some((seg) => IGNORE.has(seg) || (seg.startsWith('.') && seg !== '.well-known'))) return 'dotfiles and tool folders are never published, and --include does not override that';
+  if (path.split('/').some(neverPublishedName)) return 'dotfiles and tool folders are never published, and --include does not override that';
   return 'it is kept out by .gitignore or .somewhereignore, which --include does not override';
 }
 
 /**
- * Preview's save loop uploads changed files one batch at a time. Judge each
- * batch the way a deploy judges the tree: files the project's .gitignore or
- * .somewhereignore keeps out are not uploaded, and an uploaded file over the
- * per-file limit refuses the whole batch before anything is read or sent
- *. `paths` are relative to `baseDir`.
+ * Preview's save loop uploads changed files one batch at a time. Which of
+ * `paths` go up is the deploy's own verdict on the folder as it is now, so the
+ * loop never sends a file a deploy would keep back. A file over the per-file
+ * limit is returned apart: it refuses the whole batch.
  */
-export function previewBatchCheck(baseDir: string, paths: string[]): { upload: string[]; ignored: string[]; oversize: Array<{ path: string; bytes: number }> } {
-  const ignore = loadDeployIgnore(baseDir);
-  const gitIgnored = ignore.gitIgnored(baseDir, paths.map(toDeployPath));
-  const upload: string[] = [], ignored: string[] = [], oversize: Array<{ path: string; bytes: number }> = [];
-  for (const raw of paths) {
-    const rel = toDeployPath(raw);
-    const parts = rel.split('/');
-    const kept = parts.some((_, i) => ignore.ignores(parts.slice(0, i + 1).join('/'), i < parts.length - 1));
-    if (kept || gitIgnored.has(rel)) { ignored.push(rel); continue; }
-    let bytes = 0;
-    try { bytes = statSync(join(baseDir, raw)).size; } catch { /* vanished: the caller skips it */ }
-    if (bytes > MAX_FILE_SIZE) oversize.push({ path: rel, bytes });
-    upload.push(raw);
-  }
-  return { upload, ignored, oversize };
+export function previewBatchCheck(baseDir: string, paths: string[]): { upload: string[]; oversize: Array<{ path: string; bytes: number }> } {
+  const now = collectFiles(baseDir, { readBinary: false, allowHandlerCollision: true });
+  const published = new Set(now.published), changed = new Set(paths);
+  return { upload: paths.filter((path) => published.has(path)), oversize: now.oversize.filter((entry) => changed.has(entry.path)) };
 }
 
 /** The save-loop form of oversizeRefusal: nothing in this save was sent. */

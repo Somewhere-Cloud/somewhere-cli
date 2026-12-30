@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.38.263
+
+- `somewhere test --preview` tests the preview in every test that uses `openAppTest()`. Before, a script or Playwright spec that did not pass `{ preview: true }` tested the live app and could write to its data. `openAppTest({ preview: false })` is refused in a preview run.
+- In a preview run, the `data()` helper and `UserSession` read the preview, not the live app.
+- `openAppTest()` says which app it tests, once per run. In a preview, call `app.prepare(context)` on each browser context before opening a page; without it the page answers 404.
+
+## 0.38.262
+
+- After a failed test script on a preview, the next step names `preview` and reruns with `test --preview --failed`. Before, it said to run `deploy`, which publishes to production, and its rerun tested the live app.
+- A compile error in `somewhere preview` no longer says to redeploy. It says the preview was not updated and to run `somewhere preview` again.
+
+## 0.38.261
+
+- `somewhere preview --watch` sends what was saved, added or deleted while its first sync was running, and only then says it is watching. Before, such a change stayed out of the preview, with no message, until the file was saved again.
+- `--watch` now follows every file a deploy publishes, including `.scss`, `.yml`, `.csv`, `.pdf` and `.well-known/`. Before, saving those did nothing. Preview no longer sends tests and root notes, because a deploy never published them.
+- When a save fails or does not compile, all of its files go out with the next save. Before, only the file you saved again did, and the preview could miss the others.
+
 ## 0.38.260
 
 - A file saved while `somewhere preview` is still sending is no longer recorded as sent. Before, if that preview was promoted, the next `somewhere pull` could replace the newer local file with the older live copy, and a test script on the preview (`openAppTest({ preview: true })`) did not say the preview was missing the edit. Now `pull` keeps the file and the script names it. This covers `preview`, `preview --once` and each `--watch` save.

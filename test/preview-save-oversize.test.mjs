@@ -10,6 +10,7 @@ import { planPreviewSave } from '../dist/commands/dev.js';
 // (the last preview stays as it was), and the save is held for the next one.
 // Files the project ignores are never uploaded and never refuse a save.
 const BIG = 6 * 1024 * 1024;
+const inPreview = new Set(['index.html', 'public/hero.png', 'public/big.json', 'old.css']);
 const queue = () => ({ pendingChanged: new Set(), pendingDeleted: new Set(), heldChanged: new Set(), heldDeleted: new Set() });
 
 test('valid save is sent; the same file grown past the limit refuses and is held; ignored large files never refuse', () => {
@@ -22,14 +23,14 @@ test('valid save is sent; the same file grown past the limit refuses and is held
 
   // 1. A valid save goes out.
   q.pendingChanged.add('public/hero.png'); q.pendingChanged.add('index.html');
-  let plan = planPreviewSave(dir, q);
+  let plan = planPreviewSave(dir, q, inPreview);
   assert.equal(plan.action, 'send');
   assert.deepEqual(plan.upload.sort(), ['index.html', 'public/hero.png']);
 
   // 2. The same file grows past the limit, alongside an ordinary edit: nothing goes out.
   writeFileSync(join(dir, 'public/hero.png'), Buffer.alloc(BIG, 1));
   q.pendingChanged.add('public/hero.png'); q.pendingChanged.add('index.html');
-  plan = planPreviewSave(dir, q);
+  plan = planPreviewSave(dir, q, inPreview);
   assert.equal(plan.action, 'refuse');
   assert.match(plan.message, /Nothing in this save was sent: this file is over the 5\.0 MB per-file limit/);
   assert.match(plan.message, /public\/hero\.png \(6\.0 MB\)/);
@@ -42,7 +43,10 @@ test('valid save is sent; the same file grown past the limit refuses and is held
   writeFileSync(join(dir, 'public/hero.png'), Buffer.alloc(2048, 1)); // fixed
   writeFileSync(join(dir, 'public/raw-video.mp4'), Buffer.alloc(BIG, 1));
   q.pendingChanged.add('public/raw-video.mp4');
-  plan = planPreviewSave(dir, q);
+  assert.equal(planPreviewSave(dir, q, inPreview).action, 'none', 'a save of only an ignored file sends nothing');
+  assert.deepEqual([...q.heldChanged].sort(), ['index.html', 'public/hero.png'], 'and leaves the held save waiting');
+  q.pendingChanged.add('public/raw-video.mp4'); q.pendingChanged.add('public/hero.png');
+  plan = planPreviewSave(dir, q, inPreview);
   assert.equal(plan.action, 'send');
   assert.deepEqual(plan.upload.sort(), ['index.html', 'public/hero.png'], 'the held save goes out with this one; the ignored file does not');
   assert.equal(q.heldChanged.size, 0);
@@ -50,14 +54,15 @@ test('valid save is sent; the same file grown past the limit refuses and is held
 
 test('a deletion held with a refused save is sent with the next one', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sw-preview-save-'));
-  writeFileSync(join(dir, 'big.json'), 'x'.repeat(BIG));
+  mkdirSync(join(dir, 'public'));
+  writeFileSync(join(dir, 'public/big.json'), 'x'.repeat(BIG));
   const q = queue();
-  q.pendingChanged.add('big.json'); q.pendingDeleted.add('old.css');
-  assert.equal(planPreviewSave(dir, q).action, 'refuse');
-  writeFileSync(join(dir, 'big.json'), '{}');
-  q.pendingChanged.add('big.json');
-  const plan = planPreviewSave(dir, q);
+  q.pendingChanged.add('public/big.json'); q.pendingDeleted.add('old.css');
+  assert.equal(planPreviewSave(dir, q, inPreview).action, 'refuse');
+  writeFileSync(join(dir, 'public/big.json'), '{}');
+  q.pendingChanged.add('public/big.json');
+  const plan = planPreviewSave(dir, q, inPreview);
   assert.equal(plan.action, 'send');
-  assert.deepEqual(plan.upload, ['big.json']);
+  assert.deepEqual(plan.upload, ['public/big.json']);
   assert.deepEqual(plan.deleted, ['old.css']);
 });

@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { describeReport, type CheckFailure, type Leftover, type ReportCheck } from './test-report.js';
 import type { APIRequestContext, BrowserContext, LaunchOptions, Locator, Page } from '@playwright/test';
 import { loadProjectConfig } from './config.js';
-import type { TestTarget } from './test-target.js';
+import { choosePreview, type TestTarget } from './test-target.js';
 import { collectFiles } from './files.js';
 import { hashFiles } from './base-files.js';
 import { describeSweep, forgetRecord, sweepAccounts } from './form-accounts.js';
@@ -81,8 +81,8 @@ export interface OpenOptions {
    *  (an undeployed or refused change), so the script never tests an old release. With `preview`, the
    *  same check is against what this folder last saved to its preview. */
   undeployed?: 'refuse' | 'allow';
-  /** Test this folder's open preview instead of production (true), or a named preview session. The
-   *  script uses only the preview's own credential, is pinned to the version saved when it opens,
+  /** Test this folder's open preview instead of production (true), or a named preview session. Under
+   *  `somewhere test --preview` the script always tests the preview, and `false` is refused. The script uses only the preview's own credential, is pinned to the version saved when it opens,
    *  and never touches production. Prepare each browser context with app.prepare(context), or let
    *  signUp/signIn/verify/data do it for the page they get. */
   preview?: boolean | string;
@@ -114,6 +114,19 @@ const PACKAGE_MANIFESTS = new Set(['package.json', 'package-lock.json', 'npm-shr
 /** Changed files split into the app's own and the package manifests (a note, not a refusal). */
 export function splitManifests(changed: string[]): { app: string[]; manifests: string[] } {
   return { app: changed.filter(file => !PACKAGE_MANIFESTS.has(file)), manifests: changed.filter(file => PACKAGE_MANIFESTS.has(file)) };
+}
+
+/** One line that says which app is tested, once per run: `somewhere test` passes what its earlier scripts said
+ *  (SW_TEST_TOLD). A Playwright worker always says it; the reporter shows it with the first failure only. */
+function sayTarget(origin: string, preview: boolean): void {
+  const told = preview ? 'preview' : 'live';
+  const before = (process.env.SW_TEST_TOLD ?? '').split(',').filter(Boolean);
+  if (before.includes(told) && process.env.TEST_WORKER_INDEX === undefined) return;
+  console.log(preview
+    ? `Testing the preview at ${origin}; call app.prepare(context) on each browser context before opening a page, or the page answers 404.`
+    : `Testing the live app at ${origin}.`);
+  process.env.SW_TEST_TOLD = [...before, told].join(',');
+  handOver({ from: 'opened', leftBehind: [], preview, told });
 }
 
 /** Published files of this folder that differ from what it last deployed (or, for `preview`, last
@@ -204,9 +217,11 @@ export class AppTest {
     const projectId = loadProjectConfig(root)?.project_id;
     if (!projectId) throw new Error(`${root} is not a linked Somewhere project (no .somewhere.json with a project_id).`);
     // A preview script uses only the preview's own credential; your sign-in is not read.
-    const preview = options.preview !== undefined && options.preview !== false;
+    const { preview, pinned } = choosePreview(projectId, options.preview, 'openAppTest');
+    // Said at once, so a script that stops before finish() is still reported as what it tested.
+    handOver({ from: 'opened', leftBehind: [], preview });
     const control = preview
-      ? await openPreviewControl({ root, projectId, ...(typeof options.preview === 'string' ? { previewSessionId: options.preview } : {}) })
+      ? await openPreviewControl({ root, projectId, ...(typeof options.preview === 'string' ? { previewSessionId: options.preview } : pinned ? { expect: pinned } : {}) })
       : await openProductionControl(projectId, undefined, true);
     const target = control.target;
     if ((options.undeployed ?? 'refuse') === 'refuse') {
@@ -234,6 +249,7 @@ export class AppTest {
     process.env.SW_TEST_RUN ??= randomUUID();
     // Failure output keeps the path of this app's own pages (test-diagnostics scrub).
     process.env.SW_TEST_ORIGIN = target.origin;
+    sayTarget(target.origin, preview);
     for (const line of describeSweep(await sweepAccounts(control, root), 'Before this script')) process.stderr.write(line + '\n');
     // One result file per script (tests/app-check.mjs → .somewhere/app-check.json), so two scripts never overwrite each other.
     const scriptName = process.argv[1] ? basename(process.argv[1]).replace(/\.[cm]?[jt]s$/, '') : 'app-check';
@@ -388,12 +404,12 @@ export class AppTest {
     const reported: ReportCheck[] = this.checks.map(({ ms, ...check }) => ({ ...check,
       ...(check.error ? { error: scrub(check.error) } : {}) }));
     const resultFile = relative(this.root, this.resultsPath);
-    const handedOver = handOver({ from: this.resultsPath, checks: reported, resultFile, leftBehind });
+    const handedOver = handOver({ from: this.resultsPath, checks: reported, resultFile, leftBehind, preview });
     // A Playwright worker's runner reads only what was left behind; the checks are still printed there.
     if (!handedOver || process.env.TEST_WORKER_INDEX !== undefined) {
       const verbose = process.argv.includes('--verbose') || process.env.SW_TEST_VERBOSE === '1';
       const script = process.argv[1] ? relative(this.root, resolve(process.argv[1])) : 'this script';
-      process.stdout.write(describeReport([{ script, checks: reported, resultFile, leftBehind }], { verbose }).join('\n') + '\n');
+      process.stdout.write(describeReport([{ script, preview, checks: reported, resultFile, leftBehind }], { verbose }).join('\n') + '\n');
     }
     // After the version changed there is no same version to rerun on.
     if (live !== this.release) {

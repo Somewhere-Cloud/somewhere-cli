@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,7 +101,8 @@ async function fakePlatform({ checkNoticeOverlap = false, projectAnswer } = {}) 
         return json(res, { jsonrpc: '2.0', id: body.id, result: {} });
       }
       if (req.method === 'POST' && url.pathname === '/v1/deploy' && body.preview) {
-        state.onSync?.(body);
+        const refusal = state.onSync?.(body);
+        if (refusal) return json(res, refusal, 400);
         const session = body.preview_session_id;
         const existing = state.previews.get(session);
         if (body.expected_preview_id === null) {
@@ -422,6 +423,8 @@ test('a file saved while preview --once is sending is recorded as sent, named by
     const tested = await run(['test', '--preview', 'tests/check.mjs'], dir, env);
     assert.notEqual(tested.status, 0, tested.all);
     assert.match(tested.all, /This folder has changes its preview does not have \(api\/hello\.ts, index\.html, public\/dot\.png\)/);
+    assert.match(tested.all, /Next: fix what each FAIL line names, run npx @somewhere-cloud\/cli preview, then npx @somewhere-cloud\/cli test --preview --failed/);
+    assert.doesNotMatch(tested.all, /cli deploy/);
 
     const promoted = await run(['promote', session, previewId, '--yes'], dir, env);
     assert.match(promoted.all, /This folder now starts from v2/);
@@ -441,17 +444,10 @@ test('a file saved while preview --once is sending is recorded as sent, named by
   }
 });
 
-test('preview --watch records each save as sent, also when the file is saved again while it is sending', { skip: process.platform === 'win32' }, async () => {
-  const platform = await fakePlatform();
-  const { home, dir } = folder();
-  let patches = 0;
-  // The first save goes through; the file changes meanwhile, and that second save is refused.
-  platform.state.onPatch = () => {
-    patches += 1;
-    if (patches > 1) return { ok: false, error: { code: 'INVALID_REQUEST', message: 'refused' } };
-    write(dir, 1);
-  };
-  write(dir, 0);
+/** `preview --watch` in `dir`; `patches` collects each save the platform is sent. */
+function startWatch(platform, home, dir, answer = () => undefined) {
+  const patches = [];
+  platform.state.onPatch = (body) => { patches.push(body); return answer(patches.length); };
   const child = spawn(process.execPath, [distIndex, 'preview', '--watch'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...process.env, ...platform.env(home), CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_NO_UPDATE_CHECK: '1',
     SOMEWHERE_PREVIEW_POLL_MS: '600000', BROWSER: '/usr/bin/false',
@@ -459,21 +455,137 @@ test('preview --watch records each save as sent, also when the file is saved aga
   let out = '';
   child.stdout.on('data', (chunk) => (out += chunk)); child.stderr.on('data', (chunk) => (out += chunk));
   const closed = new Promise((resolve) => child.on('close', resolve));
-  const until = async (check, what) => {
-    for (const end = Date.now() + 15_000; !check(); await new Promise((r) => setTimeout(r, 50))) {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${out}`);
-    }
+  return {
+    patches,
+    get out() { return out; },
+    async until(check, what) {
+      for (const end = Date.now() + 15_000; !check(); await new Promise((r) => setTimeout(r, 50))) {
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${out}`);
+      }
+    },
+    async stop() { child.kill('SIGKILL'); await closed; },
   };
+}
+const refused = { ok: false, error: { code: 'INVALID_REQUEST', message: 'refused' } };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a compile error in a preview says the preview was not updated, and never to deploy', async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
   try {
-    await until(() => /Watching/.test(out), 'the first sync');
-    await new Promise((r) => setTimeout(r, 1500)); // watcher ready
+    platform.state.onSync = () => ({ ok: false, error: 'BUILD_ERROR', message: 'Build failed', data: { file: 'index.html', line: 1, column: 1, error: 'Unexpected token' } });
+    const result = await run(['preview', '--once'], dir, platform.env(home));
+    assert.equal(result.status, 1, result.all);
+    assert.match(result.all, /Build failed/);
+    assert.match(result.all, /The preview was not updated\. Fix the error, then run `somewhere preview` again\./);
+    assert.doesNotMatch(result.all, /deploy/i);
+  } finally {
+    await platform.close();
+  }
+});
+
+test('preview --watch records each save as sent, also when the file is saved again while it is sending', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  write(dir, 0);
+  // The first save goes through; the files change meanwhile, and that second save is refused.
+  const watching = startWatch(platform, home, dir, (n) => { if (n > 1) return refused; write(dir, 1); });
+  try {
+    await watching.until(() => /Watching/.test(watching.out), 'the first sync');
     writeFileSync(join(dir, 'index.html'), '<h1>first save</h1>\n');
-    await until(() => patches > 1 && /✗ failed/.test(out), 'the refused second save');
+    await watching.until(() => watching.patches.length > 1 && /✗ failed/.test(watching.out), 'the refused second save');
     assert.equal(record(dir).files['index.html'], sha('<h1>first save</h1>\n'), 'the preview holds the first save');
     assert.deepEqual({ ...recorded(dir), 'index.html': null }, { ...hashes(0), 'index.html': null }, 'files whose save was refused stay as last sent');
   } finally {
-    child.kill('SIGKILL');
-    await closed;
+    await watching.stop();
+    await platform.close();
+  }
+});
+
+test('preview --watch sends what was saved, added or deleted during the first sync before it says it is watching', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  write(dir, 0);
+  writeFileSync(join(dir, 'public', 'old.css'), 'a{}\n');
+  platform.state.onSync = () => {
+    write(dir, 1);
+    writeFileSync(join(dir, 'api', 'new.ts'), 'export default 3;\n');
+    rmSync(join(dir, 'public', 'old.css'));
+  };
+  const watching = startWatch(platform, home, dir);
+  try {
+    await watching.until(() => /Watching/.test(watching.out), 'the watch line');
+    assert.equal(watching.patches.length, 1, watching.out);
+    const [patch] = watching.patches;
+    assert.deepEqual(patch.update_files, { 'index.html': SAVED['index.html'][1] });
+    assert.deepEqual(patch.update_functions, { 'api/hello.ts': SAVED['api/hello.ts'][1], 'api/new.ts': 'export default 3;\n' });
+    assert.deepEqual(patch.update_binary_files, { 'public/dot.png': SAVED['public/dot.png'][1].toString('base64') });
+    assert.deepEqual(patch.delete_files, ['public/old.css']);
+    assert.deepEqual(recorded(dir), hashes(1));
+    assert.equal(record(dir).files['public/old.css'], undefined);
+    assert.ok(watching.out.indexOf('✓ preview') < watching.out.indexOf('Watching'), 'sent before the watch line');
+  } finally {
+    await watching.stop();
+    await platform.close();
+  }
+});
+
+test('preview --watch sends a save of any published file, and nothing for a file a deploy keeps back', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  const published = ['src/theme.scss', 'public/terms.pdf', 'public/data.csv', '.well-known/security.txt'];
+  const keptBack = ['tests/page.spec.ts', 'server.log', 'public/ignored.txt', 'app.sqlite'];
+  const save = (paths, text) => {
+    for (const path of paths) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+  };
+  writeFileSync(join(dir, '.somewhereignore'), 'public/ignored.txt\n');
+  save([...published, ...keptBack], 'one\n');
+  const watching = startWatch(platform, home, dir);
+  try {
+    await watching.until(() => /Watching/.test(watching.out), 'the watch line');
+    assert.equal(watching.patches.length, 0, 'an unchanged folder sends nothing');
+    await pause(1000);
+    const before = platform.state.requests.length;
+    save(keptBack, 'two\n');
+    await pause(1500);
+    assert.equal(platform.state.requests.length, before, 'a file that is not published costs no request');
+    save(published, 'two\n');
+    const sent = () => watching.patches.flatMap((patch) => [...Object.keys(patch.update_files ?? {}), ...Object.keys(patch.update_binary_files ?? {})]);
+    await watching.until(() => new Set(sent()).size === published.length, 'every published file');
+    assert.deepEqual([...new Set(sent())].sort(), [...published].sort());
+
+    // A log written without pause does not hold a save back.
+    const log = setInterval(() => writeFileSync(join(dir, 'server.log'), String(Date.now())), 100);
+    try {
+      await pause(300);
+      writeFileSync(join(dir, 'index.html'), '<h1>beside a busy log</h1>\n');
+      await watching.until(() => sent().includes('index.html'), 'the save beside a busy log');
+    } finally { clearInterval(log); }
+  } finally {
+    await watching.stop();
+    await platform.close();
+  }
+});
+
+test('a save the platform refused goes out with the next save', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  write(dir, 0);
+  const watching = startWatch(platform, home, dir, (n) => (n === 1 ? refused : undefined));
+  // Both saves reach the first request through the scan, so they are one batch.
+  platform.state.onSync = () => write(dir, 1);
+  try {
+    await watching.until(() => /Watching/.test(watching.out), 'the watch line');
+    assert.match(watching.out, /✗ failed/);
+    writeFileSync(join(dir, 'api/hello.ts'), 'export default 4;\n');
+    await watching.until(() => /✓ preview/.test(watching.out), 'the next save');
+    assert.deepEqual(watching.patches[1].update_functions, { 'api/hello.ts': 'export default 4;\n' });
+    assert.deepEqual(watching.patches[1].update_files, { 'index.html': SAVED['index.html'][1] }, 'the other file of the refused save');
+  } finally {
+    await watching.stop();
     await platform.close();
   }
 });

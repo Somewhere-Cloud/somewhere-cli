@@ -7,7 +7,10 @@ import { leftBehindLines } from './test-left-behind.js';
 /** The one way the docs, the starter's test file and this output write the commands: works in a fresh project
  *  with no global install (the starter pins @somewhere-cloud/cli). */
 export const DEPLOY_COMMAND = 'npx @somewhere-cloud/cli deploy';
+export const PREVIEW_COMMAND = 'npx @somewhere-cloud/cli preview';
 export const TEST_COMMAND = 'npx @somewhere-cloud/cli test';
+/** The command that runs the tests again where they ran: without --preview it would test the live app. */
+export const testCommand = (preview: boolean) => (preview ? `${TEST_COMMAND} --preview` : TEST_COMMAND);
 
 export interface CheckFailure { expected: string; happened: string; step: string; evidence?: string }
 export interface ReportCheck {
@@ -21,8 +24,8 @@ export interface ReportCheck {
  *  otherwise the platform said it is still there. `goesWithPreview`: it is held in the preview, which is deleted whole. */
 export interface Leftover { what: string; unconfirmed: boolean; goesWithPreview: boolean }
 /** `counted: false`: the script reported no checks of its own (a testing-kit script prints its own), so its one entry
- *  stands for the whole script and the summary counts scripts, not checks. */
-export interface ReportGroup { script: string; checks: ReportCheck[]; resultFile: string | null; counted?: boolean; leftBehind?: Leftover[] }
+ *  stands for the whole script and the summary counts scripts, not checks. `preview`: it tested a preview. */
+export interface ReportGroup { script: string; preview?: boolean; checks: ReportCheck[]; resultFile: string | null; counted?: boolean; leftBehind?: Leftover[] }
 
 const firstLine = (text: string | undefined) => (text ?? '').split('\n').map((line) => line.trim())
   .find((line) => line && !/^(?:hint:|Usage details:|Platform bug reports:)/i.test(line)) ?? '';
@@ -64,8 +67,11 @@ export function describeReport(groups: ReportGroup[], options: { verbose?: boole
   else lines.push(byScript ? `PASSED: ${scripts}` : `PASSED: ${plural(checks.length, 'check')} in ${scripts}`);
   // Beside the verdict, never part of it.
   for (const group of groups) lines.push(...leftBehindLines(group.leftBehind ?? [], many ? group.script : null));
-  if (!checks.length) lines.push(`Next: fix the error in the script's output, then run ${TEST_COMMAND} again.`);
-  else if (failed.length) lines.push(`Next: fix what each FAIL line names, run ${DEPLOY_COMMAND}, then ${TEST_COMMAND} --failed to rerun each script that failed.`);
+  // A failed preview is fixed in the preview: deploy would publish the unfinished change.
+  const toFix = failed.length ? groups.filter((group) => group.checks.some((check) => !check.ok && !check.skipped)) : groups;
+  const preview = toFix.length > 0 && toFix.every((group) => group.preview);
+  if (!checks.length) lines.push(`Next: fix the error in the script's output, then run ${testCommand(preview)} again.`);
+  else if (failed.length) lines.push(`Next: fix what each FAIL line names, run ${preview ? PREVIEW_COMMAND : DEPLOY_COMMAND}, then ${testCommand(preview)} --failed to rerun each script that failed.`);
   const files = [...new Set(groups.map((group) => group.resultFile).filter((file): file is string => Boolean(file)))];
   if (files.length && (failed.length || !checks.length || options.verbose)) lines.push(`Full result: ${files.join(', ')}`);
   return lines;

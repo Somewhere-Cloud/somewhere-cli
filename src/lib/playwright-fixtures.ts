@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { APIRequestContext, APIResponse, BrowserContext, Locator, Page, TestType, PlaywrightTestArgs, PlaywrightTestOptions, PlaywrightWorkerArgs, PlaywrightWorkerOptions } from '@playwright/test';
-import { fixtureTestTarget } from './test-target.js';
+import { fixtureTestTarget, pinnedTarget, previewRun } from './test-target.js';
 import { ApiClient } from './client.js';
 import { assertRefused, type RefusalClient } from './test-refusal.js';
 import { loadProjectConfig } from './config.js';
@@ -14,7 +14,7 @@ import { describeCallError, forgetRecord, wasRefused } from './form-accounts.js'
 import { handOver, leftBehindLines } from './test-left-behind.js';
 import type { Leftover } from './test-report.js';
 import { ready, signUp, signIn, signOut, verify, code as readCode, type FormHost, type FormControl, type Attempt, type Person, type FormSteps, type CodeSteps, type SignUpOptions, type SignInOptions, type FormAdapter } from './form-auth.js';
-import { openPreviewControl, openProductionControl, type TestControl } from './test-control.js';
+import { linkedTestTarget, openPreviewControl, openProductionControl, type TestControl } from './test-control.js';
 import { safeToScreenshot } from './screenshot-guard.js';
 export type { Person, FormSteps, CodeSteps, SignUpOptions, SignInOptions, FormAdapter };
 import type { TestTarget } from './test-target.js';
@@ -78,13 +78,6 @@ function waitOnNavigation(page: Page): Page {
   return page;
 }
 
-/** The run's target as the runner passed it (no credential is ever in it). */
-function runTarget(projectId: string): TestTarget | null {
-  if (!process.env.SW_TEST_TARGET) return null;
-  const target = JSON.parse(process.env.SW_TEST_TARGET) as TestTarget;
-  if (target.projectId !== projectId) throw new Error('Test target belongs to a different project');
-  return target;
-}
 function linkedProject(): string {
   const projectId = loadProjectConfig()?.project_id;
   if (!projectId) throw new Error('Run somewhere test from a linked project folder.');
@@ -94,9 +87,9 @@ function linkedProject(): string {
  *  builds a production client: its control holds only the preview's tool credential. */
 async function previewControlForWorker(): Promise<TestControl | null> {
   const projectId = linkedProject();
-  const target = runTarget(projectId);
-  if (target?.environment !== 'preview') return null;
-  return openPreviewControl({ root: process.cwd(), projectId, expect: target });
+  const run = previewRun(projectId);
+  if (!run) return null;
+  return openPreviewControl({ root: process.cwd(), projectId, ...(run.pinned ? { expect: run.pinned } : {}) });
 }
 
 /** Says what a test could not remove. It never fails the test: `somewhere test` repeats it after its summary; under
@@ -457,7 +450,7 @@ export async function data(client: APIRequestContext, table: string, request: Da
   if (!projectId) throw new Error('Use the data helper from a linked project folder.');
   let target = contextTargets.get(client);
   if (!target || target.projectId !== projectId) {
-    const load = (process.env.SW_TEST_TARGET ? Promise.resolve(null) : testingToken()).then((token) => fixtureTestTarget(new ApiClient(token), projectId)).catch((error) => {
+    const load = linkedTestTarget(projectId).catch((error) => {
       if (contextTargets.get(client)?.load === load) contextTargets.delete(client);
       throw error;
     });
@@ -494,7 +487,7 @@ class FormRun implements FormHost {
       // A preview run uses its worker's preview control; only a production run reads your sign-in.
       const control = this.preview ?? await timed(this.info, 'target snapshot', async () => {
         const projectId = linkedProject();
-        return openProductionControl(projectId, runTarget(projectId) ?? undefined, true);
+        return openProductionControl(projectId, pinnedTarget(projectId) ?? undefined, true);
       });
       diagnostics(this.info).release = control.target.releaseId;
       return { control };

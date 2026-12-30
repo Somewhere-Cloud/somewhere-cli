@@ -61,12 +61,13 @@ test('deploy and check refuse ambiguous handlers before upload in JSON mode', t 
 test('watch holds a conflicting save and never deletes the original when the new file is removed', t => {
   const key = 'api/weather.ts', alias = 'functions/' + key;
   const { cwd } = fixture(t, key);
-  const handlers = new Set([key]);
+  writeFileSync(join(cwd, 'index.html'), '<html></html>');
+  const inPreview = new Set([key]);
   const queue = { pendingChanged: new Set([alias, 'index.html']), pendingDeleted: new Set(), heldChanged: new Set(), heldDeleted: new Set() };
-  assert.equal(planPreviewSave(cwd, queue, handlers).action, 'refuse');
+  assert.equal(planPreviewSave(cwd, queue, inPreview).action, 'refuse');
   queue.pendingDeleted.add(alias);
-  assert.deepEqual(planPreviewSave(cwd, queue, handlers), { action: 'send', upload: ['index.html'], deleted: [] });
+  assert.deepEqual(planPreviewSave(cwd, queue, inPreview), { action: 'send', upload: ['index.html'], deleted: [] });
   queue.pendingChanged.add(alias);
   queue.pendingDeleted.add(key);
-  assert.deepEqual(planPreviewSave(cwd, queue, handlers), { action: 'send', upload: [alias], deleted: [key] });
+  assert.deepEqual(planPreviewSave(cwd, queue, inPreview), { action: 'send', upload: [alias], deleted: [key] });
 });

@@ -14,12 +14,12 @@ import { TEST_PREVIEW_ENV } from '../lib/test-preview-env.js';
 
 export function registerTest(program: Command): void {
   program.command('test [files...]')
-    .description("Run app checks. The default target is the live app. Without file arguments, Playwright specs take priority over hosted checks. A named file runs that script and a named folder runs its .mjs and .cjs scripts.")
+    .description("Run app checks. The default target is the live app. Without file arguments, Playwright specs take priority over hosted checks. A named folder runs its .mjs and .cjs scripts. If it has none, it runs the Playwright specs under that folder.")
     .option('--preview', 'Target this folder\'s open preview. With no filename, run Playwright specs if present, otherwise test scripts. Hosted check lists are skipped. Hard-coded URLs and external services can still receive real requests.')
     .option('--workers <count>', `Tests to run at once: Playwright specs default to 5, test scripts to ${SCRIPTS_AT_ONCE}, or 1 with --preview or --failed; 1 runs them one after another. Users made by newUser() count toward the limit on an app\'s live test users, shared by all runs; preview users do not.`)
     .option('--again', 'Start fresh hosted checks on the live release, even when saved results are available.')
     .option('--only <check>', 'Run access, crawl, or one saved list such as checks/add-note.json. --only access shows what a signed-in stranger and a signed-out visitor can do on each declared table. It uses a complete saved access result when available, or runs the access check now. --again always requests a fresh check.')
-    .option('--failed', 'Rerun failed scripts on the same target. Add --preview for preview failures. Name files to narrow the rerun. Playwright specs rerun only failed tests.')
+    .option('--failed', 'Rerun the scripts that failed last time, one at a time by default. Preview failures need --preview. Name files to rerun fewer scripts. Playwright specs rerun only failed tests.')
     .option('--fail-fast', 'Stop app-check scripts at their first failed check')
     .option('--grep <name>', 'Filter test names (subset)')
     .option('--url <url>', 'Unsupported in phase 1')
@@ -34,7 +34,6 @@ export function registerTest(program: Command): void {
       if (opts.workers !== undefined && !/^[1-9]\d*$/.test(opts.workers)) throw new Error('--workers must be a positive integer');
       const root = process.cwd();
       const files = expandScriptFolders(root, named);
-      if (named.length && !files.length) throw new Error('No .mjs or .cjs scripts in the selected folders. No tests ran.');
       const projectId = loadProjectConfig()?.project_id;
       if (!projectId) throw new Error('Run somewhere test from a linked project folder.' + unlinkedFolderHint());
       if (opts.only !== undefined && (files.length || opts.preview || opts.failed)) {

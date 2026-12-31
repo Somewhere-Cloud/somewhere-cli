@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { describeReport, TEST_COMMAND, type Leftover, type ReportCheck } from './test-report.js';
 import { readHandOver, type StepTimes } from './test-left-behind.js';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { testImportEnv } from './test-run.js';
 import { TEST_PREVIEW_ENV } from './test-preview-env.js';
@@ -26,8 +26,8 @@ export const BROWSER_CRASH_REASON = 'the browser could not read its own files ("
   + 'On macOS this is the disk-access permission for the volume it is on: give the app that runs this command access to removable volumes '
   + '(System Settings > Privacy & Security > Files and Folders), or start it as node node_modules/@somewhere-cloud/cli/bin/somewhere.js test.';
 
-/** Whether the project has any Playwright spec under tests/. */
-export function hasSpecFiles(root: string): boolean {
+/** Whether a folder contains a Playwright spec, including in subfolders. */
+export function hasSpecFiles(root: string, folder = 'tests'): boolean {
   const walk = (dir: string): boolean => {
     if (!existsSync(dir)) return false;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -37,7 +37,7 @@ export function hasSpecFiles(root: string): boolean {
     }
     return false;
   };
-  return walk(join(root, 'tests'));
+  return walk(resolve(root, folder));
 }
 
 export const isScript = (file: string): boolean => /\.[cm]js$/.test(file);
@@ -48,7 +48,12 @@ export function expandScriptFolders(root: string, files: string[]): string[] {
   return files.flatMap((file) => {
     const dir = resolve(root, file);
     if (!existsSync(dir) || !statSync(dir).isDirectory()) return [file];
-    return readdirSync(dir).filter((name) => isScript(name) && statSync(join(dir, name)).isFile()).sort().map((name) => join(file, name));
+    const scripts = readdirSync(dir).filter((name) => isScript(name) && statSync(join(dir, name)).isFile()).sort();
+    if (scripts.length) return scripts.map((name) => join(file, name));
+    if (!hasSpecFiles(root, file)) throw new Error(`No tests in ${file}. No tests ran.`);
+    // Playwright treats arguments as regular expressions against absolute paths.
+    // Match the literal directory including its separator, so checkout-old stays out.
+    return ['^' + (dir + sep).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')];
   });
 }
 

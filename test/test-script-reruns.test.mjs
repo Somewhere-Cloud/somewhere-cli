@@ -65,3 +65,12 @@ test('a bare --failed follows the last runner in a project that also has Playwri
   writeFileSync(join(root, '.somewhere/tests/results.json'), '{}');
   assert.equal(lastRunWasScripts(root), false);
 });
+
+test('an empty named folder stops before any other tests run', () => {
+  const root = project({ 'a.mjs': "console.log('unexpected script');", 'other.spec.ts': '' });
+  mkdirSync(join(root, 'tests/empty'));
+  const result = somewhere(root, ['tests/a.mjs', 'tests/empty']);
+  assert.equal(result.code, 1, result.out);
+  assert.match(result.out, /No tests in tests\/empty\. No tests ran\./);
+  assert.doesNotMatch(result.out, /unexpected script|▶/);
+});

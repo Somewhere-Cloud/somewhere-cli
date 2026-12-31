@@ -237,18 +237,37 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
 
 const LAST = join('.somewhere', 'tests', 'scripts-last.json');
 
-/** The scripts that failed in the last scripts run here, for --failed. */
-export function lastFailedScripts(root: string): string[] {
-  const path = join(root, LAST);
-  if (!existsSync(path)) return [];
-  try { return ((JSON.parse(readFileSync(path, 'utf8')) as { results?: ScriptResult[] }).results ?? []).filter((r) => !r.ok).map((r) => r.script); }
-  catch { return []; }
+/** In a mixed project use the latest runner for an unqualified --failed.
+ * Playwright writes results.json for both test and deploy --test. */
+export function lastRunWasScripts(root: string): boolean {
+  const scripts = statSync(join(root, LAST), { throwIfNoEntry: false });
+  const specs = statSync(join(root, '.somewhere', 'tests', 'results.json'), { throwIfNoEntry: false });
+  return Boolean(scripts && (!specs || scripts.mtimeMs > specs.mtimeMs));
 }
 
-export function recordScriptResults(root: string, results: ScriptResult[], rerunOnly: boolean): void {
+function savedScripts(root: string, projectId: string): ScriptResult[] {
+  const path = join(root, LAST);
+  if (!existsSync(path)) return [];
+  const saved = JSON.parse(readFileSync(path, 'utf8')) as { projectId?: string; results?: ScriptResult[] };
+  return saved.projectId === projectId ? saved.results ?? [] : [];
+}
+
+/** Restrict the last run, never expand a named selection or switch targets. */
+export function lastFailedScripts(root: string, projectId = '', preview = false, files: string[] = []): string[] {
+  const selected = new Set(files.length ? listScripts(root, files) : []);
+  const failed = savedScripts(root, projectId).filter((r) => !r.ok && (!selected.size || selected.has(r.script)));
+  const matching = failed.filter((r) => Boolean(r.preview) === preview);
+  if (matching.length) return matching.map((r) => r.script);
+  if (failed.length) throw new Error(preview
+    ? 'The selected failures were on the live app. No preview scripts ran.'
+    : 'The selected failures were on the preview. Add --preview to rerun them. No live scripts ran.');
+  throw new Error('No matching failed scripts for this project. Run the test file by name first.');
+}
+
+export function recordScriptResults(root: string, results: ScriptResult[], rerunOnly: boolean, projectId = ''): void {
   // A --failed run updates only the scripts it reran; every other script keeps its last result.
-  const previous = rerunOnly && existsSync(join(root, LAST)) ? ((JSON.parse(readFileSync(join(root, LAST), 'utf8')) as { results?: ScriptResult[] }).results ?? []) : [];
+  const previous = rerunOnly ? savedScripts(root, projectId) : [];
   const merged = [...previous.filter((p) => !results.some((r) => r.script === p.script)), ...results];
   mkdirSync(join(root, '.somewhere', 'tests'), { recursive: true });
-  writeFileSync(join(root, LAST), JSON.stringify({ finished: new Date().toISOString(), results: merged }, null, 2) + '\n');
+  writeFileSync(join(root, LAST), JSON.stringify({ projectId, finished: new Date().toISOString(), results: merged }, null, 2) + '\n');
 }

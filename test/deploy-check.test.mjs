@@ -275,11 +275,10 @@ test('a project that cannot be read returns a failed check instead of throwing',
   assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith('.__somewhere')), []);
 });
 
-test('--watch reports a failed check and recovers on the next save', { timeout: 120_000 }, async () => {
-  const dir = project({ 'src/a.ts': 'export const a = document.title;\n' });
-  mkdirSync(join(dir, 'tsconfig.json'));
+/** `typecheck --deploy --watch` on `dir`; `until` waits for its output to match. */
+function startWatch(dir, nodeArgs = []) {
   const bin = fileURLToPath(new URL('../bin/somewhere.js', import.meta.url));
-  const child = spawn(process.execPath, [bin, 'typecheck', '--deploy', '--watch', dir], { env: { ...process.env, NO_COLOR: '1' } });
+  const child = spawn(process.execPath, [...nodeArgs, bin, 'typecheck', '--deploy', '--watch', dir], { env: { ...process.env, NO_COLOR: '1' } });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (out += d));
@@ -290,6 +289,25 @@ test('--watch reports a failed check and recovers on the next save', { timeout: 
       await new Promise((r) => setTimeout(r, 100));
     }
   };
+  return { child, until };
+}
+
+test('--watch checks again for a new file when no folder event arrives', { timeout: 150_000 }, async () => {
+  const dir = project({ 'src/a.ts': 'export const a = 1;\n' });
+  const { child, until } = startWatch(dir, ['--import', new URL('./no-folder-events.mjs', import.meta.url).href]);
+  try {
+    await until(/Deploy check clean/);
+    writeFileSync(join(dir, 'src/b.ts'), 'export const b = missingName;\n');
+    await until(/src\/b\.ts:1:18/);
+  } finally {
+    child.kill('SIGINT');
+  }
+});
+
+test('--watch reports a failed check and recovers on the next save', { timeout: 120_000 }, async () => {
+  const dir = project({ 'src/a.ts': 'export const a = document.title;\n' });
+  mkdirSync(join(dir, 'tsconfig.json'));
+  const { child, until } = startWatch(dir);
   try {
     await until(/Could not run the deploy check/);
     rmSync(join(dir, 'tsconfig.json'), { recursive: true });

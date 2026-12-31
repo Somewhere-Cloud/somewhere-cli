@@ -13,6 +13,7 @@ import { bold, dim, error, info, printJson, red, success, teal, warn } from '../
 import { announceNpxTypeScriptFetch, missingProjectDependencies, missingTypecheckDependenciesMessage, runTypecheck, typecheckCompilerSource, type TypecheckResult } from '../lib/typecheck.js';
 import { lintProject } from '../lib/source-lint.js';
 import { printLintFindings } from './lint.js';
+import { reportUnseenFiles } from '../lib/unseen-files.js';
 import { TYPECHECK_TYPESCRIPT_VERSION } from '../lib/typecheck-version.js';
 
 export const MISSING_TSCONFIG_GUIDANCE =
@@ -242,19 +243,21 @@ function watchAndRun(dir: string, check: () => Promise<unknown>): void {
     }
     if (again) { again = false; void run(); }
   };
-  chokidar.watch(dir, {
-    ignoreInitial: true,
-    ignored: (path: string) => {
-      const rel = relative(dir, path);
-      if (!rel || rel.startsWith('..')) return false;
-      // Dot paths hold the checks' own temporary files; __somewhere_* are the
-      // editor declarations plain typecheck regenerates. Neither is an edit.
-      return rel.split(/[\\/]/).some((seg) => IGNORE.has(seg) || seg.startsWith('.') || seg.startsWith('__somewhere_'));
-    },
-  }).on('all', () => {
+  const ignored = (path: string) => {
+    const rel = relative(dir, path);
+    if (!rel || rel.startsWith('..')) return false;
+    // Dot paths hold the checks' own temporary files; __somewhere_* are the
+    // editor declarations plain typecheck regenerates. Neither is an edit.
+    return rel.split(/[\\/]/).some((seg) => IGNORE.has(seg) || seg.startsWith('.') || seg.startsWith('__somewhere_'));
+  };
+  const watcher = chokidar.watch(dir, { ignoreInitial: true, ignored });
+  watcher.on('all', () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void run(), WATCH_DEBOUNCE_MS);
-  }).on('ready', () => void run());
+  }).on('ready', () => {
+    reportUnseenFiles(watcher, dir, ignored);
+    void run();
+  });
   // Ctrl-C with no check running exits here. A check in flight is stopped by
   // its own runner first (its tree, then its temporary files), which exits 130.
   process.once('SIGINT', () => { if (!running) process.exit(130); });

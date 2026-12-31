@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.265
+
+- `somewhere test` runs test scripts side by side on the live app, 4 at once. `--workers <count>` sets the number, and `--workers 1` runs them one after another. With `--preview` or `--failed` they still run one after another unless you pass `--workers`. Each script's output is printed whole when it ends.
+- A script that finds the app's live test user limit in use by the scripts beside it runs again when they have finished.
+- The results end with the run's time and each script's, and say how much went to making test users, starting the browser, waiting for email and clean-up. With `--json`, a script that uses `openTestApp()` has the same numbers in `times`, in milliseconds.
+- `app.page()` starts the browser while it signs the user in.
+- `somewhere test --failed` stays on the project and target of the failed run. Preview failures need `--preview`; without it they do not run. Before, `--failed` could rerun a preview's failed scripts on the live app.
+- `somewhere test --failed <files>` reruns only the failed scripts you name. In a project with both scripts and Playwright specs, `--failed` on its own reruns whichever ran last. When nothing matches, it says so and runs nothing.
+- `somewhere test <folder>` runs the Playwright specs under that folder when it has no scripts, and stops when it has no tests.
+- After a failed run, the next step says to deploy or update the preview only if the app changed, and gives a rerun command for each target that failed.
+- Reading a test address's messages says so when it returns 20, the most one read gives: older messages may be missing.
+- Publish: a root `migrations/` folder is held back by default, like `scripts/` and `tools/`. It still publishes when an app file refers to it, with `--include migrations`, or with a `!migrations/` line in `.somewhereignore`.
+- `somewhere preview --watch` and `somewhere typecheck --watch` notice a new file even when macOS reports it late or not at all. Before, a new file could stay out of the preview, with no message.
+
 ## 0.38.264
 
 - `somewhere typecheck` now catches a caller's update or delete when its filter uses a column hidden by an `anyOf` branch. This includes writes in `sw.db.tx`.

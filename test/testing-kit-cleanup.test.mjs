@@ -567,3 +567,17 @@ test('a test user kept as a team\'s last owner leaves done() unconfirmed, naming
     assert.match(out, /Run team with a guest/);
   } finally { await stub.close(); }
 });
+
+test('a browser that never started is said once, by page(), and leaves nothing to close', async () => {
+  const stub = await platform();
+  try {
+    const { out } = await run(stub.base, `
+      const app = await openTestApp({ playwright: { chromium: { launch: async () => { throw new Error('no browser here'); } } } });
+      const { owner } = await app.users('owner');
+      try { await app.page(owner); } catch (error) { console.log('THROW', error.message); }
+      await app.done();`);
+    assert.match(out, /THROW no browser here/);
+    assert.match(out, /0 passed, 0 failed\. Test users deleted\./);
+    assert.doesNotMatch(out, /Unhandled|test ran to the end/);
+  } finally { await stub.close(); }
+});

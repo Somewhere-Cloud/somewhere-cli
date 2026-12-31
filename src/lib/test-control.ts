@@ -50,13 +50,16 @@ export interface TestControl {
 
 // ── production ─────────────────────────────────────────────────────────────────────────────────
 
+/** A test inbox read holds the newest messages of one address, up to this many; the platform does not say when it left some out. */
+export const INBOX_LIMIT = 20;
+
 export function productionControl(client: ApiClient, target: TestTarget, options: { liveInboxOnly?: boolean } = {}): TestControl {
   const projectId = target.projectId;
   return {
     environment: 'production', projectId, target,
     async inbox(address, wait) {
       const body = await client.call<{ messages?: unknown }>('GET', '/email/test-inbox', undefined,
-        { project_id: projectId, address, limit: 20, ...(options.liveInboxOnly ? { environment: 'production' } : {}), ...(wait ? { wait_ms: wait.ms ?? 10_000, since: wait.since } : {}) });
+        { project_id: projectId, address, limit: INBOX_LIMIT, ...(options.liveInboxOnly ? { environment: 'production' } : {}), ...(wait ? { wait_ms: wait.ms ?? 10_000, since: wait.since } : {}) });
       return messagesAfter(body.messages, address, 0);
     },
     deleteSignups: (ids, options) => deleteAccounts(client, projectId, ids, options),
@@ -158,7 +161,7 @@ export function previewControl(tool: ToolClient, target: TestTarget, _root?: str
       let body: { messages?: unknown };
       try {
         body = await tool.call<{ messages?: unknown }>('GET', '/preview-tools/mail', undefined,
-          { address, limit: 20, ...(wait ? { wait_ms: wait.ms ?? 10_000, since: wait.since } : {}) });
+          { address, limit: INBOX_LIMIT, ...(wait ? { wait_ms: wait.ms ?? 10_000, since: wait.since } : {}) });
       } catch (error) { throw previewFailure(error, 'The preview\'s captured mail could not be read'); }
       return messagesAfter(body.messages, address, 0);
     },

@@ -147,11 +147,11 @@ export interface TestApp {
    *  in its summary, and in `leftBehind` with --json. Calling done() again retries only what is still unconfirmed. */
   done(): Promise<void>;
   inboxAddress(name?: string): string;
-  /** The newest 20 messages to this test-inbox address, waiting about 3 s for a new one. When the answer is full it
-   *  says so, because older ones are left out: use a separate user or inboxAddress() in each script. It does not wait
+  /** Returns up to 20 messages to this test-inbox address, newest first, waiting about 3 s for a new one. When it
+   *  returns 20 it says older ones are left out: use a separate user or inboxAddress() in each script. It does not wait
    *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
-  /** The newest verification code among the newest 20 messages to this test-inbox address, waiting up to 25 s for one. It only reads the
+  /** The newest verification code mailed to this test-inbox address, from up to 20 messages, newest first, waiting up to 25 s for one. It only reads the
    *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. Sign-up has already
    *  emailed a code, so read that one; a test that asks the app for a new code must wait for that newer email first. */
   verificationCode(email: string): Promise<string>;

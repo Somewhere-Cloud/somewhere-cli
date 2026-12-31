@@ -1,7 +1,7 @@
 import { cliInvocation } from './cli-invocation.js';
 import { posix } from 'node:path';
 
-const ROOT_FOLDERS = new Set(['scripts', 'fixtures', 'e2e', 'tooling', 'tools', 'design-v2', 'build', 'out', 'storybook-static', 'artifacts', 'reports']);
+const ROOT_FOLDERS = new Set(['scripts', 'migrations', 'fixtures', 'e2e', 'tooling', 'tools', 'design-v2', 'build', 'out', 'storybook-static', 'artifacts', 'reports']);
 const NESTED_FOLDERS = new Set(['__fixtures__', 'test-fixtures', 'test-results', 'playwright-report', 'coverage']);
 
 /** These are defaults, never secret-policy bypasses. An app reference or an

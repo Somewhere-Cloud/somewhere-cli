@@ -100,7 +100,7 @@ test('--workers 1 and --failed run one after another; a side-by-side failure say
   assert.equal(beside.code, 1);
   assert.match(beside.out, /a met true/);
   assert.match(beside.out, /The scripts ran side by side\. If they change the same data in the app, add --workers 1 to run them one after another\.\n/);
-  assert.match(beside.out, /then npx @somewhere-cloud\/cli test --failed to rerun each script that failed\./);
+  assert.match(beside.out, /Rerun failed scripts with npx @somewhere-cloud\/cli test --failed/);
   const failed = await somewhere(root, ['--failed']);
   assert.match(failed.out, /\n▶ tests\/a\.mjs\na first line\n[\s\S]*\n▶ tests\/b\.mjs\nb first line\n[\s\S]*for 2 scripts, one after another/);
 });

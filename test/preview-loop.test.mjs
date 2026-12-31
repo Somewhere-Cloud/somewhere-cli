@@ -445,10 +445,10 @@ test('a file saved while preview --once is sending is recorded as sent, named by
 });
 
 /** `preview --watch` in `dir`; `patches` collects each save the platform is sent. */
-function startWatch(platform, home, dir, answer = () => undefined) {
+function startWatch(platform, home, dir, answer = () => undefined, nodeArgs = []) {
   const patches = [];
   platform.state.onPatch = (body) => { patches.push(body); return answer(patches.length); };
-  const child = spawn(process.execPath, [distIndex, 'preview', '--watch'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: {
+  const child = spawn(process.execPath, [...nodeArgs, distIndex, 'preview', '--watch'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...process.env, ...platform.env(home), CI: '1', SOMEWHERE_NO_NOTIFICATIONS: '1', SOMEWHERE_NO_UPDATE_CHECK: '1',
     SOMEWHERE_PREVIEW_POLL_MS: '600000', BROWSER: '/usr/bin/false',
   } });
@@ -496,6 +496,31 @@ test('preview --watch records each save as sent, also when the file is saved aga
     await watching.until(() => watching.patches.length > 1 && /✗ failed/.test(watching.out), 'the refused second save');
     assert.equal(record(dir).files['index.html'], sha('<h1>first save</h1>\n'), 'the preview holds the first save');
     assert.deepEqual({ ...recorded(dir), 'index.html': null }, { ...hashes(0), 'index.html': null }, 'files whose save was refused stay as last sent');
+  } finally {
+    await watching.stop();
+    await platform.close();
+  }
+});
+
+test('preview --watch sends a new file, and later edits to it, when no folder event arrives', { skip: process.platform === 'win32' }, async () => {
+  const platform = await fakePlatform();
+  const { home, dir } = folder();
+  write(dir, 0);
+  const watching = startWatch(platform, home, dir, undefined, ['--import', new URL('./no-folder-events.mjs', import.meta.url).href]);
+  const sent = () => watching.patches.map((patch) => patch.update_functions);
+  try {
+    await watching.until(() => /Watching/.test(watching.out), 'the watch line');
+    writeFileSync(join(dir, 'api', 'new.ts'), 'export default 1;\n');
+    await watching.until(() => watching.patches.length === 1, 'a new file in a folder that was there');
+    writeFileSync(join(dir, 'api', 'new.ts'), 'export default 2;\n');
+    await watching.until(() => watching.patches.length === 2, 'an edit to the new file');
+    mkdirSync(join(dir, 'api', 'more'));
+    writeFileSync(join(dir, 'api', 'more', 'deep.ts'), 'export default 3;\n');
+    await watching.until(() => watching.patches.length === 3, 'a new file in a new folder');
+    rmSync(join(dir, 'api', 'new.ts'));
+    await watching.until(() => watching.patches.length === 4, 'the new file deleted');
+    assert.deepEqual(sent().slice(0, 3), [{ 'api/new.ts': 'export default 1;\n' }, { 'api/new.ts': 'export default 2;\n' }, { 'api/more/deep.ts': 'export default 3;\n' }], 'each save is sent once');
+    assert.equal(record(dir).files['api/new.ts'], undefined);
   } finally {
     await watching.stop();
     await platform.close();

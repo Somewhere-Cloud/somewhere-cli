@@ -13,6 +13,7 @@ import { ApiClient, CliApiError, LONG_CALL_TIMEOUT_MS } from '../lib/client.js';
 import { buildErrorSummary, isBuildError, renderBuildError } from '../lib/build-errors.js';
 import { getToken, loadConfig, loadProjectConfig, readSourceBase, saveSourceBase } from '../lib/config.js';
 import { classifyInto, classifyKey, collectFiles, handlerCollision, neverPublishedName, oversizeRefusal, previewBatchCheck, previewOversizeRefusal, sensitiveReferenceRefusal } from '../lib/files.js';
+import { reportUnseenFiles } from '../lib/unseen-files.js';
 import { isSensitiveDeployPath } from '../lib/vendor/deploy-paths.js';
 import { bold, dim, error, green, info, printJson, printJsonError, red, success, teal, warn, yellow } from '../lib/output.js';
 import { startDeployPrestart } from '../lib/deploy-prestart.js';
@@ -1306,16 +1307,14 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   let pollingSession = false;
   let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-  const watcher = chokidar.watch(cwd, {
-    ignoreInitial: true,
-    ignored: (p: string) => {
-      const rel = relative(cwd, p);
-      if (!rel || rel.startsWith('..')) return false;
-      const segments = rel.split(/[\\/]/);
-      // Files the sensitive-path policy names are never uploaded.
-      return isSensitiveDeployPath(segments.join('/')) || segments.some(neverPublishedName);
-    },
-  });
+  const ignored = (p: string) => {
+    const rel = relative(cwd, p);
+    if (!rel || rel.startsWith('..')) return false;
+    const segments = rel.split(/[\\/]/);
+    // Files the sensitive-path policy names are never uploaded.
+    return isSensitiveDeployPath(segments.join('/')) || segments.some(neverPublishedName);
+  };
+  const watcher = chokidar.watch(cwd, { ignoreInitial: true, ignored });
   const watcherReady = new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
 
   const finishPreview = async (
@@ -1435,6 +1434,7 @@ async function runHotDeploy(opts: { project?: string; publishFirst?: boolean; js
   // The watcher reports nothing from before it was ready. Send what changed
   // since the first sync read this folder, then say it is being watched.
   await watcherReady;
+  reportUnseenFiles(watcher, cwd, ignored);
   queueChangesSince(cwd, hashSent(collected, collected.published), { pendingChanged, pendingDeleted });
   await flush();
   console.log(`${green('👀')} ${bold('Watching')} ${dim(cwd)} ${dim('for changes')}`);

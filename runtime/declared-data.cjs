@@ -39,6 +39,17 @@ function createConsoleDiagnostics() {
   function sanitizeMessage(input) {
     return input.slice(0, 8192).replace(/https?:\/\/[^\s<>"')]+/gi, (url) => url.replace(/(https?:\/\/)[^/@\s]+@/gi, "$1<redacted>@").split(/[?#]/, 1)[0]).replace(/(["']?(?:password|code|token|key|secret|signature|access_token|refresh_token|authorization|cookie)["']?\s*:\s*)(?:"[^"]*"|'[^']*'|[^\s,}]+)/gi, "$1<redacted>").replace(/\b(?:Cookie|Set-Cookie)\s*[:=]\s*[^\r\n]+/gi, "Cookie: <redacted>").replace(/\bBearer\s+[^\s,;'"<>]+/gi, "Bearer <redacted>").replace(/\b(?:token|code|key|secret|password|signature|access_token|refresh_token|session|sid|sessionid)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s&;,]+)/gi, (match) => match.slice(0, match.indexOf("=") + 1) + "<redacted>").replace(/[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "<email>").replace(/\b[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "<redacted>").replace(/\b(?:smt_|(?:sk|pk)[_-])[A-Za-z0-9_-]+/g, "<redacted>").replace(/[A-Za-z0-9+/_-]{32,}={0,2}/g, "<redacted>").slice(0, 300);
   }
+  function failureClass(message) {
+    return /Network connection lost/i.test(message) ? "connection_lost" : /DEADLINE|timed? ?out/i.test(message) ? "deadline_exceeded" : /object.*reset|reset.*object/i.test(message) ? "object_reset" : /no such column/i.test(message) ? "missing_column" : /no such table/i.test(message) ? "missing_table" : /SQLITE_CONSTRAINT|constraint failed/i.test(message) ? "constraint" : /overload|too many requests|too many resources consumed/i.test(message) ? "overloaded" : "unclassified";
+  }
+  function failureCause(type, message) {
+    const text = message.slice(0, 8192);
+    if (type === "ReferenceError" && /is not defined/.test(text)) return "not_defined";
+    if (type === "TypeError" && /is not a constructor/.test(text)) return "not_a_constructor";
+    if (type === "TypeError" && /is not a function/.test(text)) return "not_a_function";
+    if (type === "TypeError" && /^Cannot read propert(?:y|ies) /.test(text)) return "cannot_read_property";
+    return failureClass(text);
+  }
   function safeError(value) {
     try {
       const record2 =                 Object.create(null);
@@ -62,7 +73,7 @@ function createConsoleDiagnostics() {
       const name = typeof record2.name === "string" ? sanitizeMessage(record2.name).slice(0, 80) : "Error";
       const message = typeof record2.message === "string" ? record2.message : typeof value === "string" ? value : "Unknown error";
       const status = typeof record2.status === "number" && Number.isInteger(record2.status) && record2.status >= 100 && record2.status <= 599 ? record2.status : 0;
-      const failure = /Network connection lost/i.test(message) ? "connection_lost" : /DEADLINE|timed? ?out/i.test(message) ? "deadline_exceeded" : /object.*reset|reset.*object/i.test(message) ? "object_reset" : /no such column/i.test(message) ? "missing_column" : /no such table/i.test(message) ? "missing_table" : /SQLITE_CONSTRAINT|constraint failed/i.test(message) ? "constraint" : /overload|too many requests|too many resources consumed/i.test(message) ? "overloaded" : "unclassified";
+      const failure = failureClass(message);
       const code = typeof record2.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(record2.code) ? sanitizeMessage(record2.code) : void 0;
       const frames = typeof record2.stack === "string" ? record2.stack.split("\n").slice(1).flatMap((line) => {
         const match = (line.length > 512 ? line.slice(-512) : line).match(/([^\s()]+?):(\d+)(?::\d+)?\)?$/);
@@ -75,7 +86,7 @@ function createConsoleDiagnostics() {
       return "Error class=uninspectable";
     }
   }
-  return { sanitizeMessage, safeError };
+  return { sanitizeMessage, safeError, failureCause };
 }
 var diagnostics, sanitizeConsoleMessage, safeConsoleError;
 var init_console_privacy = __esm({
@@ -1193,7 +1204,7 @@ interface SomewhereDbRemove { where?: SomewhereDbWhere | null }
 type __SomewhereDbIntentFor<T extends string, Insert extends 'insert' | 'serverInsert', Set extends 'set' | 'serverSet'> =
   | { op: 'insert'; table: T; values: __SomewhereDeclared<T, Insert, SomewhereDbValues>; options?: (Insert extends 'insert' ? { onConflict?: SomewhereDbConflict<T> | null } : SomewhereDbPlainInsertOptions) | null }
   | ({ op: 'update'; table: T; expect?: 'changed' } & SomewhereDbUpdateFor<T, Set>)
-  | { op: 'remove'; table: T; where?: SomewhereDbWhereFor<T> | null; expect?: 'changed' };
+  | { op: 'remove'; table: T; where?: SomewhereDbWriteWhereFor<T, Set> | null; expect?: 'changed' };
 // sw.db.server.tx: server authority may name row identity (owner column, shared authorship).
 type SomewhereDbWriteIntent = { [T in SomewhereDbTable]: __SomewhereDbIntentFor<T, 'serverInsert', 'serverSet'> }[SomewhereDbTable];
 // sw.db.tx: the platform composes row identity from the verified user, as sw.db.insert does.
@@ -1216,12 +1227,16 @@ type SomewhereDbNamedRow<T extends string> = __SomewhereDeclared<T, 'named', Rec
 type SomewhereDbColumn<T extends string> = Extract<keyof SomewhereDbNamedRow<T>, string>;
 // A where on a declared table names only its columns (declared, owner and platform columns), as the
 // runtime does: any other name is UNKNOWN_COLUMN there. With no declared tables any name stays accepted.
-type SomewhereDbWhereFor<T extends string> = T extends keyof SomewhereDeclaredTables
-  ? Readonly<{ $or?: readonly Readonly<{ [K in SomewhereDbColumn<T>]?: SomewhereDbCondition }>[] }
-    & { [K in SomewhereDbColumn<T>]?: SomewhereDbCondition | readonly SomewhereDbCondition[] }>
+type SomewhereDbWhereFor<T extends string, Hidden = never> = T extends keyof SomewhereDeclaredTables
+  ? Readonly<{ $or?: readonly Readonly<{ [K in SomewhereDbColumn<T>]?: K extends Hidden ? never : SomewhereDbCondition }>[] }
+    & { [K in SomewhereDbColumn<T>]?: K extends Hidden ? never : SomewhereDbCondition | readonly SomewhereDbCondition[] }>
   : SomewhereDbWhere;
 type SomewhereDbCountOptionsFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
-type SomewhereDbRemoveFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
+// A caller write can only filter on columns read by every access branch.
+// Keep hidden keys explicitly forbidden even on a separately declared filter.
+type SomewhereDbWriteWhereFor<T extends string, Set extends 'set' | 'serverSet'> =
+  SomewhereDbWhereFor<T, Set extends 'set' ? __SomewhereDeclared<T, 'branchOnly', never> : never>;
+type SomewhereDbRemoveFor<T extends string, Set extends 'set' | 'serverSet' = 'set'> = { where?: SomewhereDbWriteWhereFor<T, Set> | null };
 type SomewhereDbRelations<T extends string> = __SomewhereDeclared<T, 'relations', Record<string, unknown>>;
 type SomewhereDbRelationName<T extends string> = Extract<keyof SomewhereDbRelations<T>, string>;
 // A column list narrows the rows to those columns; each included relation adds
@@ -1246,7 +1261,7 @@ type SomewhereDbIncrementFor<T extends string> = T extends keyof SomewhereDeclar
   : SomewhereDbIncrement;
 // A caller write never names row identity; server authority may ('serverSet').
 type SomewhereDbUpdateFor<T extends string, Set extends 'set' | 'serverSet'> = {
-  where?: SomewhereDbWhereFor<T> | null;
+  where?: SomewhereDbWriteWhereFor<T, Set> | null;
 } & (
   | { set: __SomewhereDeclared<T, Set, SomewhereDbValues>; increment?: SomewhereDbIncrementFor<T> | null }
   | { set?: never; increment: SomewhereDbIncrementFor<T> }
@@ -1296,13 +1311,13 @@ interface SomewhereServerDb {
   // Server authority names row identity (owner column or shared authorship) explicitly on insert.
   insert<T extends SomewhereDbTable>(table: T, values: __SomewhereDeclared<T, 'serverInsert', SomewhereDbValues>, options?: SomewhereDbPlainInsertOptions | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   update<T extends SomewhereDbTable>(table: T, spec: SomewhereDbUpdateFor<T, 'serverSet'>): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
-  remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
+  remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T, 'serverSet'> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   // Closed atomic batch, 1-100 intents checked before execution. No callback,
   // reads, SQL, or caller-supplied authority. A lost acknowledgement can have
   // an unknown outcome; a rejection never promises rollback or safe replay.
   tx(intents: readonly SomewhereDbWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
 }
-interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | 'insert' | 'update' | 'tx'> {
+interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | 'insert' | 'update' | 'remove' | 'tx'> {
   // Insert returns the inserted rows in data. Read data[0] for a single row.
   // The platform composes row identity from the verified user.
   insert<T extends SomewhereDbTable>(table: T, values: __SomewhereDeclared<T, 'insert', SomewhereDbValues>, options?: SomewhereDbCallerInsertOptions<T> | null): Promise<SomewhereDbInsertResult<SomewhereDbRow<T>>>;
@@ -1315,6 +1330,7 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
     table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereCallerReadScope & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereCallerReadScope) | null): Promise<{ data: number; error: null }>;
+  remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   readonly server: SomewhereServerDb;
 }
@@ -4219,9 +4235,11 @@ declare module 'somewhere:runtime-endpoint' {
         }));
         const owner = declaredOwnerColumn2(name, table, scopes);
         if (owner && !columns.some((column) => column.n === owner)) columns.push({ n: owner, t: "text", optional: false, identity: true, type: "string" });
+        const reads = table.policy?.k === "a" && table.policy.reads;
+        const branchOnly = reads ? table.columns.filter((c) => reads.some((list) => list && !list.includes(c.n))) : [];
         const declared = columns.filter((column) => !column.identity);
         const relations = (table.relations || []).filter((relation) => Object.prototype.hasOwnProperty.call(schema, relation.table)).map((relation) => key(relation.name) + ": SomewhereDeclaredTables[" + key(relation.table) + "]['row']" + (relation.kind === "belongsTo" ? " | null" : "[]"));
-        return "  " + key(name) + ": {\n    row: " + shape(columns.filter((column) => !column.n.startsWith("_sw_")).map((column) => field(column, false))) + ";\n    named: " + shape(columns.map((column) => field(column, false))) + ";\n    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
+        return "  " + key(name) + ": {\n    row: " + shape(columns.filter((column) => !column.n.startsWith("_sw_")).map((column) => field(column, false))) + ";\n    named: " + shape(columns.map((column) => field(column, false))) + ";\n" + (branchOnly.length ? "    branchOnly: " + union(branchOnly) + ";\n" : "") + "    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
       });
       return "interface SomewhereDeclaredTables {\n" + entries.join("") + "}\n";
     }
@@ -4736,8 +4754,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 78,
-      digest: "90b992165218add89ac3ae0e2d95b18387514b0aa2ee8174450cf612193d30db"
+      version: 79,
+      digest: "a8b06adeb8a1e5a129b682f96db26de3af1f6285f06f40e33a7dfda0f96564ee"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";
@@ -5220,10 +5238,12 @@ init_console_privacy();
 
 init_console_privacy();
 init_console_privacy();
+var BUILD_MACHINES_BUSY_RETRY_SECONDS = 60;
+var BUILD_MACHINES_BUSY_MESSAGE = `No build machine is free right now, so this request was not built. This is a problem on our side. Nothing from this request went live. Try again in about ${BUILD_MACHINES_BUSY_RETRY_SECONDS} seconds. If the reply to an earlier request was lost, check its status first.`;
 var THROWN_COMPILE_TIMEOUT = Symbol("thrown compile timeout");
-var PLATFORM_COMPILE_RETRY_CODES = ["COMPILE_UNAVAILABLE", "PLATFORM_ROLLING_OUT", "COMPILE_ARTIFACT_INVALID", "PAGE_ENTRY_UNCOMPILED", "DEPENDENCY_REGISTRY_UNAVAILABLE"];
+var PLATFORM_COMPILE_RETRY_CODES = ["COMPILE_UNAVAILABLE", "PLATFORM_ROLLING_OUT", "BUILD_MACHINES_BUSY", "COMPILE_ARTIFACT_INVALID", "PAGE_ENTRY_UNCOMPILED", "DEPENDENCY_REGISTRY_UNAVAILABLE"];
 var PLATFORM_COMPILE_CODES = new Set(PLATFORM_COMPILE_RETRY_CODES);
-var COMPILE_UNAVAILABLE_REALERT_MS = 60 * 60 * 1e3;
+var BUILD_SERVICE_REALERT_MS = 60 * 60 * 1e3;
 
 
 init_console_privacy();
@@ -5249,6 +5269,7 @@ var IO_BINDINGS = Object.freeze({
   REALTIME_CHANNEL: "coordinator",
   RELEASE_COORDINATOR: "coordinator",
   ROOMS: "coordinator",
+  ROUTE_MAP_REFRESHER: "coordinator",
   JOBS_QUEUE: "queue",
   LOGS_QUEUE: "queue",
   TELEMETRY_FAILURE_QUEUE: "queue",
@@ -5264,6 +5285,11 @@ var IO_BINDINGS = Object.freeze({
   MAINTENANCE_FEED: "service",
   HOSTED_SITE: "service",
   TELEMETRY_PURGE_AUTHORITY: "service",
+  DATABASE_PROBE_WEB: "service",
+  DATABASE_PROBE_MANAGEMENT: "service",
+  DATABASE_PROBE_FILES: "service",
+  DATABASE_PROBE_MAINTENANCE: "service",
+  DATABASE_PROBE_RUNNER: "service",
   PLATFORM_AUTH_DISPATCH: "dispatch",
   PLATFORM_DATA_DISPATCH: "dispatch",
   RELEASE_VERIFY_DISPATCH: "dispatch",
@@ -5287,6 +5313,11 @@ var IO_BINDINGS = Object.freeze({
   LIVE_DELIVERY_TELEMETRY: "unwrapped",
   CF_VERSION_METADATA: "unwrapped"
 });
+
+
+var THIS_CALL_DID_NOT_RUN = "This call did not run and can be repeated. Earlier calls in the same script may have run.";
+var ACCOUNT_CHECK_UNAVAILABLE = `Your account access could not be verified. ${THIS_CALL_DID_NOT_RUN}`;
+var PROJECT_CHECK_UNAVAILABLE = `Access to this project could not be verified. ${THIS_CALL_DID_NOT_RUN}`;
 
 
 var SAFE_SCOPE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;

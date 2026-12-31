@@ -39,6 +39,27 @@ function fixture(t, files = {}) {
 }
 const check = root => runTypecheck(root, { installTypePackages: false });
 
+test('local typecheck catches a caller write filtered by a branch-only field', async t => {
+  const root = fixture(t, {
+    'db/schema.ts': `import { schema, table, id, text, anyOf, owner, appRole } from 'somewhere/db';
+      export default schema({
+        items: table({ id: id({ uuid: false }), title: text(), note: text() }, {
+          scope: anyOf(owner(), appRole({ roles: { read: ['staff'] }, read: ['id', 'title'] })),
+        }),
+      }, { appRoles: { staff: { grantableBy: [] } } });`,
+    'api/update.ts': `export default async function (req: Request, sw: SomewhereRuntimeContext) {
+      return sw.db.update('items', { where: { id: 1 }, set: { note: 'changed' } });
+    }`,
+  });
+  const good = await runTypecheck(root, { installTypePackages: false, deploy: true });
+  assert.equal(good.ok, true, good.raw);
+  const file = join(root, 'api/update.ts');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('id: 1', "id: 1, note: 'old'"));
+  const bad = await runTypecheck(root, { installTypePackages: false, deploy: true });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.errors.length, 1, bad.raw);
+});
+
 test('local typecheck resolves declared relation reads and parent-authorized moves', async t => {
   const relationalSchema = `import { anyOf, parent } from 'somewhere/db';
   export default schema({

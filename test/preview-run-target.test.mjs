@@ -115,14 +115,14 @@ test('an unsaved change under --preview is refused before any write, and nothing
   const result = await somewhere(dir, ['--preview', 'tests/a.mjs']);
   assert.equal(result.status, 1, result.all);
   assert.match(result.all, /This folder has changes its preview does not have \(index\.html\)\. Save them with `somewhere preview`/);
-  assert.match(result.all, /cli preview, then npx @somewhere-cloud\/cli test --preview --failed/);
+  assert.match(result.all, /cli preview first\. Rerun failed scripts with npx @somewhere-cloud\/cli test --preview --failed/);
   assert.doesNotMatch(result.all.replace(/^.*bundle\.js.*\n.*\n/m, ''), /deploy/i);
   assert.deepEqual([seen.live, seen.preview, seen.signIn], [[], [], []]);
 });
 
 test('a script that chose its preview itself and stopped before finish() is still told to save the preview', async () => {
   const result = await somewhere(project({ page: 'two', tests: { 'tests/a.mjs': writes('{ preview: true }') } }), ['tests/a.mjs']);
-  assert.match(result.all, /Next: .*cli preview, then npx @somewhere-cloud\/cli test --preview --failed/);
+  assert.match(result.all, /Next: .*cli preview first\. Rerun failed scripts with npx @somewhere-cloud\/cli test --preview --failed/);
 });
 
 test('openAppTest({ preview: false }) under --preview is refused before any request', async () => {

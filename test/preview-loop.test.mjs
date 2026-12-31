@@ -423,7 +423,7 @@ test('a file saved while preview --once is sending is recorded as sent, named by
     const tested = await run(['test', '--preview', 'tests/check.mjs'], dir, env);
     assert.notEqual(tested.status, 0, tested.all);
     assert.match(tested.all, /This folder has changes its preview does not have \(api\/hello\.ts, index\.html, public\/dot\.png\)/);
-    assert.match(tested.all, /Next: fix what each FAIL line names, run npx @somewhere-cloud\/cli preview, then npx @somewhere-cloud\/cli test --preview --failed/);
+    assert.match(tested.all, /Next: if the app changed, run npx @somewhere-cloud\/cli preview first\. Rerun failed scripts with npx @somewhere-cloud\/cli test --preview --failed/);
     assert.doesNotMatch(tested.all, /cli deploy/);
 
     const promoted = await run(['promote', session, previewId, '--yes'], dir, env);

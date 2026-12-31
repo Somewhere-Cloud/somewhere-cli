@@ -32,7 +32,7 @@ test('somewhere test with no specs runs every tests/*.mjs and *.cjs script and r
     'PASS tests/app-check.mjs',
     // These scripts hand over no checks of their own: the summary counts scripts, not checks.
     'FAILED: 1 of 2 scripts',
-    'Next: fix what each FAIL line names, run npx @somewhere-cloud/cli deploy, then npx @somewhere-cloud/cli test --failed to rerun each script that failed.',
+    'Next: if the app changed, run npx @somewhere-cloud/cli deploy first. Rerun failed scripts with npx @somewhere-cloud/cli test --failed',
   ]);
   recordScriptResults(root, results, false);
   assert.deepEqual(lastFailedScripts(root), ['tests/e2e.cjs'], '--failed reruns only the failed script');
@@ -48,8 +48,8 @@ test('after a preview run the next step names preview, never deploy, and the rer
     const lines = describeScriptResults(await runScripts(root, listScripts(root, []), [], env));
     return lines.find((line) => line.startsWith('Next: '));
   };
-  const onPreview = `Next: fix what each FAIL line names, run ${cli} preview, then ${cli} test --preview --failed to rerun each script that failed.`;
-  const onLive = `Next: fix what each FAIL line names, run ${cli} deploy, then ${cli} test --failed to rerun each script that failed.`;
+  const onPreview = `Next: if the app changed, run ${cli} preview first. Rerun failed scripts with ${cli} test --preview --failed`;
+  const onLive = `Next: if the app changed, run ${cli} deploy first. Rerun failed scripts with ${cli} test --failed`;
   const fails = "console.log('FAIL the note is saved'); process.exit(1);\n";
   // What a script using either kit hands over; `preview` says what it tested.
   const says = (preview, checks) => `require('node:fs').writeFileSync(process.env.SW_TEST_REPORT, ${JSON.stringify(JSON.stringify({ from: 'x', leftBehind: [], preview, checks }))}); process.exitCode = ${checks.length ? 1 : 0};\n`;
@@ -59,9 +59,15 @@ test('after a preview run the next step names preview, never deploy, and the rer
   assert.equal(await next({ 'tests/a.cjs': says(true, failed) }, process.env), onPreview, 'the script chose its preview itself');
   assert.equal(await next({ 'tests/a.cjs': says(false, failed) }, previewEnv), onLive, 'the script says it tested the live app');
   assert.equal(await next({ 'tests/a.mjs': fails }, process.env), onLive);
+  const mixed = project({ 'tests/a.cjs': says(true, failed), 'tests/b.cjs': says(false, failed) });
+  const both = await runScripts(mixed, listScripts(mixed, []), [], process.env);
+  assert.deepEqual(describeScriptResults(both).filter((line) => line.startsWith('Next: ')), [onPreview, onLive]);
+  recordScriptResults(mixed, both, false, 'project');
+  assert.deepEqual(lastFailedScripts(mixed, 'project', true, []), ['tests/a.cjs']);
+  assert.deepEqual(lastFailedScripts(mixed, 'project', false, []), ['tests/b.cjs']);
   assert.equal(await next({ 'tests/a.cjs': says(true, []) }, process.env), `Next: fix the error in the script's output, then run ${cli} test --preview again.`);
   assert.equal(await next({ 'tests/a.mjs': "console.error('icudtl.dat not found'); process.exit(1);\n" }, previewEnv),
-    `Next: give the browser access as the FAIL line says, then run ${cli} test --preview again.`);
+    `Next: give the browser access as the FAIL line says. Rerun failed scripts with ${cli} test --preview --failed`);
 });
 
 test('somewhere test --json over scripts prints one JSON line with the listed fields', () => {
@@ -108,7 +114,7 @@ test('the CLI prints a handed-over failure in full, with short passes and the re
     'PASS sign up',
     'SKIPPED edit the member: Requires “owner adds a member”, which did not pass.',
     'FAILED: 1 of 3 checks in 1 script (1 skipped)',
-    'Next: fix what each FAIL line names, run npx @somewhere-cloud/cli deploy, then npx @somewhere-cloud/cli test --failed to rerun each script that failed.',
+    'Next: if the app changed, run npx @somewhere-cloud/cli deploy first. Rerun failed scripts with npx @somewhere-cloud/cli test --failed',
     'Full result: .somewhere/app-check.json',
   ]);
 });
@@ -150,7 +156,7 @@ test('a browser that cannot read its own files is named, with what to do, and it
   const results = await runScripts(root, listScripts(root, []), [], { ...process.env, DEBUG: '' });
   assert.equal(results[0].browserCrashed, true);
   const lines = describeScriptResults(results);
-  assert.ok(lines.includes('Next: give the browser access as the FAIL line says, then run npx @somewhere-cloud/cli test again.'), lines.join('\n'));
+  assert.ok(lines.includes('Next: give the browser access as the FAIL line says. Rerun failed scripts with npx @somewhere-cloud/cli test --failed'), lines.join('\n'));
   assert.match(lines[0], /^FAIL tests\/app-check\.mjs: the browser could not read its own files .* On macOS this is the disk-access permission for the volume it is on: give the app that runs this command access to removable volumes .*, or start it as node node_modules\/@somewhere-cloud\/cli\/bin\/somewhere\.js test\.$/);
 });
 

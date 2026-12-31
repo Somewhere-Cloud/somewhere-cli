@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { describeReport, TEST_COMMAND, testCommand, type Leftover, type ReportCheck } from './test-report.js';
+import { describeReport, TEST_COMMAND, type Leftover, type ReportCheck } from './test-report.js';
 import { readHandOver, type StepTimes } from './test-left-behind.js';
 import { dirname, join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -223,16 +223,13 @@ export function describeScriptResults(results: ScriptResult[], options: { verbos
     // A script that failed after reporting only passes (it crashed after finish) still fails, by its own name;
     // so does one whose browser could not start, whatever its checks said.
     const crashed = !result.ok && (result.browserCrashed || !checks.some((check) => !check.ok));
-    return { script: result.script, preview: result.preview, resultFile: result.resultFile ?? null, counted: result.checks !== undefined, leftBehind: result.leftBehind,
+    return { script: result.script, preview: result.preview, browserCrashed: result.browserCrashed, resultFile: result.resultFile ?? null, counted: result.checks !== undefined, leftBehind: result.leftBehind,
       checks: crashed ? [{ name: result.script, ok: false, error: result.reason ?? `exit ${result.exitCode}` }, ...checks] : checks };
   }), options);
   if (options.atOnce && options.atOnce > 1 && results.length > 1 && results.some((result) => !result.ok)) {
     lines.push('The scripts ran side by side. If they change the same data in the app, add --workers 1 to run them one after another.');
   }
-  // Nothing in the app needs a redeploy when the browser itself could not start.
-  return results.some((result) => result.browserCrashed)
-    ? lines.map((line) => (line.startsWith('Next: ') ? `Next: give the browser access as the FAIL line says, then run ${testCommand(results.every((result) => result.preview))} again.` : line))
-    : lines;
+  return lines;
 }
 
 const LAST = join('.somewhere', 'tests', 'scripts-last.json');

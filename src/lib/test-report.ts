@@ -25,7 +25,7 @@ export interface ReportCheck {
 export interface Leftover { what: string; unconfirmed: boolean; goesWithPreview: boolean }
 /** `counted: false`: the script reported no checks of its own (a testing-kit script prints its own), so its one entry
  *  stands for the whole script and the summary counts scripts, not checks. `preview`: it tested a preview. */
-export interface ReportGroup { script: string; preview?: boolean; checks: ReportCheck[]; resultFile: string | null; counted?: boolean; leftBehind?: Leftover[] }
+export interface ReportGroup { script: string; preview?: boolean; browserCrashed?: boolean; checks: ReportCheck[]; resultFile: string | null; counted?: boolean; leftBehind?: Leftover[] }
 
 const firstLine = (text: string | undefined) => (text ?? '').split('\n').map((line) => line.trim())
   .find((line) => line && !/^(?:hint:|Usage details:|Platform bug reports:)/i.test(line)) ?? '';
@@ -69,9 +69,16 @@ export function describeReport(groups: ReportGroup[], options: { verbose?: boole
   for (const group of groups) lines.push(...leftBehindLines(group.leftBehind ?? [], many ? group.script : null));
   // A failed preview is fixed in the preview: deploy would publish the unfinished change.
   const toFix = failed.length ? groups.filter((group) => group.checks.some((check) => !check.ok && !check.skipped)) : groups;
-  const preview = toFix.length > 0 && toFix.every((group) => group.preview);
-  if (!checks.length) lines.push(`Next: fix the error in the script's output, then run ${testCommand(preview)} again.`);
-  else if (failed.length) lines.push(`Next: fix what each FAIL line names, run ${preview ? PREVIEW_COMMAND : DEPLOY_COMMAND}, then ${testCommand(preview)} --failed to rerun each script that failed.`);
+  for (const preview of new Set(toFix.map((group) => Boolean(group.preview)))) {
+    const target = toFix.filter((group) => Boolean(group.preview) === preview);
+    if (!checks.length) lines.push(`Next: fix the error in the script's output, then run ${testCommand(preview)} again.`);
+    else if (failed.length) {
+      const fix = target.some((group) => group.browserCrashed)
+        ? 'give the browser access as the FAIL line says.'
+        : `if the app changed, run ${preview ? PREVIEW_COMMAND : DEPLOY_COMMAND} first.`;
+      lines.push(`Next: ${fix} Rerun failed scripts with ${testCommand(preview)} --failed`);
+    }
+  }
   const files = [...new Set(groups.map((group) => group.resultFile).filter((file): file is string => Boolean(file)))];
   if (files.length && (failed.length || !checks.length || options.verbose)) lines.push(`Full result: ${files.join(', ')}`);
   return lines;

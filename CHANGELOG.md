@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.264
+
+- `somewhere typecheck` now catches a caller's update or delete when its filter uses a column hidden by an `anyOf` branch. This includes writes in `sw.db.tx`.
+- The starter guides show how to rerun failed tests, run a job during a test and read the newest 20 messages for a test address.
+
 ## 0.38.263
 
 - `somewhere test --preview` tests the preview in every test that uses `openAppTest()`. Before, a script or Playwright spec that did not pass `{ preview: true }` tested the live app and could write to its data. `openAppTest({ preview: false })` is refused in a preview run.

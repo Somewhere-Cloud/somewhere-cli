@@ -68,6 +68,18 @@ export function isTestToolArtifactPath(filePath: string): boolean {
 
 
 
+export function isPrivateProjectInputPath(sourcePath: string): boolean {
+  return /^(?:somewhere\.auth\.json|(?:checks|flows)\/[^/]+\.json)$/.test(sourcePath);
+}
+
+
+
+
+
+
+
+
+
 
 
 

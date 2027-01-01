@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.38.268
 
 - `app.deleteRows()` deletes every row it has an id for when other entries in the list are not ids, as after a create that failed, then fails and says how many were not ids. Before, one such entry or a repeated id kept all the rows. Repeated ids now count once.
 - `app.deleteRows()` takes a list of any length and deletes it in groups of 50. Before, it refused more than 50 ids.
+- `somewhere typecheck` and `somewhere lint` no longer treat a TypeScript declaration file under `api/` (`.d.ts`, `.d.mts` or `.d.cts`) as a route.
 
 ## 0.38.267
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.269
+
+- `somewhere typecheck` now flags invalid sort directions written directly in `from()` and `aggregate()`. Use `'asc'` or `'desc'`. If you pass a plain array variable, the direction is still checked at runtime.
+
 ## 0.38.268
 
 - `app.deleteRows()` deletes every row it has an id for when other entries in the list are not ids, as after a create that failed, then fails and says how many were not ids. Before, one such entry or a repeated id kept all the rows. Repeated ids now count once.

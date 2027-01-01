@@ -1,5 +1,5 @@
 {
-  "source_commit": "e36b93f3ee6463a76aba41863a4d53b947a5a2dc",
+  "source_commit": "a1cf5528c337aa37ad715ebd6dae4a25a03e87f4",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "b7e3b694a1bb404e2e50e52e84ff12e15e7b91fccb4d3370bdd2a55ce2b8b6ca",
@@ -12,13 +12,13 @@
     "shared/transient-read.ts": "f21654075aedb1bde3e439f4be31c42f180d697dc8b9f0ffda7efbb36fccb422",
     "shared/types/placeholder-identity.ts": "089a46e2474a21193d3611eddd9c94b6bbe62441b3039ed80fc8499bada447ca",
     "worker/containers/compile/checker-contract.cjs": "11229d1a8339e4a1a4b9554c5b2247075fce2d7125fed86a9cc22339a6ea5fec",
-    "worker/containers/compile/consumer-contract.cjs": "6ccecfa1141faa40c335cb80218a76fc7def940ed406b8e26dc9857fc5ea4d8e",
+    "worker/containers/compile/consumer-contract.cjs": "b7251d4b7e56ad9ca221d64722c93950b7380aa3c6f6930f56deb87e973e5f2a",
     "worker/containers/compile/declared-data-contract.cjs": "c9c516f893da087c77578961c300b525047d2eff4682f8bbbb79ddcb1b9252e4",
     "worker/containers/compile/endpoint-body-types.cjs": "c0a68a993b7646d132e2ff0d02aa2b30549e7fa23ec626a264167fac880760a7",
     "worker/containers/compile/generated-declarations-render.cjs": "7ffdb34645cc9eccac6eba39dc86b646a41c4de8a1a038d2b5b46f42df9f1157",
     "worker/containers/compile/generated-declarations.cjs": "6e9902e054c5c784fd9b3c3fafc1869e79954100a45014e1132247cd82833ec4",
     "worker/containers/compile/groups-types.cjs": "bea1cd02a84144d2cf2dee2fbb006a6311ca3db20ecf720c03f7ba4b408fe3f0",
-    "worker/containers/compile/runtime-types.cjs": "c3b7fd0499a7c7aac274fe3b53a5aff2ffd46f04381b8e9d5acf55f9de02b71d",
+    "worker/containers/compile/runtime-types.cjs": "5b7053e77ec27bf49b5b01e24af24341e9702f807526330d711c8be34f93c612",
     "worker/containers/compile/schema-types.cjs": "9867b517f89462a717b4c12ebf81e8cdf83b690e9ed6c21b28f245ed620b1ef4",
     "worker/containers/compile/typed-data.cjs": "b35c86f90e7ed4d09c00f6fd794ae6991665a99f37121d6db1cb2027fad386b3",
     "worker/containers/compile/typed-files.cjs": "f2568567a53994575ede91f9a0839965e64f94eb92ae11315650189b6de0f79c",
@@ -75,7 +75,7 @@
     "worker/src/utils/log-sanitize.ts": "74256293cc980558344b0e29edf1f2c4a26b9642650cec5bf9ec908aa627e8a0",
     "worker/src/utils/managed-groups/errors.ts": "18d952edd7f46bb7e459d4e6678226f4bd6e040ab40073ee5a8d0802be2f3721",
     "worker/src/utils/managed-groups/policy.ts": "2c5b48479a2925bea9a820022c63ca5fa827e2ff5531fe1ab6c0b058b7212b39",
-    "worker/src/utils/operator-alert-format.ts": "b18268d11d99f0578fe1db907b6a6dcf052e9cdc2c52610d837c7d519044c3f1",
+    "worker/src/utils/operator-alert-format.ts": "8f0b4cc5ebceca5b7c9f7a060be56f907aa581c7632b99d66cacb1ba2af3a5a1",
     "worker/src/utils/operator-email-purposes.ts": "10bae46c1efa2b33f900fecd844dae677c5c3ee792cc24ef63b30e4becdedf5c",
     "worker/src/utils/platform-compile-failure.ts": "fd69e016e060ac853c6b6a002bad5f924ba78ea148b6946b363d6126751e58a1",
     "worker/src/utils/project-custom-hosts.ts": "f3bf13e78d4a23e41bf100cd38432456ce97058a8ac29c80abaf62b049371e3d",
@@ -90,5 +90,5 @@
     "worker/src/utils/telegram.ts": "677c45fa6f78b4489265a496dc5dd5fb9912ca6f771f08256e3ae669a4f7c55e",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "9c647d0bfa7107c7a83c111a1dcfd1b4ff11d317bae04ba3eb7d868a960dd2ae"
+  "sha256": "7e3259a56150fe004451ab4239130993822251de208c6a36ff5de3a802985fcd"
 }

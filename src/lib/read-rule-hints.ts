@@ -64,13 +64,18 @@ export function explainReadRules(projectDir: string, declaration: string, errors
         node = child;
       }
       if (!call) continue;
-      const method = /^sw\.db\.(from|count|update|remove|delete|tx)$/.exec(call.expression.getText().replace(/\s/g, ''))?.[1];
+      const method = /^sw\.db\.(from|aggregate|count|update|remove|delete|tx)$/.exec(call.expression.getText().replace(/\s/g, ''))?.[1];
       if (!method) continue;
       const [first, second] = call.arguments;
       const options = method !== 'tx' ? second
         : first && ts.isArrayLiteralExpression(first) ? first.elements.find(at) : undefined;
-      if (!options || !at(options) || !ts.isObjectLiteralExpression(options) || property(options, 'asServer')
+      if (!options || !ts.isObjectLiteralExpression(options) || property(options, 'asServer')
         || options.properties.some(ts.isSpreadAssignment)) continue;
+      // Overload resolution can point at the method or the order property instead of a key.
+      const order = property(options, 'order');
+      const sortOverload = (method === 'from' || method === 'aggregate') && error.code === 'TS2769'
+        && ((ts.isPropertyAccessExpression(call.expression) && at(call.expression.name)) || (order?.name && at(order.name)));
+      if (!sortOverload && (!at(options) || method === 'aggregate')) continue;
       const table = literal(method === 'tx' ? value(property(options, 'table')) : first);
       const rules = table && tables.get(table);
       if (!rules) continue;
@@ -78,7 +83,6 @@ export function explainReadRules(projectDir: string, declaration: string, errors
       if (owner && value(owner)?.kind !== ts.SyntaxKind.TrueKeyword) continue;
       const hidden = owner ? rules.owner : rules.caller;
       const where = property(options, 'where');
-      const order = property(options, 'order');
       // With owner + grant, TypeScript can point at the options object
       // and ask for ownerOnly instead of pointing at the hidden key.
       const whole = pos === options.getStart() && error.message.includes("Property 'ownerOnly' is missing");
@@ -97,12 +101,17 @@ export function explainReadRules(projectDir: string, declaration: string, errors
           column = /Types of property '([^']+)' are incompatible/.exec(error.message)?.[1];
         }
       }
-      if (!column && order && (whole || at(order)) && method === 'from') {
+      if (!column && order && (sortOverload || (method === 'from' && (whole || at(order))))) {
         const sort = value(order);
-        const entry = sort && ts.isArrayLiteralExpression(sort) && sort.elements.some(ts.isArrayLiteralExpression)
-          ? sort.elements.find(at) : sort;
-        const key = entry && ts.isArrayLiteralExpression(entry) ? entry.elements[0] : entry;
-        if (key && (whole || (order.name && at(order.name)) || at(key))) column = literal(key);
+        const entries = sort && ts.isArrayLiteralExpression(sort) && sort.elements.some(ts.isArrayLiteralExpression)
+          ? sort.elements : [sort];
+        const allKeys = sortOverload || whole || (order.name && at(order.name));
+        for (const entry of entries) {
+          const key = entry && ts.isArrayLiteralExpression(entry) ? entry.elements[0] : entry;
+          if (!key || (!allKeys && !at(key))) continue;
+          const candidate = literal(key);
+          if (candidate && hidden.has(candidate)) { column = candidate; break; }
+        }
         action = 'Sort';
       }
       if (!column || !hidden.has(column)) continue;

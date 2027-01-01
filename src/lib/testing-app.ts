@@ -4,7 +4,7 @@ import { deleteRunTestUsers, describeCallError, wasRefused } from './form-accoun
 import { loadProjectConfig } from './config.js';
 import { unlinkedFolderHint } from './link-hint.js';
 import { previewToolClient } from './preview-credential.js';
-import { previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
+import { INBOX_LIMIT, previewControl, previewCredentialFor, productionControl, readPreviewTarget } from './test-control.js';
 import { buildStorageState, createTestIdentities, expiryOf, freshTestAddress, MAX_PER_CREATE, pageSessionFor, type InboxMessage, type PlaywrightStorageState } from './test-identities.js';
 import { choosePreview, loadTestTarget, pinnedTarget, type TestTarget } from './test-target.js';
 import { privateMarker } from './test-response-capture.js';
@@ -21,7 +21,7 @@ import { CODE_WAIT_MS, newestCode } from './test-inbox-code.js';
 import { CliApiError } from './client.js';
 import { endFinishedScript } from './test-exit.js';
 import { randomUUID } from 'node:crypto';
-import { goesWithPreview, handOver } from './test-left-behind.js';
+import { goesWithPreview, handOver, type StepTimes } from './test-left-behind.js';
 import type { Leftover } from './test-report.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
@@ -59,6 +59,21 @@ function runLimitWait(error: unknown): number | undefined {
   if (!(error instanceof CliApiError) || error.statusCode !== 429 || error.code !== 'RATE_LIMITED' || error.data?.environment !== 'live') return undefined;
   const { retry, retryAfterMs, responseBodyIncomplete } = error.meta;
   return retry === true && !responseBodyIncomplete && retryAfterMs !== undefined && retryAfterMs >= 1000 && retryAfterMs <= 60_000 ? retryAfterMs : undefined;
+}
+
+/** Wall time per kind of step. Calls that overlap count once. */
+class Stopwatch {
+  readonly times: StepTimes = {};
+  private readonly running = new Map<keyof StepTimes, { calls: number; since: number }>();
+  readonly time = async <T>(step: keyof StepTimes, work: () => Promise<T>): Promise<T> => {
+    const now = this.running.get(step) ?? { calls: 0, since: performance.now() };
+    now.calls++;
+    this.running.set(step, now);
+    try { return await work(); }
+    finally {
+      if (!--now.calls) { this.running.delete(step); this.times[step] = Math.round((this.times[step] ?? 0) + performance.now() - now.since); }
+    }
+  };
 }
 
 /** Apps open in this process whose done() has not run. An uncaught error ends each of them, then the process. */
@@ -132,10 +147,11 @@ export interface TestApp {
    *  in its summary, and in `leftBehind` with --json. Calling done() again retries only what is still unconfirmed. */
   done(): Promise<void>;
   inboxAddress(name?: string): string;
-  /** The messages to this test-inbox address that have arrived, waiting about 3 s for a new one. It does not wait
+  /** Returns up to 20 messages to this test-inbox address, newest first, waiting about 3 s for a new one. When it
+   *  returns 20 it says older ones are left out: use a separate user or inboxAddress() in each script. It does not wait
    *  for every message: after a sign-up the welcome email can arrive before the verification email. */
   testInbox(email: string): Promise<TestInboxMessage[]>;
-  /** The newest verification code mailed to this test-inbox address, waiting up to 25 s for one. It only reads the
+  /** The newest verification code mailed to this test-inbox address, from up to 20 messages, newest first, waiting up to 25 s for one. It only reads the
    *  inbox: the code stays valid, and the same code is returned until the app sends a newer one. Sign-up has already
    *  emailed a code, so read that one; a test that asks the app for a new code must wait for that newer email first. */
   verificationCode(email: string): Promise<string>;
@@ -236,8 +252,16 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       if (message.app_user_id && message.to.toLowerCase() === address && Date.parse(message.created_at) > minted) invitees.add(message.app_user_id);
     }
   };
+  // A full read looks complete and is not: say it, once per address.
+  const fullInboxes = new Set<string>();
+  const sayWhenFull = (address: string, messages: readonly InboxMessage[]) => {
+    if (messages.length < INBOX_LIMIT || fullInboxes.has(address)) return;
+    fullInboxes.add(address);
+    console.log(`The test inbox of ${address} returned only its newest ${INBOX_LIMIT} messages; older ones are left out. Use a separate test user or app.inboxAddress() in each script.`);
+  };
   const results = new Results();
-  const pages = new Pages(root, origin, options.playwright);
+  const watch = new Stopwatch();
+  const pages = new Pages(root, origin, options.playwright, (launch) => watch.time('browser', launch));
   const add = (id: string, email: string, session: UserSession, roles: string[] = [], name = `user ${actors.size + 1}`): TestActor => {
     const actor = { name, id, email, roles, session: managedFileSession(session, root, id), ...callerOf(session, () => { routeWrites++; }) };
     // On kit users, expectRefused records PASS or FAIL like every other check, instead of passing silently.
@@ -290,7 +314,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     return id;
   };
   // Users are made on the platform directly (no sign-up form), five per call, the calls in parallel.
-  const makeUsers = async (count: number, rolesOf: (index: number) => string[], nameOf: (index: number) => string | undefined = () => undefined): Promise<TestActor[]> => {
+  const makeUsers = (count: number, rolesOf: (index: number) => string[], nameOf?: (index: number) => string | undefined) => watch.time('users', () => createUsers(count, rolesOf, nameOf));
+  const createUsers = async (count: number, rolesOf: (index: number) => string[], nameOf: (index: number) => string | undefined = () => undefined): Promise<TestActor[]> => {
     if (!Number.isInteger(count) || count < 1 || count > 25) throw new Error('Choose 1 to 25 test users.');
     const since = Date.now();
     if (control) {
@@ -325,6 +350,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     }
     for (const { identity } of issued) { ids.add(identity.user.id); rememberSecrets(identity.access_token, identity.refresh_token); }
     if (failure instanceof CliApiError && failure.code === 'TEST_USERS_CAP_REACHED') {
+      // somewhere test runs this script again by itself when scripts beside it held the room.
+      handOver({ from: 'no room', leftBehind: [], noRoom: true });
       // ids already holds this run's earlier users and any batch of this call that did fit.
       // The limit is the platform's: its answer opens with it. The rest speaks of one batch, not of this whole call.
       const limit = failure.message.match(/^At most [0-9]+ live test identities per project\b/)?.[0]
@@ -404,7 +431,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   };
   const cleanUp = () => {
     closed = true;
-    return attempt ??= attemptCleanup().finally(() => { attempt = undefined; });
+    return attempt ??= watch.time('cleanUp', attemptCleanup).finally(() => { attempt = undefined; });
   };
   const unconfirmed = (remains: Leftover[]) => `Could not confirm cleanup of ${remains.map((item) => item.what).join(', ')}.`;
   const cleanup = async () => {
@@ -439,13 +466,15 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const removeTestRows = async (label: string, code: string, args: Record<string, string>) => {
     const send = () => client!.callRunner<{ result?: { matched?: unknown; changes?: number; refused?: boolean; remaining?: number } | null; error?: { message?: string } | string }>(
       { project_id: projectId, code, args }, { timeoutMs: 60_000 });
-    const run = await send().catch(async (error: unknown) => {
+    if (inCleanup) watch.times.rowDeleteCalls = (watch.times.rowDeleteCalls ?? 0) + 1;
+    const timed = inCleanup ? <T>(work: () => Promise<T>) => watch.time('rowDeletes', work) : <T>(work: () => Promise<T>) => work();
+    const run = await timed(() => send().catch(async (error: unknown) => {
       const wait = runLimitWait(error);
       if (wait === undefined) throw error;
       console.error(`${label} reached the run limit before deleting anything. Retrying in ${Math.ceil(wait / 1000)} s.`);
       await new Promise<void>((done) => setTimeout(done, wait));
       return send();
-    }).catch((error: unknown) => { throw new Error(scrub(`${label}: ${describeCallError(error)}`)); });
+    })).catch((error: unknown) => { throw new Error(scrub(`${label}: ${describeCallError(error)}`)); });
     if (run.error) throw new Error(scrub(`${label}: ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
     return run;
   };
@@ -523,6 +552,8 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async page(user, path = '/') {
       open();
       if (user !== null && !actors.has(user)) throw new Error('Choose a user created by this test app, or null for signed out.');
+      // The browser starts while the page's session is made; open() waits for both.
+      pages.start();
       return pages.open(user ? await pageState(user) : emptyState, path) as unknown as Promise<import('@playwright/test').Page>;
     },
     async done() {
@@ -533,7 +564,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
       const rows = rowsLeftToPreview ? ` ${PREVIEW_ROWS_STAY}` : !routeWrites ? '' : control ? ' Rows your app\'s routes created stay in the preview and go with it.'
         : ' If your test did not delete them, rows your app\'s routes created stay in its tables: remove each with app.deleteRow(table, id), at once or in app.onCleanup().';
       console.log(`${results.passed} passed, ${results.failed} failed. ${left.length ? unconfirmed(left) + goesWithPreview(left) : 'Test users deleted.'}${rows}`);
-      handOver({ from: reportKey, leftBehind: left, preview });
+      handOver({ from: reportKey, leftBehind: left, preview, times: watch.times });
       // The checks decide; a leftover is said above. Another app's failure in this script stays a failure.
       process.exitCode = results.failed ? 1 : process.exitCode ?? 0;
       endFinishedScript('app.done()');
@@ -561,10 +592,12 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async testInbox(email) {
       open();
       const { address, since } = inboxRecipient(email);
-      const messages = await inbox.inbox(address, { since, ms: 3_000 });
+      const messages = await watch.time('email', () => inbox.inbox(address, { since, ms: 3_000 }));
       noteInvitees(address, messages);
       open();
-      return messages.filter(message => Date.parse(message.created_at) > since).map(message => {
+      const fresh = messages.filter(message => Date.parse(message.created_at) > since);
+      sayWhenFull(address, fresh);
+      return fresh.map(message => {
         const links = new Set<string>();
         if (message.magic_link) {
           links.add(message.magic_link);
@@ -582,9 +615,9 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     async verificationCode(email) {
       open();
       const { address, since } = inboxRecipient(email);
-      const read = async (after: number, ms: number) => { const messages = await inbox.inbox(address, { since: after, ms }); noteInvitees(address, messages); return messages; };
-      const code = await newestCode(read, message => Date.parse(message.created_at) > since, since,
-        () => `verificationCode: no verification code reached ${address} within ${CODE_WAIT_MS / 1000} s. Check that the app sent its verification email to this address.`);
+      const read = async (after: number, ms: number) => { const messages = await inbox.inbox(address, { since: after, ms }); noteInvitees(address, messages); sayWhenFull(address, messages.filter(message => Date.parse(message.created_at) > since)); return messages; };
+      const code = await watch.time('email', () => newestCode(read, message => Date.parse(message.created_at) > since, since,
+        () => `verificationCode: no verification code reached ${address} within ${CODE_WAIT_MS / 1000} s. Check that the app sent its verification email to this address.`));
       open();
       return code;
     },
@@ -803,18 +836,25 @@ interface Pw { chromium: { launch(options?: { channel: 'chrome' }): Promise<PwBr
 /** One headless browser per test app, from the app folder's own Playwright install. */
 export class Pages {
   private browser?: Promise<PwBrowser>;
-  constructor(private readonly root: string, private readonly origin: string, private readonly playwright?: string | object) {}
+  constructor(private readonly root: string, private readonly origin: string, private readonly playwright?: string | object,
+    private readonly timed: (launch: () => Promise<PwBrowser>) => Promise<PwBrowser> = (launch) => launch()) {}
+  /** Starts the browser once. What stops it from starting is thrown by open(), and leaves nothing to close. */
+  start(): Promise<PwBrowser> {
+    if (!this.browser) {
+      this.browser = this.timed(async () => {
+        const { chromium } = findPlaywright(this.root, this.playwright);
+        // On macOS the bundled headless shell can launch but fail to render when
+        // its files live on an external volume. Prefer an installed Chrome.
+        return process.platform === 'darwin'
+          ? chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
+          : chromium.launch();
+      });
+      this.browser.catch(() => { this.browser = undefined; });
+    }
+    return this.browser;
+  }
   async open(state: PlaywrightStorageState, path: string): Promise<PwPage> {
-    this.browser ??= (() => {
-      const pw = findPlaywright(this.root, this.playwright);
-      // On macOS the bundled headless shell can launch but fail to render when
-      // its files live on an external volume. Prefer an installed Chrome.
-      const { chromium } = pw;
-      return process.platform === 'darwin'
-        ? chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
-        : chromium.launch();
-    })();
-    const context = await (await this.browser).newContext({ baseURL: this.origin, storageState: state });
+    const context = await (await this.start()).newContext({ baseURL: this.origin, storageState: state });
     // A wrong expectation costs 10 s, not Playwright's default 30 s.
     context.setDefaultTimeout(10_000);
     const page = await context.newPage();

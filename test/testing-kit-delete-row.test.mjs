@@ -193,13 +193,28 @@ test('deleteRows deletes every id in the list, counts repeats once, and then say
   } finally { await stub.close(); }
 });
 
+test('a list over 50 goes in groups of 50, one after another, and the counts are added up', async () => {
+  const stub = await platform([...Array.from({ length: 119 }, (_, i) => ['plots', i]), ['plots', 'keep'],
+    ...Array.from({ length: 50 }, (_, i) => ['loose', i]), ['loose', 'dup'], ['loose', 'dup']]);
+  try {
+    assert.deepEqual(await outcomes(stub, [`deleteRows('plots', [undefined, ...Array.from({ length: 120 }, (_, i) => i)])`,
+      `deleteRows('loose', [...Array.from({ length: 50 }, (_, i) => i), 'dup'])`]), [
+      'app.deleteRows: 1 of 121 entries were not ids, and 1 of 120 ids matched no row in plots. The other 119 rows were deleted.',
+      'app.deleteRows: more than one row in loose has id dup. Only rows earlier in the list were deleted (50).',
+    ]);
+    assert.deepEqual(stub.calls().map(([kind, table, ids]) => `${kind} ${table} ${ids.length}`),
+      ['delete plots 50', 'delete plots 50', 'delete plots 20', 'read loose 50', 'delete loose 50', 'read loose 1']);
+    assert.deepEqual(stub.table.map((row) => row.id), ['keep', 'dup', 'dup']);
+  } finally { await stub.close(); }
+});
+
 test('an id with no row says so plainly; an empty or missing id for deleteRow throws before any request', async () => {
   const stub = await platform([]);
   try {
     const said = await outcomes(stub, [`deleteRow('orders', '')`, `deleteRow('orders', '  ')`, `deleteRow('orders', undefined)`, `deleteRow('', 'x')`,
-      `deleteRows('orders', Array.from({ length: 51 }, (_, i) => i))`, `deleteRows('orders', [])`, `deleteRow('orders', 'nope')`]);
+      `deleteRows('orders', 'a')`, `deleteRows('orders', [])`, `deleteRow('orders', 'nope')`]);
     assert.deepEqual(said, [...Array(3).fill('app.deleteRow needs the id of one row in orders.'), 'app.deleteRow needs a table name.',
-      'Pass an array of up to 50 test row IDs.', 'ok', 'app.deleteRow: no row in orders has id nope.']);
+      'Pass an array of test row IDs.', 'ok', 'app.deleteRow: no row in orders has id nope.']);
     assert.deepEqual(stub.calls(), [['delete', 'orders', ['nope']]], 'only the well-formed call was sent');
   } finally { await stub.close(); }
 });

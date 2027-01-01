@@ -26,40 +26,7 @@ import type { Leftover } from './test-report.js';
 
 /** A person in the test: a managed test user (no sign-up form), already signed in. */
 
-/** Runner script for app.deleteRow: the where clause is only ever { id }, and it deletes only when exactly one row has
- *  that id (an id column need not be unique), so it removes one row at most. */
-const DELETE_ONE_ROW = `export default async function (sw, args) {
-  const where = { id: JSON.parse(args.id) };
-  const matched = (await sw.db.server.count(args.table, { where })).data;
-  if (matched !== 1) return { matched, changes: 0 };
-  const removed = await sw.db.server.remove(args.table, { where });
-  return { matched, changes: removed.changes };
-}`;
-
-// Use the same exact keys for verification and removal. Never accept a caller-supplied filter.
-const DELETE_TEST_ROWS = `export default async function (sw, args) {
-  const ids = JSON.parse(args.ids);
-  const where = { id: { in: ids } };
-  const rows = await sw.db.server.from(args.table, { columns: ['id'], where, limit: ids.length + 1 });
-  const found = new Set(rows.data.map(row => row.id));
-  if (rows.data.length !== ids.length || found.size !== ids.length || !ids.every(id => found.has(id))) {
-    return { refused: true };
-  }
-  const removed = await sw.db.server.remove(args.table, { where });
-  const check = await sw.db.server.count(args.table, { where });
-  return { changes: removed.changes, remaining: check.data };
-}`;
-
 const PREVIEW_ROWS_STAY = 'Rows stay in the preview and go with it.';
-
-/** How long to wait when `error` is the code runner's own run-limit refusal, which it makes before the script starts,
- *  so sending the same run again cannot repeat a delete. Undefined for every other error. `environment` is on the
- *  runner's refusals and not on a 429 from another route. */
-function runLimitWait(error: unknown): number | undefined {
-  if (!(error instanceof CliApiError) || error.statusCode !== 429 || error.code !== 'RATE_LIMITED' || error.data?.environment !== 'live') return undefined;
-  const { retry, retryAfterMs, responseBodyIncomplete } = error.meta;
-  return retry === true && !responseBodyIncomplete && retryAfterMs !== undefined && retryAfterMs >= 1000 && retryAfterMs <= 60_000 ? retryAfterMs : undefined;
-}
 
 /** Wall time per kind of step. Calls that overlap count once. */
 class Stopwatch {
@@ -164,14 +131,14 @@ export interface TestApp {
   /** Live only: deletes the one row of a declared table with this id, with the app's own authority, so a test
    *  removes a row its app's routes made without the app needing a delete route. It does not check who created the
    *  row: pass only the id of a row your test created. Use it at once or inside app.onCleanup(). It throws when no
-   *  row, or more than one row, has that id. Deleting a row also removes the rows its declared cascade removes. In a
-   *  preview it refuses in the test's body and does nothing inside app.onCleanup(): a preview's rows go with the
-   *  preview. When the project or account hits its run limit before the delete starts, it waits for the stated delay
-   *  and retries once. */
+   *  row has that id, or when more than one has it and the table does not declare id as unique; then nothing is
+   *  deleted. Deleting a row also removes the rows its declared cascade removes. In a preview it refuses in the
+   *  test's body and does nothing inside app.onCleanup(): a preview's rows go with the preview. */
   deleteRow(table: string, id: string | number): Promise<void>;
-  /** Live only. Remove up to 50 rows by unique, stable id in one run. It does not check who created them: supply only
-   *  keys created by this test. Declared cascades apply. Missing, duplicate or ambiguous IDs stop the group before
-   *  removal. In a preview it refuses in the test's body and does nothing inside app.onCleanup(), like deleteRow. */
+  /** Live only. Deletes up to 50 rows by id in one call. It does not check who created them: supply only ids of rows
+   *  this test created. Declared cascades apply. When an id matches no row, the other rows are deleted and it throws,
+   *  saying how many ids matched nothing. In a preview it refuses in the test's body and does nothing inside
+   *  app.onCleanup(), like deleteRow. */
   deleteRows(table: string, ids: readonly (string | number)[]): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
@@ -463,20 +430,25 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     if (!inCleanup) throw new Error(label + " works on the live app only. A preview's rows stay in the preview and go with it.");
     return rowsLeftToPreview = true;
   };
-  const removeTestRows = async (label: string, code: string, args: Record<string, string>) => {
-    const send = () => client!.callRunner<{ result?: { matched?: unknown; changes?: number; refused?: boolean; remaining?: number } | null; error?: { message?: string } | string }>(
-      { project_id: projectId, code, args }, { timeoutMs: 60_000 });
+  /** Deletes the rows with these ids and returns how many went. An `id` not declared unique is read first, and an id that
+   *  several rows share stops the call before anything is deleted. */
+  const removeTestRows = async (label: string, table: string, ids: readonly (string | number)[]): Promise<number> => {
+    const query = <T>(body: Record<string, unknown>) => client!.call<T>('POST', '/db/query',
+      { project_id: projectId, table, filters: [{ column: 'id', op: 'in', value: ids }], ...body }, undefined, { timeoutMs: 60_000 });
+    const remove = async () => {
+      if (!target.uniqueIds?.includes(table.toLowerCase())) {
+        const { data } = await query<{ data: { id: unknown }[] }>({ select: 'id', limit: ids.length + 1 });
+        const shared = data.length - new Set(data.map((row) => row.id)).size;
+        if (shared) throw new Error(`more than one row in ${table} has ${ids.length === 1 ? `id ${ids[0]}` : 'one of these ids'}. Nothing was deleted.`);
+      }
+      return (await query<{ changes?: unknown }>({ delete: true })).changes;
+    };
     if (inCleanup) watch.times.rowDeleteCalls = (watch.times.rowDeleteCalls ?? 0) + 1;
-    const timed = inCleanup ? <T>(work: () => Promise<T>) => watch.time('rowDeletes', work) : <T>(work: () => Promise<T>) => work();
-    const run = await timed(() => send().catch(async (error: unknown) => {
-      const wait = runLimitWait(error);
-      if (wait === undefined) throw error;
-      console.error(`${label} reached the run limit before deleting anything. Retrying in ${Math.ceil(wait / 1000)} s.`);
-      await new Promise<void>((done) => setTimeout(done, wait));
-      return send();
-    })).catch((error: unknown) => { throw new Error(scrub(`${label}: ${describeCallError(error)}`)); });
-    if (run.error) throw new Error(scrub(`${label}: ${typeof run.error === 'string' ? run.error : run.error.message ?? 'the delete failed'}`));
-    return run;
+    const changes = await (inCleanup ? watch.time('rowDeletes', remove) : remove())
+      .catch((error: unknown) => { throw new Error(scrub(`${label}: ${error instanceof CliApiError ? describeCallError(error) : error instanceof Error ? error.message : String(error)}`)); });
+    if (typeof changes !== 'number') throw new Error(`${label}: the answer did not say how many rows were deleted. Check ${table} before retrying.`);
+    if (changes > ids.length) throw new Error(`${label}: ${changes} rows were deleted from ${table} for ${ids.length} id${ids.length === 1 ? '' : 's'}, because rows there share an id.`);
+    return changes;
   };
   const deleteRows = async (table: string, keys: readonly (string | number)[]) => {
     if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRows needs a table name.');
@@ -486,19 +458,17 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     if (values.some(id => typeof id === 'string' ? !id.trim() : !Number.isSafeInteger(id))
         || new Set(values.map(String)).size !== values.length) throw new Error('Pass distinct text or integer IDs.');
     if (leftToPreview('app.deleteRows')) return;
-    const { result } = await removeTestRows('app.deleteRows', DELETE_TEST_ROWS, { table, ids: JSON.stringify(values) });
-    if (result?.refused) throw new Error('Each ID must match exactly one row of the same ID type. Nothing was deleted.');
-    if (result?.changes !== values.length || result.remaining !== 0) throw new Error('app.deleteRows could not confirm removal. Check the rows before retrying.');
+    const deleted = await removeTestRows('app.deleteRows', table, values);
+    if (deleted < values.length) {
+      throw new Error(`app.deleteRows: ${values.length - deleted} of ${values.length} ids matched no row in ${table}. `
+        + (deleted ? `The other ${deleted === 1 ? 'row was' : `${deleted} rows were`} deleted.` : 'Nothing was deleted.'));
+    }
   };
   const deleteRow = async (table: string, id: string | number) => {
     if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
     if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
     if (leftToPreview('app.deleteRow')) return;
-    const run = await removeTestRows('app.deleteRow', DELETE_ONE_ROW, { table, id: JSON.stringify(id) });
-    const matched = run.result?.matched;
-    if (matched === 0) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
-    if (typeof matched === 'number' && matched > 1) throw new Error(scrub(`app.deleteRow: ${matched} rows in ${table} have id ${id}, so deleteRow will not choose one. Nothing was deleted.`));
-    if (matched !== 1 || run.result?.changes !== 1) throw new Error(scrub(`app.deleteRow(${table}, ${id}): the delete could not be confirmed (matched ${String(matched)}, deleted ${String(run.result?.changes)}).`));
+    if (!await removeTestRows('app.deleteRow', table, [id])) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
   };
   const app: TestApp = {
     origin,

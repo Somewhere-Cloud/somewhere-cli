@@ -18,7 +18,7 @@ const DRAFT = 'draft_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CREDENTIAL = 'pvt_stub_credential';
 const LAST_OWNER = { error: 'LAST_OWNER', message: 'Nothing was deleted: this account is the only owner of "Crew".' };
 
-/** One server for the live platform, the code runner and the preview tools. `keep`: how it answers a test user's delete. */
+/** One server for the live platform and the preview tools. `keep`: how it answers a test user's delete. */
 async function platform(keep = null) {
   const users = new Set();
   const stub = { users, rowRuns: 0, keep };
@@ -52,7 +52,7 @@ async function platform(keep = null) {
       }
       if (tool.startsWith('/users/')) { if (refuse()) return; users.delete(decodeURIComponent(tool.slice('/users/'.length))); return answer(200, { deleted: true }); }
     }
-    // Anything else is the code runner: a preview must never reach it for its rows.
+    // Anything else would be a row delete: a preview never sends one.
     if (req.method === 'POST') stub.rowRuns++;
     answer(404, { error: 'NOT_FOUND', message: path });
   });

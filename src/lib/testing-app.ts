@@ -136,9 +136,9 @@ export interface TestApp {
    *  test's body and does nothing inside app.onCleanup(): a preview's rows go with the preview. */
   deleteRow(table: string, id: string | number): Promise<void>;
   /** Live only. Deletes up to 50 rows by id in one call. It does not check who created them: supply only ids of rows
-   *  this test created. Declared cascades apply. When an id matches no row, the other rows are deleted and it throws,
-   *  saying how many ids matched nothing. In a preview it refuses in the test's body and does nothing inside
-   *  app.onCleanup(), like deleteRow. */
+   *  this test created. Declared cascades apply. Repeats count once. When an entry is not an id (a create that failed
+   *  has none) or an id matches no row, the other rows are deleted and it throws, saying how many of each. In a preview
+   *  it refuses in the test's body and does nothing inside app.onCleanup(), like deleteRow. */
   deleteRows(table: string, ids: readonly (string | number)[]): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
@@ -453,14 +453,19 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
   const deleteRows = async (table: string, keys: readonly (string | number)[]) => {
     if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRows needs a table name.');
     if (!Array.isArray(keys) || keys.length > 50) throw new Error('Pass an array of up to 50 test row IDs.');
-    const values: readonly (string | number)[] = [...keys];
-    if (!values.length) return;
-    if (values.some(id => typeof id === 'string' ? !id.trim() : !Number.isSafeInteger(id))
-        || new Set(values.map(String)).size !== values.length) throw new Error('Pass distinct text or integer IDs.');
+    if (!keys.length) return;
     if (leftToPreview('app.deleteRows')) return;
-    const deleted = await removeTestRows('app.deleteRows', table, values);
-    if (deleted < values.length) {
-      throw new Error(`app.deleteRows: ${values.length - deleted} of ${values.length} ids matched no row in ${table}. `
+    // Clean-up runs when creates have failed, so an entry with no id in it never keeps the other rows alive.
+    const given = [...keys] as readonly (string | number)[];
+    const usable = given.filter(id => typeof id === 'string' ? id.trim() : Number.isSafeInteger(id));
+    const values = [...new Map(usable.map(id => [String(id), id])).values()];
+    const deleted = values.length ? await removeTestRows('app.deleteRows', table, values) : 0;
+    const problems = [
+      ...(usable.length < given.length ? [`${given.length - usable.length} of ${given.length} entries were not ids`] : []),
+      ...(deleted < values.length ? [`${values.length - deleted} of ${values.length} ids matched no row in ${table}`] : []),
+    ];
+    if (problems.length) {
+      throw new Error(`app.deleteRows: ${problems.join(', and ')}. `
         + (deleted ? `The other ${deleted === 1 ? 'row was' : `${deleted} rows were`} deleted.` : 'Nothing was deleted.'));
     }
   };

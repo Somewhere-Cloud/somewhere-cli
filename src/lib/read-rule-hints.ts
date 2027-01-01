@@ -64,18 +64,22 @@ export function explainReadRules(projectDir: string, declaration: string, errors
         node = child;
       }
       if (!call) continue;
-      const method = /^sw\.db\.(from|aggregate|count|update|remove|delete|tx)$/.exec(call.expression.getText().replace(/\s/g, ''))?.[1];
+      const method = /^sw\.db\.(from|count|update|remove|delete|tx)$/.exec(call.expression.getText().replace(/\s/g, ''))?.[1];
       if (!method) continue;
       const [first, second] = call.arguments;
       const options = method !== 'tx' ? second
         : first && ts.isArrayLiteralExpression(first) ? first.elements.find(at) : undefined;
       if (!options || !ts.isObjectLiteralExpression(options) || property(options, 'asServer')
         || options.properties.some(ts.isSpreadAssignment)) continue;
-      // Overload resolution can point at the method or the order property instead of a key.
+      // With strict null checks off, an overload can point at the options object
+      // and name a missing scope flag instead of pointing at the hidden sort key.
       const order = property(options, 'order');
-      const sortOverload = (method === 'from' || method === 'aggregate') && error.code === 'TS2769'
-        && ((ts.isPropertyAccessExpression(call.expression) && at(call.expression.name)) || (order?.name && at(order.name)));
-      if (!sortOverload && (!at(options) || method === 'aggregate')) continue;
+      const sortOverload = method === 'from' && error.code === 'TS2769' && (
+        (ts.isPropertyAccessExpression(call.expression) && at(call.expression.name))
+        || (order?.name && at(order.name))
+        || (pos === options.getStart() && /Property '(asServer|ownerOnly)' is missing/.test(error.message))
+      );
+      if (!at(options) && !sortOverload) continue;
       const table = literal(method === 'tx' ? value(property(options, 'table')) : first);
       const rules = table && tables.get(table);
       if (!rules) continue;
@@ -101,7 +105,7 @@ export function explainReadRules(projectDir: string, declaration: string, errors
           column = /Types of property '([^']+)' are incompatible/.exec(error.message)?.[1];
         }
       }
-      if (!column && order && (sortOverload || (method === 'from' && (whole || at(order))))) {
+      if (!column && order && method === 'from' && (whole || sortOverload || at(order))) {
         const sort = value(order);
         const entries = sort && ts.isArrayLiteralExpression(sort) && sort.elements.some(ts.isArrayLiteralExpression)
           ? sort.elements : [sort];

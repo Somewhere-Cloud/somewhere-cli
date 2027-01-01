@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.270
+
+- When you sort by a column hidden from some readers, `somewhere typecheck` now explains which read rule applies even with strict null checks off.
+
 ## 0.38.269
 
 - `somewhere typecheck` now flags invalid sort directions written directly in `from()` and `aggregate()`. Use `'asc'` or `'desc'`. If you pass a plain array variable, the direction is still checked at runtime.

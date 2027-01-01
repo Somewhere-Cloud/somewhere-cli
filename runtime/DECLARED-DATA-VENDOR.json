@@ -1,5 +1,5 @@
 {
-  "source_commit": "a1cf5528c337aa37ad715ebd6dae4a25a03e87f4",
+  "source_commit": "de704c637ca50f216e8caf7a42354d1a1bee4605",
   "esbuild": "0.24.0",
   "source_files": {
     "shared/app-model-catalog.ts": "b7e3b694a1bb404e2e50e52e84ff12e15e7b91fccb4d3370bdd2a55ce2b8b6ca",
@@ -12,13 +12,13 @@
     "shared/transient-read.ts": "f21654075aedb1bde3e439f4be31c42f180d697dc8b9f0ffda7efbb36fccb422",
     "shared/types/placeholder-identity.ts": "089a46e2474a21193d3611eddd9c94b6bbe62441b3039ed80fc8499bada447ca",
     "worker/containers/compile/checker-contract.cjs": "11229d1a8339e4a1a4b9554c5b2247075fce2d7125fed86a9cc22339a6ea5fec",
-    "worker/containers/compile/consumer-contract.cjs": "b7251d4b7e56ad9ca221d64722c93950b7380aa3c6f6930f56deb87e973e5f2a",
+    "worker/containers/compile/consumer-contract.cjs": "1760545c8cdbeb7fab517ed8d31eea28a4d82190dc0cd866b9dd7fcf70bab8d3",
     "worker/containers/compile/declared-data-contract.cjs": "c9c516f893da087c77578961c300b525047d2eff4682f8bbbb79ddcb1b9252e4",
     "worker/containers/compile/endpoint-body-types.cjs": "c0a68a993b7646d132e2ff0d02aa2b30549e7fa23ec626a264167fac880760a7",
     "worker/containers/compile/generated-declarations-render.cjs": "7ffdb34645cc9eccac6eba39dc86b646a41c4de8a1a038d2b5b46f42df9f1157",
     "worker/containers/compile/generated-declarations.cjs": "6e9902e054c5c784fd9b3c3fafc1869e79954100a45014e1132247cd82833ec4",
     "worker/containers/compile/groups-types.cjs": "bea1cd02a84144d2cf2dee2fbb006a6311ca3db20ecf720c03f7ba4b408fe3f0",
-    "worker/containers/compile/runtime-types.cjs": "5b7053e77ec27bf49b5b01e24af24341e9702f807526330d711c8be34f93c612",
+    "worker/containers/compile/runtime-types.cjs": "09e93b5eedecb5c46f621b78f04764b795bc2790db753f341b76d934bb312e71",
     "worker/containers/compile/schema-types.cjs": "9867b517f89462a717b4c12ebf81e8cdf83b690e9ed6c21b28f245ed620b1ef4",
     "worker/containers/compile/typed-data.cjs": "b35c86f90e7ed4d09c00f6fd794ae6991665a99f37121d6db1cb2027fad386b3",
     "worker/containers/compile/typed-files.cjs": "f2568567a53994575ede91f9a0839965e64f94eb92ae11315650189b6de0f79c",
@@ -90,5 +90,5 @@
     "worker/src/utils/telegram.ts": "677c45fa6f78b4489265a496dc5dd5fb9912ca6f771f08256e3ae669a4f7c55e",
     "worker/src/utils/workers-ai-comparison.ts": "18b5d5ea96f817387a5ef49733ba611c99cbb14987143c28118b1c90f3b637d4"
   },
-  "sha256": "7e3259a56150fe004451ab4239130993822251de208c6a36ff5de3a802985fcd"
+  "sha256": "40061501531b519cef70ab1a704e4273536bc96e3cb2fdf46ee77c724f6fb347"
 }

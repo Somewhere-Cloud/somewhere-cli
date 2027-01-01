@@ -112,7 +112,8 @@ export function explainReadRules(projectDir: string, declaration: string, errors
         const allKeys = sortOverload || whole || (order.name && at(order.name));
         for (const entry of entries) {
           const key = entry && ts.isArrayLiteralExpression(entry) ? entry.elements[0] : entry;
-          if (!key || (!allKeys && !at(key))) continue;
+          // In a list, TypeScript points at the whole [column, direction] entry.
+          if (!key || (!allKeys && !at(key) && pos !== entry?.getStart())) continue;
           const candidate = literal(key);
           if (candidate && hidden.has(candidate)) { column = candidate; break; }
         }

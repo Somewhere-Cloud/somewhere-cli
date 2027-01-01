@@ -131,13 +131,15 @@ test('project and deploy explain hidden sort keys in overload errors', async t =
       await sw.db.from('items', { order: [['note', 'desc']] });
       await sw.db.from('items', { order: ['title', 'down'] });
       await sw.db.from('items', { can: 'yes', order: 'title' });
+      await sw.db.from('items', { order: [['title', 'asc'], ['note', 'desc']] });
+      await sw.db.from('items', { order: [['titel', 'desc']] });
+      await sw.db.from('items', { asServer: true, order: [['note', 'desc']] });
     }`,
   });
   mkdirSync(join(root, 'node_modules'));
   symlinkSync(join(createRequire(import.meta.url).resolve('typescript/package.json'), '..'), join(root, 'node_modules/typescript'), 'junction');
   const project = await runTypecheck(root, { installTypePackages: false, deploy: true });
   const deploy = await runDeployCheck(root);
-  // Without strict null checks, the overload error points at the options object.
   // Exercise the project's check and the default deploy check without a tsconfig.
   const config = join(root, 'tsconfig.json');
   writeFileSync(config, JSON.stringify({ compilerOptions: { ...compilerOptions, strictNullChecks: false }, include: ['src'] }));
@@ -145,19 +147,19 @@ test('project and deploy explain hidden sort keys in overload errors', async t =
   rmSync(config);
   const reference = await runDeployCheck(root);
   for (const errors of [project.errors, deploy.findings, loose.errors, reference.findings]) {
-    assert.deepEqual(errors.map(e => e.line), [2, 3, 4, 5, 6]);
+    assert.deepEqual(errors.map(e => e.line), [2, 3, 4, 5, 6, 7, 8]);
     for (const { line, column, message, code } of errors) {
       assert.equal(code, 'TS2769', message);
-      if (line <= 4) {
-        if (errors === loose.errors || errors === reference.findings) {
-          assert.equal(column, 33);
-          assert.match(message, line === 2 ? /Property 'asServer' is missing/ : /Property 'ownerOnly' is missing/);
-        }
+      if (line <= 4 || line === 7) {
+        assert.match(message, /"id" \| "title" \| "user_id"/);
+        // Without strict null checks, TypeScript points at the opening bracket of the second pair.
+        if (line === 7 && (errors === loose.errors || errors === reference.findings)) assert.equal(column, 61);
         assert.equal(message.match(/The read rules/g)?.length, 1, message);
         assert.match(message, /The read rules for "items" hide "note" from some readers\. Sort by/);
       } else {
         assert.doesNotMatch(message, /The read rules/);
         if (line === 5) assert.match(message, /A sort direction is 'asc' or 'desc'\./);
+        if (line === 8) assert.match(message, /"id" \| "title" \| "user_id"/);
       }
     }
   }

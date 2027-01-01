@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.271
+
+- If you sort by a column the caller can’t read or a name the table doesn’t have, `somewhere typecheck` now lists the columns you can sort by. For a hidden column in a list of sort keys, it also explains the read rule.
+
 ## 0.38.270
 
 - When you sort by a column hidden from some readers, `somewhere typecheck` now explains which read rule applies even with strict null checks off.

@@ -1159,8 +1159,7 @@ type SomewhereDbOrder = string | readonly [string, ('asc' | 'desc')?]
 // A widened value (string[] or a string direction) still passes: the runtime refuses a wrong word there.
 type __SomewhereDbSortKeyOk<K> = K extends readonly (string | undefined)[]
   ? number extends K['length'] ? true
-    : K extends readonly [string, infer D] ? D extends 'asc' | 'desc' | undefined ? true : string extends D ? true : false
-    : K extends readonly [string, ('asc' | 'desc')?] ? true : false
+    : K extends readonly [string, (infer D)?] ? D extends 'asc' | 'desc' | undefined ? true : string extends D ? true : false : false
   : false;
 type __SomewhereDbOrderCheck<O> = false extends (O extends string | null | undefined | readonly [] ? true
   : O extends readonly (string | undefined)[] ? __SomewhereDbSortKeyOk<O>
@@ -1245,11 +1244,17 @@ type SomewhereDbWhereFor<T extends string, Hidden = never> = T extends keyof Som
     & { [K in SomewhereDbColumn<T>]?: K extends Hidden ? never : SomewhereDbCondition | readonly SomewhereDbCondition[] }>
   : SomewhereDbWhere;
 type SomewhereDbCountOptionsFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
-type SomewhereDbSortKey<K extends string> = readonly [K, ('asc' | 'desc')?];
+type SomewhereDbSortBy<K extends string> = K | readonly [K, string?] | readonly (readonly [K, string?])[];
 type SomewhereDbReadLimit<T extends string, Hidden, Sort extends boolean,
   K extends string = Exclude<SomewhereDbColumn<T>, Hidden>> = [Hidden] extends [never] ? unknown
   : { where?: SomewhereDbWhereFor<T, Hidden> | null }
-    & (Sort extends true ? { order?: K | SomewhereDbSortKey<K> | readonly SomewhereDbSortKey<K>[] | null } : unknown);
+    & (Sort extends true ? { order?: SomewhereDbSortBy<K> | null } : unknown);
+// What a caller read may sort by. On a table whose read rules hide columns, only a column its owner can read: as the
+// constraint on the sort's type parameter, it makes a wrong name fail at the name with the columns listed. asServer
+// hides nothing.
+type SomewhereDbCallerOrder<T extends string, Server = false, Hidden = __SomewhereDeclared<T, 'branchOnly', never>,
+  K extends string = Exclude<SomewhereDbColumn<T>, __SomewhereDeclared<T, 'ownerHidden', Hidden>>> =
+  [Hidden] extends [never] ? SomewhereDbOrder : Server extends true ? SomewhereDbOrder : SomewhereDbSortBy<K>;
 type SomewhereDbReadScopeFor<T extends string, Sort extends boolean, Hidden = __SomewhereDeclared<T, 'branchOnly', never>> =
   [Hidden] extends [never] ? SomewhereCallerReadScope
   : { asServer: true; ownerOnly?: never }
@@ -1348,10 +1353,10 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
   /** For an array declared separately, use satisfies readonly SomewhereDbCallerWriteIntent[]. */
   tx(intents: readonly SomewhereDbCallerWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
   // can: true (signed-in callers only; never with asServer): each row also carries the row hints.
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbOrder | null = null>(
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbCallerOrder<T> | null = null>(
     table: T, options: SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O> & SomewhereDbReadScopeFor<T, true> & { can: true; asServer?: never }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbOrder | null = null>(
-    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O> & SomewhereDbReadScopeFor<T, true> & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const S = unknown, const O extends SomewhereDbCallerOrder<T, S> | null = null>(
+    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O> & SomewhereDbReadScopeFor<T, true> & { asServer?: S; can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereDbReadScopeFor<T, false>) | null): Promise<{ data: number; error: null }>;
   remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
@@ -4778,8 +4783,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 82,
-      digest: "5b5f428f5f7fa74f9ee4e74ef645d4c5c0a42113e67e3e14ddb2872d975b2080"
+      version: 83,
+      digest: "f58f693d8e0b17c22d0e330689a716023472735668e5a3789b37db6ee6b3f642"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

@@ -5,15 +5,28 @@ import { TEST_PREVIEW_ENV } from './test-preview-env.js';
 
 /** `releaseId`: the live release (production) or the preview's candidate (preview). A preview target
  *  names its preview session; it never carries a credential (it is passed to the test process in
- *  SW_TEST_TARGET, which is not a secret). */
-export interface TestTarget { projectId: string; origin: string; host: string; releaseId: string; contractDigest: string | null; environment?: 'production' | 'preview'; previewSessionId?: string }
+ *  SW_TEST_TARGET, which is not a secret). `uniqueIds`: the live release's tables whose `id` cannot repeat. */
+export interface TestTarget { projectId: string; origin: string; host: string; releaseId: string; contractDigest: string | null; environment?: 'production' | 'preview'; previewSessionId?: string; uniqueIds?: string[] }
+
+interface DeclaredTable { name: string; columns: { name: string; helper: string; unique?: boolean }[]; uniques?: string[][] }
+interface AccessMap {
+  release: { id: string };
+  browser_data: { contract_digest: string | null };
+  app_description?: { data?: { declaration?: { value?: { tables?: DeclaredTable[] } | null } } };
+}
+/** The tables db/schema.ts declares with an `id` that is id() or unique. A table that is not named here may hold one id twice. */
+const tablesWithUniqueId = (map: AccessMap): string[] => (map.app_description?.data?.declaration?.value?.tables ?? [])
+  .filter(({ columns, uniques }) => columns.some(({ name, helper, unique }) => name === 'id' && (helper === 'id' || unique === true))
+    || uniques?.some((group) => group.length === 1 && group[0] === 'id'))
+  .map(({ name }) => name);
+
 /** `onOrigin` is called as soon as the app's origin is known, before the access map arrives. */
 export async function loadTestTarget(client: ApiClient, projectId: string, onOrigin?: (origin: string) => void): Promise<TestTarget> {
   const [urls, map] = await Promise.all([
     span('target:urls', {}, () => client.call<{ prod_fallback: string }>('GET', `/projects/${encodeURIComponent(projectId)}/urls`)).then(urls => { onOrigin?.(productionOrigin(urls.prod_fallback).origin); return urls; }),
-    span('target:access-map', {}, () => client.call<{ release: { id: string }; browser_data: { contract_digest: string | null } }>('GET', '/db/access-map', undefined, { project_id: projectId })),
+    span('target:access-map', {}, () => client.call<AccessMap>('GET', '/db/access-map', undefined, { project_id: projectId })),
   ]);
-  return { projectId, ...productionOrigin(urls.prod_fallback), releaseId: map.release.id, contractDigest: map.browser_data.contract_digest };
+  return { projectId, ...productionOrigin(urls.prod_fallback), releaseId: map.release.id, contractDigest: map.browser_data.contract_digest, uniqueIds: tablesWithUniqueId(map) };
 }
 const passedTarget = () => (process.env.SW_TEST_TARGET ? JSON.parse(process.env.SW_TEST_TARGET) as TestTarget : null);
 /** The run's target as the Playwright runner passed it, or null. */

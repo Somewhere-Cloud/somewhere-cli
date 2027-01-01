@@ -1,5 +1,5 @@
-// app.deleteRow and cleanup after an uncaught error, against a stubbed platform (no network). The stub runner runs the
-// script the kit actually submits, against an in-memory table whose id column need not be unique.
+// app.deleteRow, app.deleteRows and cleanup after an uncaught error, against a stubbed platform (no network): POST /v1/db/query
+// over an in-memory table, and the access map that says which tables declare a unique id.
 // Two builders (Dec 8) shipped delete routes to live apps only so their tests could clean up; one script died on
 // an uncaught error before its cleanup ran.
 import assert from 'node:assert/strict';
@@ -16,8 +16,15 @@ const PROJECT = '11111111-2222-4333-8444-555555555555';
 const fixtureAccessPrefix = ['fixture', 'access', ''].join('-');
 const DRAFT = 'draft_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-/** `rows`: [table, id] pairs; the same id may appear twice. */
-async function platform(rows, refusals = []) {
+const column = (name, helper, unique = false) => ({ name, helper, unique });
+/** What db/schema.ts declares: orders and plots by id(), codes by unique: true, pairs by a unique group; loose may repeat an id. */
+const DECLARED = [
+  { name: 'orders', columns: [column('id', 'id')], uniques: [] }, { name: 'plots', columns: [column('id', 'id')], uniques: [] },
+  { name: 'codes', columns: [column('id', 'text', true)], uniques: [] }, { name: 'pairs', columns: [column('id', 'text')], uniques: [['id']] },
+  { name: 'loose', columns: [column('key', 'id'), column('id', 'text')], uniques: [['id', 'key']] },
+];
+/** `rows`: [table, id] pairs; the same id may appear twice. `answers`: what POST /v1/db/query answers first, in order. */
+async function platform(rows, { declared = DECLARED, answers = [] } = {}) {
   const table = rows.map(([name, id]) => ({ name, id }));
   const seen = [];
   const live = new Set();
@@ -27,22 +34,19 @@ async function platform(rows, refusals = []) {
     const body = raw ? JSON.parse(raw) : undefined;
     seen.push({ method: req.method, path: url.pathname, body, auth: req.headers.authorization ?? null });
     const answer = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status < 300 ? { ok: true, data } : { ok: false, ...data })); };
-    if (url.pathname === '/run' && req.method === 'POST') {
-      const refusal = refusals.shift();
-      if (refusal) return answer(429, refusal);
-      const match = (name, where) => table.filter((row) => row.name === name && (where.id?.in ? where.id.in.includes(row.id) : row.id === where.id));
-      const sw = { db: { server: {
-        async from(name, { where, limit }) { return { data: match(name, where).slice(0, limit) }; },
-        async count(name, { where }) { return { data: match(name, where).length }; },
-        async remove(name, { where }) { const hit = match(name, where); for (const row of hit) table.splice(table.indexOf(row), 1); return { data: hit, count: hit.length, changes: hit.length }; },
-      } } };
-      const { default: submitted } = await import('data:text/javascript,' + encodeURIComponent(body.code));
-      return answer(200, { result: await submitted(sw, body.args), logs: [] });
+    if (url.pathname === '/v1/db/query') {
+      const next = answers.shift();
+      if (next) return answer(next.status, next.data);
+      assert.deepEqual(body.filters.map(({ column, op }) => [column, op]), [['id', 'in']]);
+      const hit = table.filter((row) => row.name === body.table && body.filters[0].value.includes(row.id));
+      if (!body.delete) return answer(200, { data: hit.slice(0, body.limit).map(({ id }) => ({ id })), error: null, count: hit.length });
+      for (const row of hit) table.splice(table.indexOf(row), 1);
+      return answer(200, { data: [], error: null, count: hit.length, changes: hit.length, database_created: false });
     }
     if (url.pathname === '/v1/preview-tools/browser-session' && req.method === 'POST') return answer(201, { session_id: 'bs_1', preview_id: 'rel_candidate', expires_at: Date.now() + 3600_000, cookie: { name: 'sw_preview', value: 'pv-cookie' } });
     if (url.pathname.startsWith('/v1/preview-tools/browser-session/') && req.method === 'DELETE') return answer(200, { ended: true });
     if (url.pathname === `/v1/projects/${PROJECT}/urls`) return answer(200, { prod_fallback: 'https://swtest-stub.somewhere.site' });
-    if (url.pathname === '/v1/db/access-map') return answer(200, { release: { id: 'rel_1' }, browser_data: { contract_digest: 'd1' } });
+    if (url.pathname === '/v1/db/access-map') return answer(200, { release: { id: 'rel_1' }, browser_data: { contract_digest: 'd1' }, ...(declared ? { app_description: { data: { declaration: { status: 'verified', value: { tables: declared } } } } } : {}) });
     if (url.pathname === '/v1/auth/test-users' && req.method === 'POST') {
       const identities = Array.from({ length: body.count }, (_, i) => {
         const id = `00000000-0000-4000-8000-00000000000${live.size + i}`;
@@ -57,7 +61,9 @@ async function platform(rows, refusals = []) {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  return { base, seen, live, table, runs: () => seen.filter((r) => r.path === '/run'), close: () => new Promise((resolve) => server.close(resolve)) };
+  return { base, seen, live, table, runs: () => seen.filter((r) => r.path === '/run'),
+    /** Each data call in order: 'read' or 'delete', the table and the ids. */
+    calls: () => seen.filter((r) => r.path === '/v1/db/query').map(({ body }) => [body.delete ? 'delete' : 'read', body.table, body.filters[0].value]), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 function run(base, script, extraEnv = {}) {
@@ -77,7 +83,7 @@ function run(base, script, extraEnv = {}) {
   });
 }
 
-test('deleteRow removes exactly one row by id through the runner, at once and inside onCleanup', async () => {
+test('deleteRow removes exactly one row by id in one call, at once and inside onCleanup', async () => {
   const stub = await platform([['orders', 'o1'], ['orders', 'o2'], ['orders', 7], ['orders', 'keep']]);
   try {
     const { code, out } = await run(stub.base, `
@@ -90,71 +96,96 @@ test('deleteRow removes exactly one row by id through the runner, at once and in
     `);
     assert.equal(code, 0, out);
     assert.match(out, /Test users deleted/);
-    const runs = stub.runs();
-    assert.deepEqual(runs.map((r) => r.body.args), [{ table: 'orders', id: '"o1"' }, { table: 'orders', id: '7' }, { table: 'orders', id: '"o2"' }],
+    assert.deepEqual(stub.calls(), [['delete', 'orders', ['o1']], ['delete', 'orders', [7]], ['delete', 'orders', ['o2']]],
       'at once, then the cleanups, last registered first');
-    for (const r of runs) assert.equal(r.body.project_id, PROJECT);
+    for (const r of stub.seen.filter((r) => r.path === '/v1/db/query')) assert.equal(r.body.project_id, PROJECT);
     assert.deepEqual(stub.table, [{ name: 'orders', id: 'keep' }], 'exactly those three rows are gone');
+    assert.deepEqual(stub.runs(), [], 'the code runner is not used');
   } finally { await stub.close(); }
 });
 
-test('cleanup retries only a pre-run refusal, once, before removing test users', async () => {
-  const limit = { error: 'RATE_LIMITED', environment: 'live', retry: true, retry_after_ms: 1000 };
-  for (const [responses, calls, kept] of [
-    [[limit], 2, false], [[limit, limit], 2, true],
-    [[{ ...limit, environment: undefined }], 1, true], [[{ ...limit, retry: false }], 1, true],
-    [[{ ...limit, retry_after_ms: undefined }], 1, true],
-  ]) {
-    const stub = await platform([['plots', 7], ['plots', 8]], responses);
-    try {
-      const { code, out } = await run(stub.base, `
-        const app = await openTestApp();
-        await app.users('a');
-        app.onCleanup('plot', () => app.deleteRow('plots', 7));
-        await app.done();
-      `);
-      assert.equal(code, 0, out);
-      assert.equal(/Could not confirm cleanup of plot \(/.test(out), kept, out);
-      assert.equal(stub.runs().length, calls, out);
-      assert.deepEqual(stub.runs()[0].body, stub.runs().at(-1).body);
-      assert.ok(stub.seen.findIndex(r => r.method === 'DELETE') > stub.seen.indexOf(stub.runs().at(-1)));
-      assert.deepEqual(stub.table.map(r => r.id), kept ? [7, 8] : [8]);
-    } finally { await stub.close(); }
-  }
-});
+/** Runs each `app.…` call and returns, per call, the error message or 'ok'. */
+async function outcomes(stub, calls) {
+  const { out } = await run(stub.base, `
+    const app = await openTestApp();
+    for (const call of [${calls.map((call) => `() => app.${call}`).join(', ')}]) {
+      try { await call(); console.log('OUTCOME ok'); } catch (error) { console.log('OUTCOME ' + error.message); }
+    }
+    await app.done();
+  `);
+  return out.split('\n').filter((line) => line.startsWith('OUTCOME ')).map((line) => line.slice('OUTCOME '.length));
+}
 
-test('deleteRows refuses an ambiguous group before touching the other IDs', async () => {
-  const stub = await platform([['plots', 'a'], ['plots', 'b'], ['plots', 'b'], ['plots', 'c']]);
+test('deleteRows: an id that matches no row fails the step, and the other rows are deleted', async () => {
+  const stub = await platform(['a', 'b', 'c', 'd'].map((id) => ['plots', id]));
   try {
-    const { code, out } = await run(stub.base, `
-      const app = await openTestApp();
-      for (const keys of [['a', 'b'], ['a', 'missing'], ['a', 'a'], [null]]) {
-        try { await app.deleteRows('plots', keys); app.check('unsafe group accepted', false); } catch (err) { app.check('refused', /exactly one|distinct/.test(err.message)); }
-      }
-      await app.deleteRows('plots', ['a', 'c']);
-      await app.done();
-    `);
-    assert.equal(code, 0, out);
-    assert.equal(stub.runs().length, 3);
-    assert.deepEqual(stub.table.map(row => row.id), ['b', 'b']);
+    assert.deepEqual(await outcomes(stub, [`deleteRows('plots', ['a', 'b'])`, `deleteRows('plots', ['c', 'gone'])`, `deleteRows('plots', ['gone', 'lost'])`]), [
+      'ok',
+      'app.deleteRows: 1 of 2 ids matched no row in plots. The other row was deleted.',
+      'app.deleteRows: 2 of 2 ids matched no row in plots. Nothing was deleted.',
+    ]);
+    assert.deepEqual(stub.calls().map(([kind]) => kind), ['delete', 'delete', 'delete'], 'one call each');
+    assert.deepEqual(stub.table.map((row) => row.id), ['d']);
   } finally { await stub.close(); }
 });
 
-test('an id with no row says so plainly; an empty or missing id throws before any request', async () => {
-  const stub = await platform([]);
+test('an unknown id in clean-up is reported, and the run still removes its test users', async () => {
+  const stub = await platform([['plots', 'a']]);
   try {
     const { out } = await run(stub.base, `
       const app = await openTestApp();
-      for (const [table, id] of [['orders', ''], ['orders', '  '], ['orders', undefined], ['', 'x'], ['orders', 'nope']]) {
-        try { await app.deleteRow(table, id); console.log('NO THROW', table, id); } catch (error) { console.log('THROW', error.message); }
-      }
+      await app.users('a');
+      app.onCleanup('plots', () => app.deleteRows('plots', ['a', 'gone']));
       await app.done();
     `);
-    assert.doesNotMatch(out, /NO THROW/);
-    assert.match(out, /THROW app\.deleteRow needs the id of one row in orders\./);
-    assert.match(out, /THROW app\.deleteRow needs a table name\./);
-    assert.match(out, /THROW app\.deleteRow: no row in orders has id nope\./);
-    assert.deepEqual(stub.runs().map((r) => r.body.args), [{ table: 'orders', id: '"nope"' }], 'only the well-formed call reached the runner');
+    assert.match(out, /Could not confirm cleanup of plots \(Error: app\.deleteRows: 1 of 2 ids matched no row in plots\. The other row was deleted\.\)/);
+    assert.equal(stub.live.size, 0);
+  } finally { await stub.close(); }
+});
+
+test('only a table that does not declare a unique id is read first; a shared id there stops the delete', async () => {
+  const stub = await platform([['codes', 'x'], ['pairs', 'x'], ['loose', 'one'], ['loose', 'dup'], ['loose', 'dup'], ['loose', 'two']]);
+  try {
+    assert.deepEqual(await outcomes(stub, [`deleteRow('codes', 'x')`, `deleteRow('pairs', 'x')`, `deleteRow('loose', 'one')`, `deleteRow('loose', 'dup')`,
+      // One unknown id and one shared id: as many rows as ids, and still refused.
+      `deleteRows('loose', ['gone', 'dup'])`, `deleteRows('loose', ['two', 'gone'])`]), [
+      'ok', 'ok', 'ok',
+      'app.deleteRow: more than one row in loose has id dup. Nothing was deleted.',
+      'app.deleteRows: more than one row in loose has one of these ids. Nothing was deleted.',
+      'app.deleteRows: 1 of 2 ids matched no row in loose. The other row was deleted.',
+    ]);
+    assert.deepEqual(stub.calls().map(([kind, table]) => `${kind} ${table}`), ['delete codes', 'delete pairs', 'read loose', 'delete loose', 'read loose', 'read loose', 'read loose', 'delete loose']);
+    assert.deepEqual(stub.table.map((row) => row.id), ['dup', 'dup']);
+  } finally { await stub.close(); }
+});
+
+test('without a declaration to read, the id is treated as not unique', async () => {
+  const stub = await platform([['orders', 'o1'], ['orders', 'dup'], ['orders', 'dup']], { declared: null });
+  try {
+    assert.deepEqual(await outcomes(stub, [`deleteRow('orders', 'o1')`, `deleteRow('orders', 'dup')`]),
+      ['ok', 'app.deleteRow: more than one row in orders has id dup. Nothing was deleted.']);
+    assert.deepEqual(stub.calls().map(([kind]) => kind), ['read', 'delete', 'read']);
+  } finally { await stub.close(); }
+});
+
+test('more rows deleted than ids, no count in the answer, and a refusal each fail the step', async () => {
+  const stub = await platform([], { answers: [{ status: 200, data: { changes: 2 } }, { status: 200, data: {} }, { status: 404, data: { error: 'TABLE_NOT_FOUND', message: 'No such table.' } }] });
+  try {
+    const [more, unsaid, refused] = await outcomes(stub, [`deleteRow('orders', 'x')`, `deleteRow('orders', 'x')`, `deleteRow('orders', 'x')`]);
+    assert.equal(more, 'app.deleteRow: 2 rows were deleted from orders for 1 id, because rows there share an id.');
+    assert.equal(unsaid, 'app.deleteRow: the answer did not say how many rows were deleted. Check orders before retrying.');
+    assert.match(refused, /^app\.deleteRow: HTTP 404 TABLE_NOT_FOUND: No such table\./);
+  } finally { await stub.close(); }
+});
+
+test('an id with no row says so plainly; empty, missing or repeated ids throw before any request', async () => {
+  const stub = await platform([]);
+  try {
+    const said = await outcomes(stub, [`deleteRow('orders', '')`, `deleteRow('orders', '  ')`, `deleteRow('orders', undefined)`, `deleteRow('', 'x')`,
+      `deleteRows('orders', ['a', 'a'])`, `deleteRows('orders', [null])`, `deleteRows('orders', Array.from({ length: 51 }, (_, i) => i))`, `deleteRows('orders', [])`, `deleteRow('orders', 'nope')`]);
+    assert.deepEqual(said, [...Array(3).fill('app.deleteRow needs the id of one row in orders.'), 'app.deleteRow needs a table name.',
+      ...Array(2).fill('Pass distinct text or integer IDs.'), 'Pass an array of up to 50 test row IDs.', 'ok', 'app.deleteRow: no row in orders has id nope.']);
+    assert.deepEqual(stub.calls(), [['delete', 'orders', ['nope']]], 'only the well-formed call was sent');
   } finally { await stub.close(); }
 });
 
@@ -171,20 +202,7 @@ test('a script that dies on an uncaught error still runs its cleanup and fails t
     assert.match(out, /FAIL test ran to the end — the script broke/);
     assert.match(out, /0 passed, 1 failed\. Test users deleted\./);
     assert.equal(stub.live.size, 0, 'test users were deleted');
-    assert.deepEqual(stub.runs().map((r) => r.body.args), [{ table: 'orders', id: '"o9"' }], 'the registered cleanup ran');
-  } finally { await stub.close(); }
-});
-
-test('two rows sharing an id: deleteRow refuses and both rows stay', async () => {
-  const stub = await platform([['orders', 'dup'], ['orders', 'dup'], ['orders', 'other']]);
-  try {
-    const { out } = await run(stub.base, `
-      const app = await openTestApp();
-      try { await app.deleteRow('orders', 'dup'); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
-      await app.done();
-    `);
-    assert.match(out, /THROW app\.deleteRow: 2 rows in orders have id dup, so deleteRow will not choose one\. Nothing was deleted\./, out);
-    assert.equal(stub.table.length, 3, 'both rows sharing the id survive, and the other row too');
+    assert.deepEqual(stub.calls(), [['delete', 'orders', ['o9']]], 'the registered cleanup ran');
   } finally { await stub.close(); }
 });
 
@@ -208,7 +226,7 @@ test('a run started as a preview opens the preview even with a developer login p
     `, { SOMEWHERE_TEST_PREVIEW: '1' });
     assert.match(script.out, /THROW This run was started with somewhere test --preview/, script.out);
     assert.doesNotMatch(pw.out + script.out, /NO THROW|OPENED LIVE|Testing the live app/);
-    assert.deepEqual(stub.runs(), [], 'no call reached the live runner');
+    assert.deepEqual([...stub.runs(), ...stub.calls()], [], 'no call reached the live app\'s rows');
     assert.deepEqual(stub.seen.filter((r) => r.auth === ['Bearer', 'smt_stub_token'].join(' ')).map((r) => r.path), [], 'the developer login was never used');
     assert.equal(stub.table.length, 1);
   } finally { await stub.close(); }

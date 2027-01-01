@@ -3,6 +3,8 @@
 ## 0.38.267
 
 - With TypeScript installed in your project, `somewhere typecheck` and `somewhere deploy` now explain when a read rule blocks a filter or sort in a direct `sw.db` call. The hint names the column and suggests how to change the query.
+- `app.deleteRow()` and `app.deleteRows()` are faster: each is one plain request instead of a server run, and no longer counts toward the limit on server runs.
+- `app.deleteRows()` deletes the rows that exist when an id matches no row, then fails and says how many ids matched nothing. Before, it deleted nothing. A table whose `id` is neither `id()` nor unique is read first, and if rows share one of the ids nothing is deleted.
 
 ## 0.38.266
 

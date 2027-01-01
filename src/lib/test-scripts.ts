@@ -13,9 +13,8 @@ import { cliConfigDir } from './config.js';
 // project's Playwright and a browser it can launch, and report each script's result. A script is its own test:
 // its exit code is the verdict.
 
-/** Live test scripts that run at once unless --workers says otherwise. The limits are the platform's: an app has room for
- *  50 live test users, so four scripts fit while they make 12 each (runScripts covers the ones that make more), and 30
- *  server runs a minute, which app.deleteRow uses one of per row. */
+/** Live test scripts that run at once unless --workers says otherwise. The limit is the platform's: an app has room for
+ *  50 live test users, so four scripts fit while they make 12 each (runScripts covers the ones that make more). */
 export const SCRIPTS_AT_ONCE = 4;
 
 export interface ScriptResult { script: string; ok: boolean; exitCode: number; ms: number; times?: StepTimes; reason: string | null; checks?: ReportCheck[]; resultFile?: string | null; leftBehind?: Leftover[]; browserCrashed?: boolean; preview?: boolean }

@@ -117,6 +117,41 @@ test('the project and deploy checks explain hidden filter and order keys only at
   }
 });
 
+test('project and deploy explain hidden sort keys in overload errors', async t => {
+  const root = fixture(t, {
+    'db/schema.ts': `import { schema, table, id, text, anyOf, owner, appRole } from 'somewhere/db';
+      export default schema({
+        items: table({ id: id(), title: text(), note: text() }, {
+          scope: anyOf(owner(), appRole({ roles: { read: ['staff'] }, read: ['id', 'title'] })),
+        }),
+      }, { appRoles: { staff: { grantableBy: [] } } });`,
+    'api/example.ts': `export default async function (req: Request, sw: SomewhereRuntimeContext) {
+      await sw.db.from('items', { order: 'note' });
+      await sw.db.from('items', { order: ['note', 'desc'] });
+      await sw.db.from('items', { order: [['note', 'desc']] });
+      await sw.db.from('items', { order: ['title', 'down'] });
+      await sw.db.from('items', { can: 'yes', order: 'title' });
+    }`,
+  });
+  mkdirSync(join(root, 'node_modules'));
+  symlinkSync(join(createRequire(import.meta.url).resolve('typescript/package.json'), '..'), join(root, 'node_modules/typescript'), 'junction');
+  const project = await runTypecheck(root, { installTypePackages: false, deploy: true });
+  const deploy = await runDeployCheck(root);
+  for (const errors of [project.errors, deploy.findings]) {
+    assert.deepEqual(errors.map(e => e.line), [2, 3, 4, 5, 6]);
+    for (const { line, message, code } of errors) {
+      assert.equal(code, 'TS2769', message);
+      if (line <= 4) {
+        assert.equal(message.match(/The read rules/g)?.length, 1, message);
+        assert.match(message, /The read rules for "items" hide "note" from some readers\. Sort by/);
+      } else {
+        assert.doesNotMatch(message, /The read rules/);
+        if (line === 5) assert.match(message, /A sort direction is 'asc' or 'desc'\./);
+      }
+    }
+  }
+});
+
 test('local typecheck resolves declared relation reads and parent-authorized moves', async t => {
   const relationalSchema = `import { anyOf, parent } from 'somewhere/db';
   export default schema({

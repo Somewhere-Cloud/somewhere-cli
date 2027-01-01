@@ -1152,8 +1152,21 @@ type SomewhereDbOrBranch = Readonly<Record<string, SomewhereDbCondition>>;
 type SomewhereDbWhere = Readonly<{
   $or?: readonly SomewhereDbOrBranch[];
 } & Record<string, SomewhereDbCondition | readonly SomewhereDbCondition[] | readonly SomewhereDbOrBranch[] | undefined>>;
+// One column, one [column, direction] key, or a list of keys. The string[] members keep a sort held in a plain
+// variable, whose literals TypeScript widens; __SomewhereDbOrderCheck refuses a direction it can see is wrong.
 type SomewhereDbOrder = string | readonly [string, ('asc' | 'desc')?]
-  | readonly string[] | readonly (readonly string[])[];
+  | readonly string[] | readonly (readonly (string | undefined)[])[];
+// A widened value (string[] or a string direction) still passes: the runtime refuses a wrong word there.
+type __SomewhereDbSortKeyOk<K> = K extends readonly (string | undefined)[]
+  ? number extends K['length'] ? true
+    : K extends readonly [string, infer D] ? D extends 'asc' | 'desc' | undefined ? true : string extends D ? true : false
+    : K extends readonly [string, ('asc' | 'desc')?] ? true : false
+  : false;
+type __SomewhereDbOrderCheck<O> = false extends (O extends string | null | undefined | readonly [] ? true
+  : O extends readonly (string | undefined)[] ? __SomewhereDbSortKeyOk<O>
+  : O extends readonly unknown[] ? __SomewhereDbSortKeyOk<O[number]> : false)
+  ? { order: "A sort direction is 'asc' or 'desc'." } : unknown;
+type SomewhereDbOrderFor<O> = { order?: O } & NoInfer<__SomewhereDbOrderCheck<O>>;
 interface SomewhereDbReadOptions {
   where?: SomewhereDbWhere | null;
   order?: SomewhereDbOrder | null;
@@ -1260,7 +1273,7 @@ type SomewhereDbReadRow<T extends string, C extends readonly string[], I> = T ex
         : Pick<SomewhereDbNamedRow<T>, Extract<C[number], keyof SomewhereDbNamedRow<T>>>)
     & Pick<SomewhereDbRelations<T>, Extract<I extends readonly (infer K)[] ? K : never, keyof SomewhereDbRelations<T>>>
   : Record<string, unknown>;
-type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I> = Omit<SomewhereDbReadOptions, 'where' | 'columns' | 'include'> & {
+type SomewhereDbReadOptionsFor<T extends string, C extends readonly string[], I> = Omit<SomewhereDbReadOptions, 'where' | 'columns' | 'include' | 'order'> & {
   where?: SomewhereDbWhereFor<T> | null;
   columns?: C | null;
   include?: I | null;
@@ -1315,8 +1328,8 @@ interface SomewhereRawBatchResult {
 interface SomewhereServerDb {
   query(sql: string, params?: readonly unknown[]): Promise<SomewhereDbResult>;
   batch(statements: readonly SomewhereRawDbStatement[]): Promise<SomewhereRawBatchResult[]>;
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
-    table: T, options?: SomewhereDbReadOptionsFor<T, C, I> | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbOrder | null = null>(
+    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O>) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count<T extends SomewhereDbTable>(table: T, options?: SomewhereDbCountOptionsFor<T> | null): Promise<{ data: number; error: null }>;
   // Server authority names row identity (owner column or shared authorship) explicitly on insert.
   insert<T extends SomewhereDbTable>(table: T, values: __SomewhereDeclared<T, 'serverInsert', SomewhereDbValues>, options?: SomewhereDbPlainInsertOptions | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
@@ -1335,10 +1348,10 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
   /** For an array declared separately, use satisfies readonly SomewhereDbCallerWriteIntent[]. */
   tx(intents: readonly SomewhereDbCallerWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
   // can: true (signed-in callers only; never with asServer): each row also carries the row hints.
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
-    table: T, options: SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbReadScopeFor<T, true> & { can: true; asServer?: never }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
-  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
-    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbReadScopeFor<T, true> & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbOrder | null = null>(
+    table: T, options: SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O> & SomewhereDbReadScopeFor<T, true> & { can: true; asServer?: never }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
+  from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = [], const O extends SomewhereDbOrder | null = null>(
+    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbOrderFor<O> & SomewhereDbReadScopeFor<T, true> & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
   count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereDbReadScopeFor<T, false>) | null): Promise<{ data: number; error: null }>;
   remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
@@ -1481,14 +1494,14 @@ interface SomewhereDbScopeApi {
   list(): Promise<SomewhereDbScopeEntry[]>;
 }
 interface SomewhereServerDb {
-  aggregate<T extends SomewhereDbTable, const G extends SomewhereDbGroupBy<T> = SomewhereDbGroupBy<T>>(table: T, options: SomewhereDbAggregateOptionsFor<T> & { groupBy?: G }): Promise<SomewhereDbAggregateResult<SomewhereDbAggregateRow<T, G>>>;
+  aggregate<T extends SomewhereDbTable, const G extends SomewhereDbGroupBy<T> = SomewhereDbGroupBy<T>, const O extends SomewhereDbOrder | null = null>(table: T, options: SomewhereDbAggregateOptionsFor<T> & SomewhereDbOrderFor<O> & { groupBy?: G }): Promise<SomewhereDbAggregateResult<SomewhereDbAggregateRow<T, G>>>;
 }
 interface SomewhereCallerDb {
   /** @deprecated Replaced by sw.rooms.live(name, sw.db.from(...)); deploy refuses sw.db.live. */
   live(name: 'sw.db.live was replaced by sw.rooms.live(name, sw.db.from(...))', read: never): never;
   query(sql: string, params?: readonly unknown[] | null, options?: SomewhereDbRawCallerOptions | null): Promise<SomewhereDbResult>;
   batch(statements: readonly SomewhereRawDbStatement[], options?: SomewhereDbRawCallerOptions | null): Promise<SomewhereRawBatchResult[]>;
-  aggregate<T extends SomewhereDbTable, const G extends SomewhereDbGroupBy<T> = SomewhereDbGroupBy<T>>(table: T, options: SomewhereDbAggregateOptionsFor<T> & SomewhereCallerReadScope & { groupBy?: G }): Promise<SomewhereDbAggregateResult<SomewhereDbAggregateRow<T, G>>>;
+  aggregate<T extends SomewhereDbTable, const G extends SomewhereDbGroupBy<T> = SomewhereDbGroupBy<T>, const O extends SomewhereDbOrder | null = null>(table: T, options: SomewhereDbAggregateOptionsFor<T> & SomewhereDbOrderFor<O> & SomewhereCallerReadScope & { groupBy?: G }): Promise<SomewhereDbAggregateResult<SomewhereDbAggregateRow<T, G>>>;
   tables(): Promise<string[]>;
   readonly scope: SomewhereDbScopeApi;
 }
@@ -3869,7 +3882,7 @@ interface SomewhereTaskCreateOptions {
   parent_id?: string;
   // sw.fs paths.
   attachments?: string | readonly string[] | null;
-  template?: string;
+  template?: 'bug' | 'feature' | 'incident' | 'security' | 'docs' | 'chore';
 }
 interface SomewhereTaskUpdateOptions {
   title?: string;
@@ -4765,8 +4778,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 81,
-      digest: "df5e8295a605e9a186382f9a3e0f051289d22ee3401a73363d5db11ea5aa4e2f"
+      version: 82,
+      digest: "5b5f428f5f7fa74f9ee4e74ef645d4c5c0a42113e67e3e14ddb2872d975b2080"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

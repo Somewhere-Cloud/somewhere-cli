@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.267
+
+- With TypeScript installed in your project, `somewhere typecheck` and `somewhere deploy` now explain when a read rule blocks a filter or sort in a direct `sw.db` call. The hint names the column and suggests how to change the query.
+
 ## 0.38.266
 
 - `somewhere typecheck` now catches filters and sort keys that use a column hidden by a read rule in `sw.db.from`. It also checks filters in `sw.db.count`.

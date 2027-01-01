@@ -194,6 +194,19 @@ test('somewhere test with no file runs the platform checks with no local browser
     assert.match(passing.stdout, /^PASS Browser flow .* — The stored result has no observation.$/m);
     assert.equal(JSON.parse(passing.stdout.trim().split('\n').at(-1)).outcome, 'passed');
 
+    const sentence = 'The checks that ran passed. No declared tables or route reads were checked.';
+    custom = { status: 'checked', passed: true, sentence, findings: [], routes_checked: 0, routes_discovered: 0,
+      not_checked: { routes_without_read_check: [], routes_without_write_check: [], schedules_not_run: [], other: [] },
+      checks: [{ name: 'Page loads on desktop', method: 'flow', pass: true, outcome: 'passed' }] };
+    const pages = await run([]);
+    assert.equal(pages.status, 0, pages.stderr);
+    assert.equal(pages.stdout.split('\n').filter(line => line === sentence).length, 1);
+    assert.doesNotMatch(pages.stdout, /none of your 0 app routes/);
+    assert.deepEqual(JSON.parse(pages.stdout.trim().split('\n').at(-1)), {
+      outcome: 'passed', counts: { passed: 1, failed: 0, could_not_check: 0, warnings: 0 }, not_checked: custom.not_checked,
+    });
+    assert.equal(JSON.parse((await run(['--json'])).stdout).sentence, sentence);
+
     const coverage = { routes_without_read_check: ['/api/items/:id'], routes_without_write_check: ['/api/items/:id'],
       schedules_not_run: ['daily-digest'], other: ['Function input boundaries'] };
     custom = { status: 'checked', passed: true, routes_checked: 0, routes_discovered: 1, not_checked: coverage, checks: [{

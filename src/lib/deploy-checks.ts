@@ -220,6 +220,10 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
       const status = line.status ? ` (HTTP ${line.status})` : '';
       lines.push(`PASS ${label}${status} — ${observation}`);
     }
+    // A passing page check can still leave data access untested. Keep the platform's coverage note.
+    if (summary.outcome === 'passed' && !check.findings?.length && check.sentence) {
+      lines.push(terminalSafe(check.sentence));
+    }
     for (const finding of functionWarnings(check)) {
       if (finding.kind === 'crash') {
         lines.push(`Warning: A server function crashed: ${finding.via} (request ID ${finding.request_id}).`);
@@ -238,7 +242,7 @@ export function formatChecksReport(check: AccessCheck | null): string[] {
   }
   const coverage = check?.not_checked ?? null;
   if (coverage) {
-    if (typeof check?.routes_discovered === 'number') lines.push(check.routes_checked ? `${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.` : `This check called none of your ${check.routes_discovered} app routes. To have it call them after every deploy, add them as steps to a checks/<name>.json list: ${cliInvocation()} docs test --section the-after-deploy-check-list.`);
+    if (typeof check?.routes_discovered === 'number' && check.routes_discovered > 0) lines.push(check.routes_checked ? `${check.routes_checked} of ${check.routes_discovered} app routes had a completed read check.` : `This check called none of your ${check.routes_discovered} app routes. To have it call them after every deploy, add them as steps to a checks/<name>.json list: ${cliInvocation()} docs test --section the-after-deploy-check-list.`);
     const { routes_without_read_check: reads, routes_without_write_check: writes, schedules_not_run: schedules, other } = coverage;
     if (reads === null || writes === null) lines.push('App route coverage could not be listed.');
     if (reads?.length && check?.routes_checked) lines.push(`${reads.length} ${reads.length === 1 ? 'route' : 'routes'} without a read check (${reads.join(', ')}).`);

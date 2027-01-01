@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.266
+
+- `somewhere typecheck` now catches filters and sort keys that use a column hidden by a read rule in `sw.db.from`. It also checks filters in `sw.db.count`.
+- When page checks pass without checking any declared tables or reading any app routes, `somewhere test` now says so. Apps with no routes no longer get instructions to add route checks.
+
 ## 0.38.265
 
 - `somewhere test` runs test scripts side by side on the live app, 4 at once. `--workers <count>` sets the number, and `--workers 1` runs them one after another. With `--preview` or `--failed` they still run one after another unless you pass `--workers`. Each script's output is printed whole when it ends.

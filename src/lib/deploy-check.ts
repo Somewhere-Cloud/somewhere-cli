@@ -1,3 +1,4 @@
+import { explainReadRules } from './read-rule-hints.js';
 import { CLI_PACKAGE_ROOT } from './package-root.js';
 /**
  * The deploy's reference check, run locally: the files a deploy uploads, the
@@ -232,10 +233,12 @@ async function startDeployCheck(projectDir: string, onFetch?: () => void): Promi
     rmSync(declarationsDir, { recursive: true, force: true });
     pendingCleanups.delete(cleanup);
   };
+  let tableTypes = '';
   pendingCleanups.add(cleanup);
   try {
     mkdirSync(declarationsDir);
     const declarations = Object.entries(vendor.referenceCheckDeclarations(graph)).map(([name, text]) => {
+      if (text.includes('    branchOnly: ')) tableTypes = text;
       writeFileSync(join(declarationsDir, name), text);
       return relative(projectDir, join(declarationsDir, name));
     });
@@ -258,6 +261,7 @@ async function startDeployCheck(projectDir: string, onFetch?: () => void): Promi
   if (run.timedOut) return { ok: false, findings: [], typescript, checkedFiles: checked.length, error: timedOutMessage('npx', run) };
   if (run.error) return { ok: false, findings: [], typescript, checkedFiles: checked.length, error: run.error.message };
   const { findings, problems } = parseDeployOutput(out, projectDir, collected.functions);
+  explainReadRules(projectDir, tableTypes, findings);
   // A config/global error, or a non-zero exit with no located diagnostic
   // at all, is a failure to run, never a verdict, even beside findings.
   if (problems.length > 0) {

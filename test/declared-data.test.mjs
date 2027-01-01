@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DATA_VIRTUAL_ID, DATA_DECLARATION_FILE, declaredDataPlugin, prepareDeclaredData } from '../dist/lib/declared-data.js';
 import { FRONTEND_DATA_PATH, frontendProxy } from '../dist/lib/frontend-dev.js';
+import { runDeployCheck } from '../dist/lib/deploy-check.js';
 import { runTypecheck } from '../dist/lib/typecheck.js';
 import { collectFiles } from '../dist/lib/files.js';
 
@@ -64,6 +66,55 @@ test('local typecheck catches branch-only read filters, sort keys and write filt
   const bad = await runTypecheck(root, { installTypePackages: false, deploy: true });
   assert.equal(bad.ok, false);
   assert.deepEqual(bad.errors.map(error => error.line).sort((a, b) => a - b), [2, 3, 5], bad.raw);
+});
+
+test('the project and deploy checks explain hidden filter and order keys only at the failing call', async t => {
+  const root = fixture(t, {
+    'db/schema.ts': `import { schema, table, id, text, anyOf, owner, grant, appRole } from 'somewhere/db';
+      export default schema({
+        items: table({ id: id(), title: text(), note: text() }, {
+          scope: anyOf(owner(), appRole({ roles: { read: ['staff'] }, read: ['id', 'title'] })),
+        }),
+        shares: table({ id: id(), grantee: text() }, { scope: owner(), unique: [['user_id', 'grantee']] }),
+        posts: table({ id: id(), note: text(), feedback: text() }, {
+          scope: anyOf(owner({ read: ['id', 'note'] }), grant({ table: 'shares', grantee: 'grantee', operations: ['read'], read: ['id', 'feedback'] })),
+        }),
+      }, { appRoles: { staff: { grantableBy: [] } } });`,
+    'api/example.ts': `export default async function (req: Request, sw: SomewhereRuntimeContext) {
+      await sw.db.from('items', { order: 'note' });
+      await sw.db.count('items', { where: { note: 'x' } });
+      await sw.db.update('items', { where: { id: 'a', note: 'old' }, set: { note: 'new' } });
+      await sw.db.tx([{ op: 'remove', table: 'items', where: { $or: [{ 'note': 'x' }] } }]);
+      await sw.db.from('items', { order: [['title'], ['note', 'desc']] });
+      const where = { id: 'a', note: 'old' };
+      await sw.db.delete('items', { where });
+      await sw.db.from('posts', { ownerOnly: true, order: 'feedback' });
+      await sw.db.count('posts', { where: { note: 'x' } });
+      await sw.db.from('posts', { ownerOnly: true, order: 'note' });
+      await sw.db.server.from('items', { where, order: 'note' });
+      await sw.db.from('items', { asServer: true, where, order: 'note' });
+      await sw.db.from('items', { order: 'noet' });
+      await sw.db.from('items', { order: ['title', 'note'] });
+      await sw.db.update('items', { where: { id: 'a' }, set: { note: 1 } });
+      const other: { where: { note?: never } } = { where: { note: 'x' } };
+    }`,
+  });
+  const installed = createRequire(import.meta.url).resolve('typescript/package.json');
+  mkdirSync(join(root, 'node_modules'));
+  symlinkSync(join(installed, '..'), join(root, 'node_modules/typescript'), 'junction');
+  const project = await runTypecheck(root, { installTypePackages: false, deploy: true });
+  const deploy = await runDeployCheck(root);
+  for (const errors of [project.errors, deploy.findings]) {
+    assert.deepEqual(errors.map(e => e.line), [2, 3, 4, 5, 6, 8, 9, 10, 14, 15, 16, 17], deploy.error ?? project.raw);
+    for (const { line, message } of errors) {
+      const hints = message.split('\n').filter(s => s.includes('The read rules'));
+      if (line >= 14) { assert.equal(hints.length, 0, message); continue; }
+      assert.equal(hints.length, 1, message);
+      assert.ok(hints[0].includes(`"${line >= 9 ? 'posts' : 'items'}" hide "${line === 9 ? 'feedback' : 'note'}"`), message);
+      assert.match(hints[0], [2, 6, 9].includes(line) ? /Sort by/ : /Filter by/);
+      assert.match(hints[0], /check the caller's permission before reading with sw\.db\.server/);
+    }
+  }
 });
 
 test('local typecheck resolves declared relation reads and parent-authorized moves', async t => {

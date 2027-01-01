@@ -40,6 +40,7 @@ interface DeclaredDataGenerator {
 export interface LocalDeclaredData {
   client: DeclaredDataClient | undefined;
   declarationPath: string;
+  tables?: string;
   /** Present only when db/schema.ts declares file collections (somewhere:files). */
   filesDeclarationPath: string | undefined;
   /** Absent in a project without db/schema.ts (runtime types only). */
@@ -122,7 +123,7 @@ export function prepareDeclaredData(projectDir: string): LocalDeclaredData | und
   } else if (GENERATED_DATA_HEADER + filesDeclaration !== previousFiles) {
     writeFileSync(filesPath, GENERATED_DATA_HEADER + filesDeclaration);
   }
-  return { client, declarationPath, filesDeclarationPath: filesDeclaration === undefined ? undefined : filesPath, schemaPath };
+  return { client, tables, declarationPath, filesDeclarationPath: filesDeclaration === undefined ? undefined : filesPath, schemaPath };
 }
 
 interface DataDevServer {

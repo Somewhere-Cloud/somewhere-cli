@@ -1,3 +1,4 @@
+import { explainReadRules } from './read-rule-hints.js';
 import { CLI_PACKAGE_ROOT } from './package-root.js';
 import { cliInvocation } from './cli-invocation.js';
 /**
@@ -589,6 +590,7 @@ async function runTypecheckWith(
     process.stderr.write('The somewhere:api import is checked at deploy, where its client is generated.\n');
   }
   const errors = allErrors.filter((e) => !isUnresolvedBareImport(e));
+  if (declaredData?.tables) explainReadRules(projectDir, declaredData.tables, errors);
   // tsc exits non-zero whenever it emits diagnostics. If it failed but we
   // parsed NONE (a config/crash failure, not type errors), don't claim
   // "clean" — surface it via raw output so the user sees something's wrong.

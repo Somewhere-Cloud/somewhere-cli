@@ -28,11 +28,11 @@
     "worker/src/utils/db-schema-deploy/schema-constants.ts": "9742bc649f494963af4ae2039a1d6062cc6dbe087285bdf470f6ee71d9f76aac",
     "worker/src/utils/db-schema-deploy/schema-ownership.ts": "e6c811a87bc657707be3518dfe547c6d97718ac073108b126eb7f791c9c08202",
     "worker/src/utils/db-schema-deploy/timestamp-text.ts": "ff026486afdcc70d070b06e40500f445ac77b1a243392f4270a2a80192b3d9f7",
-    "worker/src/utils/deploy-classify.ts": "2d23a8dbb72c88de73ad0d2212be12944133057662eed7c57544a50277e08fb9",
+    "worker/src/utils/deploy-classify.ts": "b9b991260200a3f7460b21fdcc6823c4f833dc246dafcca8416caf359aec1208",
     "worker/src/utils/function-route.ts": "3e4af1b655f96133e143c2e5a8d56fddc6848dca9730e0c30edc32fa64606097",
     "worker/src/utils/managed-groups/errors.ts": "18d952edd7f46bb7e459d4e6678226f4bd6e040ab40073ee5a8d0802be2f3721",
     "worker/src/utils/managed-groups/policy.ts": "2c5b48479a2925bea9a820022c63ca5fa827e2ff5531fe1ab6c0b058b7212b39"
   },
-  "sha256": "236fcd11c9b6590f2e7b481f980d66b0543d76e2fee92aeb3a93d19f0fa54622",
+  "sha256": "f12444f72f795fa4ba8bff9448d175a9afbda72caed68715be0122d43337ea5c",
   "fixtures_sha256": "908827d1430f4af5a83cae59ed476abc51dc9648757eac0089fe6e6db95f66c5"
 }

@@ -1232,6 +1232,16 @@ type SomewhereDbWhereFor<T extends string, Hidden = never> = T extends keyof Som
     & { [K in SomewhereDbColumn<T>]?: K extends Hidden ? never : SomewhereDbCondition | readonly SomewhereDbCondition[] }>
   : SomewhereDbWhere;
 type SomewhereDbCountOptionsFor<T extends string> = { where?: SomewhereDbWhereFor<T> | null };
+type SomewhereDbSortKey<K extends string> = readonly [K, ('asc' | 'desc')?];
+type SomewhereDbReadLimit<T extends string, Hidden, Sort extends boolean,
+  K extends string = Exclude<SomewhereDbColumn<T>, Hidden>> = [Hidden] extends [never] ? unknown
+  : { where?: SomewhereDbWhereFor<T, Hidden> | null }
+    & (Sort extends true ? { order?: K | SomewhereDbSortKey<K> | readonly SomewhereDbSortKey<K>[] | null } : unknown);
+type SomewhereDbReadScopeFor<T extends string, Sort extends boolean, Hidden = __SomewhereDeclared<T, 'branchOnly', never>> =
+  [Hidden] extends [never] ? SomewhereCallerReadScope
+  : { asServer: true; ownerOnly?: never }
+    | ({ asServer?: never; ownerOnly?: never } & SomewhereDbReadLimit<T, Hidden, Sort>)
+    | ({ asServer?: never; ownerOnly: true } & SomewhereDbReadLimit<T, __SomewhereDeclared<T, 'ownerHidden', Hidden>, Sort>);
 // A caller write can only filter on columns read by every access branch.
 // Keep hidden keys explicitly forbidden even on a separately declared filter.
 type SomewhereDbWriteWhereFor<T extends string, Set extends 'set' | 'serverSet'> =
@@ -1326,10 +1336,10 @@ interface SomewhereCallerDb extends Omit<SomewhereServerDb, 'from' | 'count' | '
   tx(intents: readonly SomewhereDbCallerWriteIntent[]): Promise<SomewhereDbWriteReceipt[]>;
   // can: true (signed-in callers only; never with asServer): each row also carries the row hints.
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
-    table: T, options: SomewhereDbReadOptionsFor<T, C, I> & { can: true; asServer?: never; ownerOnly?: true }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
+    table: T, options: SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbReadScopeFor<T, true> & { can: true; asServer?: never }): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I> & SomewhereDbRowHints>>;
   from<T extends SomewhereDbTable, const C extends readonly string[] = readonly [], const I extends readonly SomewhereDbRelationName<T>[] = []>(
-    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereCallerReadScope & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
-  count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereCallerReadScope) | null): Promise<{ data: number; error: null }>;
+    table: T, options?: (SomewhereDbReadOptionsFor<T, C, I> & SomewhereDbReadScopeFor<T, true> & { can?: false }) | null): Promise<SomewhereDbResult<SomewhereDbReadRow<T, C, I>>>;
+  count<T extends SomewhereDbTable>(table: T, options?: (SomewhereDbCountOptionsFor<T> & SomewhereDbReadScopeFor<T, false>) | null): Promise<{ data: number; error: null }>;
   remove<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   delete<T extends SomewhereDbTable>(table: T, spec?: SomewhereDbRemoveFor<T> | null): Promise<SomewhereDbResult<SomewhereDbRow<T>>>;
   readonly server: SomewhereServerDb;
@@ -4237,9 +4247,10 @@ declare module 'somewhere:runtime-endpoint' {
         if (owner && !columns.some((column) => column.n === owner)) columns.push({ n: owner, t: "text", optional: false, identity: true, type: "string" });
         const reads = table.policy?.k === "a" && table.policy.reads;
         const branchOnly = reads ? table.columns.filter((c) => reads.some((list) => list && !list.includes(c.n))) : [];
+        const ownerHidden = branchOnly.length && table.policy.p[0]?.k === "o" && table.policy.p[1]?.k === "m" && table.policy.p[1].m?.og === true ? branchOnly.filter((c) => reads[0] && !reads[0].includes(c.n)) : null;
         const declared = columns.filter((column) => !column.identity);
         const relations = (table.relations || []).filter((relation) => Object.prototype.hasOwnProperty.call(schema, relation.table)).map((relation) => key(relation.name) + ": SomewhereDeclaredTables[" + key(relation.table) + "]['row']" + (relation.kind === "belongsTo" ? " | null" : "[]"));
-        return "  " + key(name) + ": {\n    row: " + shape(columns.filter((column) => !column.n.startsWith("_sw_")).map((column) => field(column, false))) + ";\n    named: " + shape(columns.map((column) => field(column, false))) + ";\n" + (branchOnly.length ? "    branchOnly: " + union(branchOnly) + ";\n" : "") + "    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
+        return "  " + key(name) + ": {\n    row: " + shape(columns.filter((column) => !column.n.startsWith("_sw_")).map((column) => field(column, false))) + ";\n    named: " + shape(columns.map((column) => field(column, false))) + ";\n" + (branchOnly.length ? "    branchOnly: " + union(branchOnly) + ";\n" : "") + (ownerHidden ? "    ownerHidden: " + union(ownerHidden) + ";\n" : "") + "    insert: " + shape(declared.map((column) => field(column, column.optional))) + ";\n    serverInsert: " + shape(columns.map((column) => field(column, column.optional))) + ";\n    set: " + shape(declared.map((column) => field(column, true))) + ";\n    serverSet: " + shape(columns.map((column) => field(column, true))) + ";\n    numeric: " + union(declared.filter((column) => column.t === "integer" || column.t === "number")) + ";\n    scalar: " + union(columns.filter((column) => (!column.identity || column.n === owner) && column.t !== "json" && column.t !== "blob")) + ";\n    relations: " + (relations.length ? shape(relations) : "{}") + ";\n    conflict: " + (rowShares.has(name.toLowerCase()) || !declaredRuleGrants(table.policy || (table.member ? { k: "m", m: table.member } : null), "update") ? "'ignore'" : "'ignore' | 'update'") + ";\n  };\n";
       });
       return "interface SomewhereDeclaredTables {\n" + entries.join("") + "}\n";
     }
@@ -4754,8 +4765,8 @@ var require_consumer_contract = __commonJS({
   "worker/containers/compile/consumer-contract.cjs"(exports2, module2) {
     "use strict";
     var CONSUMER_CONTRACT2 = Object.freeze({
-      version: 79,
-      digest: "a8b06adeb8a1e5a129b682f96db26de3af1f6285f06f40e33a7dfda0f96564ee"
+      version: 80,
+      digest: "c82bebbf26e6a9ac094e559ae13a2f127a3cc799db480848890795f3a034920e"
     });
     var MEMBERSHIPS = "memberships: table({ id: id(), team_id: text(), member_id: text() }, { scope: owner(), client: { read: true } }),";
     var SHARES = "shares: table({ id: id(), grantee_id: text() }, { scope: owner(), client: { read: true, create: ['grantee_id'], delete: true }, unique: [['user_id', 'grantee_id']] }),";

@@ -137,11 +137,22 @@ test('project and deploy explain hidden sort keys in overload errors', async t =
   symlinkSync(join(createRequire(import.meta.url).resolve('typescript/package.json'), '..'), join(root, 'node_modules/typescript'), 'junction');
   const project = await runTypecheck(root, { installTypePackages: false, deploy: true });
   const deploy = await runDeployCheck(root);
-  for (const errors of [project.errors, deploy.findings]) {
+  // Without strict null checks, the overload error points at the options object.
+  // Exercise the project's check and the default deploy check without a tsconfig.
+  const config = join(root, 'tsconfig.json');
+  writeFileSync(config, JSON.stringify({ compilerOptions: { ...compilerOptions, strictNullChecks: false }, include: ['src'] }));
+  const loose = await runTypecheck(root, { installTypePackages: false, deploy: true });
+  rmSync(config);
+  const reference = await runDeployCheck(root);
+  for (const errors of [project.errors, deploy.findings, loose.errors, reference.findings]) {
     assert.deepEqual(errors.map(e => e.line), [2, 3, 4, 5, 6]);
-    for (const { line, message, code } of errors) {
+    for (const { line, column, message, code } of errors) {
       assert.equal(code, 'TS2769', message);
       if (line <= 4) {
+        if (errors === loose.errors || errors === reference.findings) {
+          assert.equal(column, 33);
+          assert.match(message, line === 2 ? /Property 'asServer' is missing/ : /Property 'ownerOnly' is missing/);
+        }
         assert.equal(message.match(/The read rules/g)?.length, 1, message);
         assert.match(message, /The read rules for "items" hide "note" from some readers\. Sort by/);
       } else {

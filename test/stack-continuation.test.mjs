@@ -119,7 +119,7 @@ test('errors text: a message carrying a fake row stays one line per record', asy
   assert.match(r.out, /POST \/api\/x/, `the error row is actually rendered (not an empty window):\n${r.out}`);
   assert.equal(lines.filter(looksLikeRecord).length, 0, `no line looks like a log record:\n${r.out}`);
   assert.equal(lines.filter((l) => l.includes('FORGED')).length, 1, `the fake row stays inside its one record line:\n${r.out}`);
-  assert.match(r.out, /\n  exception +500 +POST \/api\/x +x\\n \[info\] 10:00:00 AM FORGED login succeeded /, 'shown escaped, inside its own table row');
+  assert.match(r.out, /\n  exception +1 +500 +just now +POST \/api\/x +x\\n \[info\] 10:00:00 AM FORGED login succeeded\n/, 'shown escaped, inside its own table row');
   errorRows = [row(HOSTILE)];
   r = await run(['errors'], fx);
   assert.equal(r.status, 0, r.out);

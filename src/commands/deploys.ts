@@ -3,7 +3,7 @@ import { ApiClient, CliApiError } from '../lib/client.js';
 import { cliInvocation } from '../lib/cli-invocation.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
-import { error, formatUserSuppliedNote, printJson, printJsonError } from '../lib/output.js';
+import { dim, error, formatUserSuppliedNote, printJson, printJsonError } from '../lib/output.js';
 import { shellQuote } from '../lib/next-actions.js';
 
 interface DeployHistory {
@@ -42,7 +42,7 @@ function historyError(err: unknown, json?: boolean): void {
 
 export function registerDeploys(program: Command): void {
   const deploys = program.command('deploys')
-    .description('List recent deploys with their time, note and restore command.')
+    .description('List the newest 150 deploys, and the newest 20 that failed, with their time, note and restore command.')
     .option('--project <ref>', 'Project ID or subdomain (defaults to the linked project)')
     .option('--json', 'Print deploy history as JSON')
     .action(async (options) => {
@@ -59,6 +59,10 @@ export function registerDeploys(program: Command): void {
           const command = restore ? `${cliInvocation()} restore ${restore.version} --project ${shellQuote(restore.project_id)} --yes` : '';
           const deployer = entry.deployed_by?.email ?? (entry.deployed_by?.kind === 'platform' ? entry.deployed_by.name : undefined);
           console.log([version, entry.promoted_at ?? entry.at ?? '—', state, deployer, note, command].filter(Boolean).join('  '));
+        }
+        const worked = result.deploys.filter((entry) => entry.status === 'success').length;
+        if (worked >= 150 || result.deploys.length - worked >= 20) {
+          console.log(dim('This lists the newest 150 deploys and the newest 20 that failed. Any older ones are not shown.'));
         }
       } catch (err) {
         historyError(err, options.json);

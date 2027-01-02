@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 // upload policy is unchanged: nothing it held back is published.
 const cli = join(dirname(fileURLToPath(import.meta.url)), '../dist/index.js');
 const requests = [];
+let history = [];
 const dryRun = { dry_run: true, project_id: 'proj_fixture', current_version: 1, expected_version: null, version_conflict: false,
   static_files: { added: [], modified: [], unchanged: [], removed: [], added_count: 0, modified_count: 0, removed_count: 0 }, functions: { added: [], modified: [], removed: [] }, warnings: [] };
 const server = createServer((req, res) => {
@@ -20,11 +21,34 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     if (req.url !== '/') requests.push({ method: req.method, url: req.url, body });
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url.endsWith('/deploys')) return res.end(JSON.stringify({ ok: true, data: { deploys: history } }));
     res.end(JSON.stringify({ ok: true, data: req.method === 'POST' && req.url.startsWith('/v1/deploy') ? dryRun : { logs: [] } }));
   });
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 test.after(() => server.close());
+
+test('deploys says so when its list may be cut', async () => {
+  const entries = (n, status) => Array.from({ length: n }, (_, i) => ({ version: i + 1, status, at: '2027-01-01T00:00:00Z', is_live: false }));
+  history = [...entries(149, 'success'), ...entries(19, 'failed')];
+  assert.doesNotMatch((await run(['deploys'])).stdout, /older ones/);
+  history = [...entries(150, 'success')];
+  assert.match((await run(['deploys'])).stdout, /newest 150 deploys and the newest 20 that failed\. Any older ones are not shown\./);
+});
+
+test('logs refuses a level or source it does not know, and names the valid ones', async () => {
+  for (const [args, message] of [
+    [['--level', 'errors'], /--level must be one of: debug, info, warn, error \(got "errors"\)/],
+    [['--source', 'functions'], /--source must be one of: server, .*function.* \(got "functions"\)/],
+  ]) {
+    const refused = await run(['logs', ...args]);
+    assert.equal(refused.status ?? refused.code, 1, refused.stderr);
+    assert.match(refused.stderr, message);
+    assert.equal(requests.length, 0, 'nothing is read');
+  }
+  await run(['logs', '--level', 'error', '--source', 'function']);
+  assert.ok(requests.some((r) => r.url.includes('level=error') && r.url.includes('source=function')));
+});
 
 function run(args, files = {}) {
   requests.length = 0;

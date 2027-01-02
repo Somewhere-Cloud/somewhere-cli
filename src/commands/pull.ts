@@ -298,7 +298,7 @@ export function registerPull(program: Command) {
       if (guide.created.length) info(dim('Added AGENTS.md with the project guide.'));
       if (scaffolded.length) {
         info(dim(`Added ${scaffolded.join(' + ')} for local typechecking.`));
-        info(`Run ${teal(`${cliInvocation()} typecheck`)} before deploy to catch undefined symbols.`);
+        info(`Once dependencies are installed, ${teal(`${cliInvocation()} deploy`)} type-checks before it uploads. ${teal(`${cliInvocation()} typecheck`)} runs the same check on its own.`);
       }
     });
 }

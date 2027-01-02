@@ -4,13 +4,15 @@ import { runtimeRefusalMessage } from '../lib/runtime-refusals.js';
 import { Command } from 'commander';
 import { ApiClient, CliApiError } from '../lib/client.js';
 import { getToken, loadProjectConfig } from '../lib/config.js';
-import { dim, error, red, table, teal, timeAgo, yellow } from '../lib/output.js';
+import { dim, error, red, table, teal, timeAgo, warn, yellow } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { parseSinceOption } from '../lib/since-option.js';
 import { terminalSafe } from '../lib/terminal-text.js';
 import { readAttentionItems, rollbackLine } from '../lib/needs-attention.js';
 
 interface ErrorRow {
+  id?: string;
   endpoint?: string | null;
   method?: string | null;
   status_code?: number | null;
@@ -23,6 +25,14 @@ interface ErrorRow {
   kind?: 'exception' | 'refusal' | 'caller_left' | null;
   source?: 'api' | 'server' | 'function' | null;
   created_at: string;
+}
+
+interface ErrorList {
+  errors: ErrorRow[];
+  /** More rows exist than were returned. */
+  has_more?: boolean;
+  /** The time range an exceptions-only read covered. */
+  window?: { after: string; before: string };
 }
 
 /** The caller went away before the function answered: nothing broke on the server, and whether the handler finished
@@ -52,20 +62,20 @@ export function registerErrors(program: Command) {
   program
     .command('errors [project]')
     .description(
-      'Show what recently went wrong in a project — the curated 24h view ' +
-        '(endpoint, status, error, time). The fastest way to see what is ' +
-        'breaking in production without digging through raw logs. Rows are ' +
-        'split into EXCEPTIONS (nobody chose it — an uncaught throw or a 5xx) ' +
-        'and REFUSALS (your handler answered 4xx on purpose, e.g. a 401 from ' +
+      'Show what recently went wrong in a project: every EXCEPTION first (nobody ' +
+        'chose it — an uncaught throw or a 5xx), then one line with a count for each ' +
+        'different REFUSAL (your handler answered 4xx on purpose, e.g. a 401 from ' +
         'your own auth gate). A caller that left before the function answered is ' +
         'shown as caller left: not a failure, and whether the handler finished is unknown. ' +
         'Platform-generated diagnostics are labeled separately. ' +
+        'Exceptions are read from the last 24 hours, or from --since. ' +
         'Use --exceptions to see only exceptions and platform diagnostics.',
     )
     .option('--project <ref>', 'Project ID, name, slug, or subdomain — the same flag every other command takes. The positional form still works.')
-    .option('--limit <n>', 'Max rows to show (default 20, max 100)', '20')
-    .option('--exceptions', 'Hide the 4xx your own handlers returned on purpose and the requests whose caller left; keep exceptions and platform diagnostics.')
-    .option('--json', 'Print rows as JSON; platform-generated diagnostics include diagnostic_origin.')
+    .option('--limit <n>', 'How many of the newest rows to read (default 100, or 20 with --json; max 100)')
+    .option('--exceptions', 'Read only exceptions and platform diagnostics, leaving out the 4xx your own handlers returned on purpose and the requests whose caller left.')
+    .option('--since <duration>', 'How far back to look for exceptions: a duration or timestamp (e.g. 15m, 24h, 7d; default 24h)')
+    .option('--json', 'Print each row as JSON, newest first, with its trace_id; platform-generated diagnostics include diagnostic_origin.')
     .action(async (projectArg: string | undefined, opts) => {
       const token = getToken();
       const chosen = chooseProjectRef(projectArg, opts.project);
@@ -84,22 +94,30 @@ export function registerErrors(program: Command) {
       }
 
       const client = new ApiClient(token, chosen.kind === 'none' ? projectId : undefined);
-      const limit = Math.min(parseInt(String(opts.limit), 10) || 20, 100);
+      if (opts.json && opts.since && !opts.exceptions) {
+        error('With --json, --since works together with --exceptions.');
+        process.exit(1);
+      }
+      const limit = Math.min(parseInt(String(opts.limit), 10) || (opts.json ? 20 : 100), 100);
+      const after = parseSinceOption(opts.since);
 
       // Read beside the rows: whether the live release is the likely cause is the platform's call (status's list).
       const attention = opts.json ? null : readAttentionItems(client, projectId);
-      let rows: ErrorRow[];
-      try {
-        const result = await client.call<{ errors: ErrorRow[] }>(
-          'GET',
-          '/errors/recent',
-          undefined,
-          { project_id: projectId, limit },
-        );
-        rows = (result.errors ?? []).map(row => {
+      const read = async (query: Record<string, string | undefined>): Promise<ErrorList> => {
+        const result = await client.call<ErrorList>('GET', '/errors/recent', undefined, { project_id: projectId, limit, ...query });
+        return { ...result, errors: (result.errors ?? []).map(row => {
           const message = runtimeRefusalMessage(row.error_code);
           return message ? { ...row, error_message: message } : row;
-        });
+        }) };
+      };
+      // Exceptions have their own read: the newest rows alone can all be refusals, with an exception just behind them.
+      let exceptionList: ErrorList | null = null;
+      let newest: ErrorList | null = null;
+      try {
+        [exceptionList, newest] = await Promise.all([
+          opts.json && !opts.exceptions ? null : read({ kind: 'exception', after }),
+          opts.exceptions ? null : read({}),
+        ]);
       } catch (err) {
         if (err instanceof CliApiError) {
           error(`${err.message} ${dim(`[${err.code}${err.statusCode ? `, HTTP ${err.statusCode}` : ''}]`)}`, err);
@@ -109,40 +127,28 @@ export function registerErrors(program: Command) {
         process.exit(1);
       }
 
-      const refusals = rows.filter(isRefusal).length;
-      const callersLeft = rows.filter(isCallerLeft).length;
-      if (opts.exceptions) rows = rows.filter((r) => !isRefusal(r) && !isCallerLeft(r));
-
       if (opts.json) {
-        console.log(JSON.stringify(rows.map(r => isPlatformDiagnostic(r)
+        const list = (exceptionList ?? newest)!;
+        console.log(JSON.stringify(list.errors.map(r => isPlatformDiagnostic(r)
           ? { ...r, diagnostic_origin: 'platform' } : r), null, 2));
+        // On stderr, so the output stays parseable.
+        if (list.has_more) warn(`Stopped at the newest ${list.errors.length} rows; older ones exist and are not shown.`);
         return;
       }
 
+      const known = new Set(exceptionList!.errors.map((r) => r.id));
+      let rows = [...exceptionList!.errors, ...(newest?.errors ?? []).filter((r) => !known.has(r.id))];
       const disconnected = rows.filter(isClientDisconnect).length;
       rows = rows.filter(r => !isClientDisconnect(r));
       const disconnectedNotice = `${disconnected} client disconnect${disconnected === 1 ? '' : 's'} collapsed — use --json to see every row.`;
-      if (!rows.length && disconnected) {
-        console.log(dim(`  ${disconnectedNotice}`));
-        return;
-      }
+      const broke = rows.filter((r) => !isRefusal(r) && !isCallerLeft(r));
+      const diagnostics = broke.filter(isPlatformDiagnostic).length;
+      const exceptions = broke.filter((r) => known.has(r.id) && !isPlatformDiagnostic(r)).length;
+      // Older than the exceptions read looked, but among the newest rows.
+      const older = broke.length - diagnostics - exceptions;
+      const answered = rows.filter((r) => isRefusal(r) || isCallerLeft(r));
 
-      if (!rows.length) {
-        // The endpoint returns a limited row set, not a complete health assessment.
-        if ((refusals || callersLeft) && opts.exceptions) {
-          // Name every row --exceptions hid, so an empty view never reads as "nothing happened".
-          const hidden = [
-            refusals ? `${refusals} request${refusals === 1 ? '' : 's'} your app refused on purpose` : '',
-            callersLeft ? `${callersLeft} where the caller left before the answer` : '',
-          ].filter(Boolean).join(' and ');
-          console.log(dim(`  No exceptions in the returned error rows. (${hidden} — drop --exceptions to see them.)`));
-          return;
-        }
-        console.log(dim(`  No error rows returned for this recent window. ${RECENT_FAILURE_DELAY_NOTE}`));
-        return;
-      }
-
-      const tableRows = rows.map((r) => {
+      const line = (r: ErrorRow, count = 1): string[] => {
         const status = r.status_code ?? 0;
         const statusStr = status >= 500 ? red(String(status)) : status >= 400 ? yellow(String(status)) : String(status || '—');
         const where = terminalSafe(`${r.method ? `${r.method} ` : ''}${r.endpoint ?? '—'}`);
@@ -156,21 +162,42 @@ export function registerErrors(program: Command) {
         const kind = isPlatformDiagnostic(r) ? 'platform diagnostic'
           : isCallerLeft(r) ? dim('caller left')
           : isRefusal(r) ? dim('refused') : 'exception';
-        return [kind, statusStr, where, what, timeAgo(r.created_at)];
-      });
+        return [kind, String(count), statusStr, timeAgo(r.created_at), where, what];
+      };
+      // The newest of each different answer, with how often it was given.
+      const groups = new Map<string, { row: ErrorRow; count: number }>();
+      for (const r of answered) {
+        const [kind, , status, , where, what] = line(r);
+        const key = JSON.stringify([kind, status, where, what]);
+        const group = groups.get(key);
+        if (group) group.count += 1; else groups.set(key, { row: r, count: 1 });
+      }
 
-      table(['Kind', 'Status', 'Endpoint', 'Error', 'When'], tableRows);
-      const platformDiagnostics = rows.filter(isPlatformDiagnostic).length;
-      const callerLeft = rows.filter(isCallerLeft).length;
-      const exceptions = rows.length - rows.filter(isRefusal).length - platformDiagnostics - callerLeft;
-      const counts = (opts.exceptions
-        ? `${exceptions} exception${exceptions === 1 ? '' : 's'}`
-        : `${exceptions} exception${exceptions === 1 ? '' : 's'}, ${rows.filter(isRefusal).length} refused on purpose`)
-        + (callerLeft ? `, ${callerLeft} where the caller left before the answer` : '');
-      const diagnosticCount = platformDiagnostics
-        ? `, ${platformDiagnostics} platform diagnostic${platformDiagnostics === 1 ? '' : 's'}` : '';
-      console.log(dim(`\n  Returned rows: ${counts}${diagnosticCount} — ${teal(`${cliInvocation()} logs --level error`)} for full detail.`));
+      const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+      if (broke.length || groups.size) {
+        table(['Kind', 'Count', 'Status', 'Latest', 'Endpoint', 'Error'],
+          [...broke.map((r) => line(r)), ...[...groups.values()].map(({ row, count }) => line(row, count))]);
+        console.log('');
+      }
+      // What was read, so a cut list never reads as complete and an empty one never as a healthy app.
+      const window = exceptionList!.window;
+      const looked = !window ? 'in the returned rows' : after ? `since ${window.after}`
+        : `in the last ${Math.round((Date.parse(window.before) - Date.parse(window.after)) / 3_600_000)} hours`;
+      console.log(dim(`  ${exceptions ? plural(exceptions, 'exception') : 'No exceptions'} ${looked}${diagnostics ? `, and ${plural(diagnostics, 'platform diagnostic')}` : ''}${older ? `, and ${older} more among the newest rows` : ''}.`
+        + (exceptionList!.has_more ? ` The list stops at the newest ${exceptionList!.errors.length}; more exist.` : '')
+        + (broke.length ? '' : ` ${RECENT_FAILURE_DELAY_NOTE}`)));
+      if (newest) {
+        const refused = answered.filter(isRefusal).length;
+        const left = answered.length - refused;
+        console.log(dim(`  Read the newest ${plural(newest.errors.length, 'error row')}${newest.has_more ? ' (the limit; older ones exist, so these counts are partial)' : ', all there are'}: `
+          + `${refused} refused on purpose${left ? `, ${left} where the caller left before the answer` : ''}.`));
+      }
       if (disconnected) console.log(dim(`  ${disconnectedNotice}`));
+      const open = [
+        ...(broke.length ? [`${teal(`${cliInvocation()} logs --level error`)} shows full detail.`] : []),
+        ...(answered.length ? [`${teal(`${cliInvocation()} errors --json --limit 100`)} lists each refusal with its trace_id; ${teal(`${cliInvocation()} logs --trace <trace_id>`)} opens one.`] : []),
+      ];
+      for (const hint of open) console.log(dim(`  ${hint}`));
       const rollback = (await attention)?.find((item) => item.kind === 'function_errors')?.rollback;
       if (rollback) console.log(`  ${rollbackLine(terminalSafe(rollback))}`);
     });

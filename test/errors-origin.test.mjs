@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { recentErrors } from './errors-stand-in.mjs';
 
 // : platform-generated query diagnostics must not read as app failures.
 test('errors labels generated diagnostics while preserving real app and API failures', async () => {
@@ -21,10 +22,10 @@ test('errors labels generated diagnostics while preserving real app and API fail
   const requests = [];
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
-    if (req.method === 'GET' && req.url === '/v1/errors/recent?project_id=fixture&limit=20') {
+    if (req.method === 'GET' && req.url.startsWith('/v1/errors/recent?project_id=fixture&')) {
       requests.push(req.url);
       assert.equal(req.headers.authorization, 'Bearer smt_fixture');
-      res.end(JSON.stringify({ ok: true, data: { errors: rows } }));
+      res.end(JSON.stringify({ ok: true, data: recentErrors(req.url, rows) }));
     } else {
       res.statusCode = 404;
       res.end(JSON.stringify({ ok: false, error: 'NOT_FOUND', message: req.url }));
@@ -48,9 +49,9 @@ test('errors labels generated diagnostics while preserving real app and API fail
   try {
     let out = await run([]);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /platform diagnostic\s+500\s+POST \/v1\/db\/query-observations/);
-    assert.match(out.stdout, /exception\s+500\s+POST \/api\/save/);
-    assert.match(out.stdout, /Returned rows: 5 exceptions, 1 refused on purpose, 1 platform diagnostic/);
+    assert.match(out.stdout, /platform diagnostic\s+1\s+500\s+just now\s+POST \/v1\/db\/query-observations/);
+    assert.match(out.stdout, /exception\s+1\s+500\s+just now\s+POST \/api\/save/);
+    assert.match(out.stdout, /5 exceptions in the last 24 hours, and 1 platform diagnostic\.\n.*Read the newest 7 error rows, all there are: 1 refused on purpose\./);
     assert.match(out.stdout, /DATABASE_ERROR: Network connection lost/);
 
     out = await run(['--json']);
@@ -64,25 +65,25 @@ test('errors labels generated diagnostics while preserving real app and API fail
     rows = [platform];
     out = await run(['--exceptions']);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /0 exceptions, 1 platform diagnostic/);
+    assert.match(out.stdout, /No exceptions in the last 24 hours, and 1 platform diagnostic/);
     assert.doesNotMatch(out.stdout, /No errors|Nothing broke/);
 
     rows = [refused];
     out = await run(['--exceptions']);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /No exceptions in the returned error rows.*1 request.*refused on purpose.*drop --exceptions/);
+    assert.match(out.stdout, /No exceptions in the last 24 hours\. A failure takes a few seconds to appear here, up to about 7/);
     assert.doesNotMatch(out.stdout, /Nothing broke|🎉/);
 
     rows = [];
     out = await run([]);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, /No error rows returned for this recent window/);
+    assert.match(out.stdout, /No exceptions in the last 24 hours\./);
     assert.doesNotMatch(out.stdout, /No errors in|Nothing broke|🎉/);
 
     out = await run(['--json']);
     assert.equal(out.status, 0, out.stderr);
     assert.deepEqual(JSON.parse(out.stdout), []);
-    assert.equal(requests.length, 7);
+    assert.equal(requests.length, 9, 'the full view reads twice, every other form once');
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(config, { recursive: true, force: true });

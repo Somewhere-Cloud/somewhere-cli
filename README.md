@@ -119,7 +119,7 @@ For optional after-edit checking, explicitly run `somewhere hooks install --host
 | `somewhere logs --follow` | Stream logs in real-time |
 | `somewhere logs --level error` | Filter by level |
 | `somewhere run <script.js>` | Run a one-off script once against the project's live bindings (`sw.db`/`sw.fs`/`sw.ai`…) and print its return value + logs — no deploy |
-| `somewhere errors` | Show the most recent exceptions (endpoint, status, error, time) — the curated error view |
+| `somewhere errors` | List every exception of the last 24 hours, then a count for each different request your app refused |
 | `somewhere rollback` | Revert production to the previous deployed version |
 | `somewhere env list` | Show environment variables |
 | `somewhere env set KEY --stdin` | Read an env value from stdin |

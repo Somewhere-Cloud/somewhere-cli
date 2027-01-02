@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { recentErrors } from './errors-stand-in.mjs';
 
 // : collapse only classified client disconnects in human output.
 test('errors collapses recognized disconnects while preserving ambiguous outcomes and raw JSON', async () => {
@@ -25,8 +26,7 @@ test('errors collapses recognized disconnects while preserving ambiguous outcome
     res.setHeader('Content-Type', 'application/json');
     // The text view reads status's list beside the rows, for its rollback line; nothing needs attention here.
     if (req.url === '/v1/deploy/status?project_id=fixture') return res.end(JSON.stringify({ ok: true, data: { needs_attention: { since: null, items: [] } } }));
-    assert.equal(req.url, '/v1/errors/recent?project_id=fixture&limit=20');
-    res.end(JSON.stringify({ ok: true, data: { errors: rows } }));
+    res.end(JSON.stringify({ ok: true, data: recentErrors(req.url, rows) }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const config = mkdtempSync(join(tmpdir(), 'sw-disconnect-config-'));
@@ -47,7 +47,7 @@ test('errors collapses recognized disconnects while preserving ambiguous outcome
     assert.match(out.stdout, /App chose this outcome/);
     assert.match(out.stdout, /Handler failed after client left/);
     assert.match(out.stdout, /CLIENT_DISCONNECTEDISH/);
-    assert.match(out.stdout, /3 exceptions, 4 refused on purpose/);
+    assert.match(out.stdout, /3 exceptions in the last 24 hours\.\n.*4 refused on purpose/);
     out = await run(['--json']);
     assert.deepEqual(JSON.parse(out.stdout), rows);
     out = await run(['--exceptions', '--json']);
@@ -58,7 +58,8 @@ test('errors collapses recognized disconnects while preserving ambiguous outcome
     rows = [explicit, legacy];
     out = await run([]);
     assert.match(out.stdout, /2 client disconnects collapsed.*--json/);
-    assert.doesNotMatch(out.stdout, /No errors|Nothing broke|exception/);
+    assert.match(out.stdout, /No exceptions in the last 24 hours/);
+    assert.doesNotMatch(out.stdout, /No errors|Nothing broke/);
     rows = [explicit]; out = await run([]);
     assert.match(out.stdout, /1 client disconnect collapsed/);
   } finally {
@@ -83,7 +84,7 @@ test('errors names a caller that left before the answer, and does not count it a
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/v1/deploy/status?project_id=fixture') return res.end(JSON.stringify({ ok: true, data: { needs_attention: { since: null, items: [] } } }));
-    res.end(JSON.stringify({ ok: true, data: { errors: rows } }));
+    res.end(JSON.stringify({ ok: true, data: recentErrors(req.url, rows) }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const config = mkdtempSync(join(tmpdir(), 'sw-caller-left-config-'));
@@ -99,23 +100,28 @@ test('errors names a caller that left before the answer, and does not count it a
   try {
     let out = await run([]);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal((out.stdout.match(/(?<!after the )caller left(?! before)/g) ?? []).length, 3, out.stdout);
+    assert.equal((out.stdout.match(/(?<!after the )caller left(?! before)/g) ?? []).length, 2, 'one line for the two alike, one for the other');
+    assert.match(out.stdout, /caller left\s+2\s+499/);
     assert.match(out.stdout, /whether the function finished its work is unknown/);
     assert.match(out.stdout, /the caller went away after 8200ms, before the function answered/);
-    assert.match(out.stdout, /2 exceptions, 0 refused on purpose, 3 where the caller left before the answer/);
+    assert.match(out.stdout, /2 exceptions in the last 24 hours\./);
+    assert.match(out.stdout, /0 refused on purpose, 3 where the caller left before the answer/);
+    // The platform leaves these rows out of an exceptions-only read.
+    for (const row of rows) if (row.id.startsWith('lost')) row.kind = 'caller_left';
     out = await run(['--exceptions']);
     assert.doesNotMatch(out.stdout, /(?<!after the )caller left(?! before)/);
     assert.match(out.stdout, /2 exceptions\b/);
     out = await run(['--exceptions', '--json']);
     assert.deepEqual(JSON.parse(out.stdout).map((r) => r.id), ['crash', 'leftThen500']);
-    // No exceptions left: the empty view names every row --exceptions hid, the callers that left included.
-    rows.splice(0, rows.length, ...rows.filter((r) => r.kind === 'caller_left' || r.error_code === 'FUNCTION_RESPONSE_LOST' || r.error_code === 'HTTP_499'),
+    // No exceptions left: the full view still shows what was answered, and the exceptions view claims only its window.
+    rows.splice(0, rows.length, ...rows.filter((r) => r.kind === 'caller_left'),
       { ...base, id: 'refused', status_code: 401, kind: 'refusal', error_code: 'UNAUTHORIZED', error_message: 'Sign in first.' });
+    out = await run([]);
+    assert.match(out.stdout, /No exceptions in the last 24 hours\./, out.stdout);
+    assert.match(out.stdout, /1 refused on purpose, 3 where the caller left before the answer/, out.stdout);
     out = await run(['--exceptions']);
-    assert.match(out.stdout, /No exceptions in the returned error rows\. \(1 request your app refused on purpose and 3 where the caller left before the answer — drop --exceptions to see them\.\)/, out.stdout);
-    rows.splice(rows.findIndex((r) => r.id === 'refused'), 1);
-    out = await run(['--exceptions']);
-    assert.match(out.stdout, /No exceptions in the returned error rows\. \(3 where the caller left before the answer — drop --exceptions to see them\.\)/, out.stdout);
+    assert.match(out.stdout, /No exceptions in the last 24 hours\./, out.stdout);
+    assert.doesNotMatch(out.stdout, /refused|caller left/);
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(config, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });

@@ -207,7 +207,7 @@ test('empty errors and trace reads give the same measured delay guidance', async
   await withPlatform(async ({ env }) => {
     const cwd = linkedDir();
     const trace = '0123456789abcdef'.repeat(2);
-    const hint = 'Recent failures took up to about 3 seconds to appear in a fixture run.';
+    const hint = 'A failure takes a few seconds to appear here, up to about 7.';
     for (const args of [['errors'], ['logs', '--trace', trace]]) {
       const plain = await run(args, { cwd, env });
       assert.equal(plain.status, 0, plain.stderr);

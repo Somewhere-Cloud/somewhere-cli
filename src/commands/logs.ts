@@ -6,6 +6,7 @@ import { getToken, loadProjectConfig } from '../lib/config.js';
 import { dim, error, printJsonLine, red, teal, warn, yellow } from '../lib/output.js';
 import { chooseProjectRef, projectRefConflictMessage } from '../lib/project-ref.js';
 import { unlinkedFolderHint } from '../lib/link-hint.js';
+import { parseSinceOption } from '../lib/since-option.js';
 import { terminalContinuation, terminalSafe } from '../lib/terminal-text.js';
 
 export interface LogRow {
@@ -172,27 +173,6 @@ function printStack(log: LogRow): void {
   // Each stack line carries the fixed continuation marker and is escaped like a message:
   // indentation alone let a stack line pass as a record of its own.
   for (const line of terminalContinuation(stack, 30)) console.log(dim(line));
-}
-
-function parseSinceOption(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const trimmed = value.trim();
-  const duration = /^(\d+)(m|h|d)$/.exec(trimmed);
-  if (duration) {
-    const amount = Number(duration[1]);
-    const unit = duration[2];
-    const unitMs =
-      unit === 'm' ? 60_000 :
-        unit === 'h' ? 3_600_000 :
-          86_400_000;
-    return new Date(Date.now() - amount * unitMs).toISOString();
-  }
-
-  const parsed = new Date(trimmed).getTime();
-  if (Number.isFinite(parsed)) return new Date(parsed).toISOString();
-
-  error('--since must be a duration like 15m, 1h, or 24h, or an ISO timestamp.');
-  process.exit(1);
 }
 
 function formatLevel(level: string): string {

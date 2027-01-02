@@ -195,7 +195,7 @@ export function table(
     const line = row
       .map((cell, i) => (cell ?? '').padEnd(colWidths[i]))
       .join('');
-    console.log(`  ${line}`);
+    console.log(`  ${line}`.trimEnd());
   }
 }
 

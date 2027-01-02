@@ -131,7 +131,8 @@ export function registerTypecheck(program: Command) {
           printJson({ ...result, contract: publicContractVerdict(result.contract), sourceLint: lintOutput });
         }
         else {
-          reportTypecheck(result);
+          // --project checks more files than a deploy does.
+          reportTypecheck(result, { sameAsDeploy: !opts.project });
           if ('error' in sourceLint) warn(`Source lint failed: ${sourceLint.error}`);
           else printLintFindings(sourceLint, result.errors.some(error => error.code === 'SCHEMA_DECLARATION_INVALID'));
           if (refusedFilters) error(`${refusedFilters} data filter${refusedFilters === 1 ? '' : 's'} the platform refuses live (somewhere/data-filter above).`);
@@ -149,7 +150,7 @@ export function registerTypecheck(program: Command) {
 }
 
 /** Print the local TypeScript check verdict. */
-export function reportTypecheck(result: TypecheckResult): void {
+export function reportTypecheck(result: TypecheckResult, options: { sameAsDeploy?: boolean } = {}): void {
   // An unknown platform contract is said once, never presented as a match.
   if (result.contract?.status === 'unknown') {
     const version = result.contract.cli?.version;
@@ -165,7 +166,7 @@ export function reportTypecheck(result: TypecheckResult): void {
   }
 
   if (result.ok) {
-    success(`Typecheck clean ${dim(`(via ${result.via} tsc)`)}.`);
+    success(`Typecheck clean ${dim(`(via ${result.via} tsc)`)}.${options.sameAsDeploy ? ` \`${cliInvocation()} deploy\` runs this same check before it uploads.` : ''}`);
     return;
   }
 

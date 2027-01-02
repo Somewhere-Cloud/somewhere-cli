@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.273
+
+- `somewhere docs <topic> --section <id>` can be repeated to read several sections at once, printed in the order you ask. Before, only the last one was printed, with no warning. If a section does not exist, the command says so, lists the ones that do, and exits with an error.
+- When `somewhere typecheck` finds nothing wrong, it now adds that `somewhere deploy` runs this same check before it uploads, so you do not need to run both.
+
 ## 0.38.272
 
 - When a read rule blocks a filter or sort, the `somewhere typecheck` hint now names the server call to use, such as `sw.db.server.update` for an update. Before, it spoke only of reading.

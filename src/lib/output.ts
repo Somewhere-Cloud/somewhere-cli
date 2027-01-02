@@ -187,7 +187,7 @@ export function table(
     );
 
   const headerLine = headers
-    .map((h, i) => dim(h.toUpperCase().padEnd(colWidths[i])))
+    .map((h, i) => dim(i === headers.length - 1 ? h.toUpperCase() : h.toUpperCase().padEnd(colWidths[i])))
     .join('');
   console.log(`  ${headerLine}`);
 

@@ -70,13 +70,11 @@ test('upgrade makes React required for both affected starter versions and calls 
   }
 });
 
-test('a newer CLI in an older-pinned folder prints one line and keeps working', () => {
+test('a newer CLI in an older-pinned folder keeps working; in CI it says nothing', () => {
   const dir = folder({ 'package.json': pkg('0.0.1'), 'index.html': '<!doctype html><title>x</title>' });
   const result = run(dir, ['lint']);
   assert.equal(result.status, 0, result.stderr);
-  const lines = result.stderr.split('\n').filter((line) => /pinned to somewhere CLI/.test(line));
-  assert.deepEqual(lines, [`This project is pinned to somewhere CLI 0.0.1 (package.json); you are running ${VERSION}. Run \`somewhere upgrade\` to move the project to ${VERSION}.`]);
-  assert.doesNotMatch(result.stdout, /pinned to/, 'stdout stays clean for pipes and --json');
+  assert.doesNotMatch(result.stdout + result.stderr, /pinned to/);
 });
 
 test('the pinned version installed in node_modules runs the command', () => {
@@ -89,7 +87,7 @@ test('the pinned version installed in node_modules runs the command', () => {
   const result = run(dir, ['status', '--json']);
   assert.equal(result.status, 7, 'the pinned CLI\'s exit code is kept');
   assert.deepEqual(JSON.parse(result.stdout), { argv: ['status', '--json'], child: '1' });
-  assert.match(result.stderr, new RegExp(`pinned to somewhere CLI 0\\.0\\.1 \\(package\\.json\\); running its installed 0\\.0\\.1, not ${VERSION.replace(/\./g, '\\.')}\\. Run \`somewhere upgrade\``));
+  assert.equal(result.stderr, '');
   for (const args of [['deploy'], ['deploy', '--new']]) {
     const decision = decidePin(dir, VERSION, ['node', 'somewhere', ...args], {});
     assert.equal(decision.delegate, null);

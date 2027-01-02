@@ -507,6 +507,65 @@ function displayDocs(content: string): string {
   return withNewline(hasViewNotice(content) ? content.replace(/^\[docs\][^\n]*\n/, '') : content);
 }
 
+interface TopicRead { envelope: Record<string, unknown>; content: string; version?: string }
+interface TopicMiss { failure: DocsFailure; topic: string; section: string; version?: string }
+
+/** One view of a manual topic: the signed-in read, then the published view, then the manifest. Undefined: no such topic. */
+async function readTopicView(
+  topic: string, requestedTopic: string, view: DocsView,
+  manifest: () => ReturnType<typeof fetchPublicManifestWithGroups>, failures: { value?: string },
+): Promise<TopicRead | TopicMiss | undefined> {
+  if (hasUsableCredential()) {
+    try {
+      let content = await callPlatformHelpTool('docs', {
+        topic,
+        ...(view.kind === 'full' ? { detail: 'full' } : {}),
+        ...(view.kind === 'section' ? { section: view.id } : {}),
+      });
+      const status = parseDocsStatusLine(content);
+      const first = content.split('\n', 1)[0];
+      const full = /\bfull=(\d+)/.exec(first)?.[1];
+      if (/^Topic "[^\n]*" not found\./.test(content)
+          || (view.kind === 'full' && status.complete === false)
+          || (status.view === 'summary' && status.complete === false && !full)
+          || (view.kind === 'section' && (status.view !== 'section' || /(?:^|\n)No section "/.test(content)))) {
+        throw new Error('Authenticated docs did not return the requested view; trying the public index.');
+      }
+      if (status.view === 'summary' && status.complete === false) {
+        content = topicSummary(content, topic, Number(full));
+      }
+      return { envelope: { topic: requestedTopic, ...status }, content };
+    } catch (e) {
+      failures.value = e instanceof Error ? e.message : String(e);
+    }
+  }
+  const publicEnvelope = { url: DOCS_BASE + PUBLIC_MANIFEST_PATH, source: 'public' };
+  const published = await fetchPublishedDocsView(topic, view).catch(() => null);
+  if (published) {
+    const { content, version, ...rest } = published;
+    return { envelope: { ...publicEnvelope, ...rest }, content, version };
+  }
+  const { pages, aliases, version } = await manifest();
+  const page = findPublicDocsPage(pages, aliases, topic);
+  if (!page) return undefined;
+  const { failure, content, view: shown, complete } = renderPublicDocsView(page, view);
+  return failure
+    ? { failure, topic: page.id, section: view.kind === 'section' ? view.id : '', version }
+    : { envelope: { ...publicEnvelope, topic: page.id, view: shown, complete }, content, version };
+}
+
+/** Several sections of one topic in the order asked, under one topic title. Each status line counts one section, so none is kept. */
+function joinSections(reads: readonly TopicRead[]): string {
+  let title: string | undefined;
+  return reads.map(({ content }) => {
+    const text = content.replace(/^\[docs\][^\n]*\n+/, '');
+    const heading = /^# [^\n]*\n+/.exec(text)?.[0];
+    if (heading !== undefined && heading === title) return withNewline(text.slice(heading.length).trimEnd());
+    title ??= heading;
+    return withNewline(text.trimEnd());
+  }).join('\n');
+}
+
 export function registerDocs(program: Command) {
   program
     .command('docs [topic] [terms...]')
@@ -520,7 +579,7 @@ export function registerDocs(program: Command) {
     .option('--full', 'Print the complete topic; with no topic, print the full manual')
     .option('--search <words>', 'Find matching builder docs, optionally within the given topic')
     .option('--include-api', 'Include the HTTP API catalog and developer tool reference in search')
-    .option('--section <id>', 'Print one section of a topic (ids are listed in the summary)')
+    .option('--section <id>', 'Print one section of a topic (ids are listed in the summary); repeat it for several', (id: string, ids: string[] = []) => [...ids, id])
     .option('--json', 'Print the selected document in a JSON envelope')
     .addHelpText('after', '\nExamples:\n'
       + `  ${cliInvocation()} docs                         # platform overview\n`
@@ -529,7 +588,7 @@ export function registerDocs(program: Command) {
       + `  ${cliInvocation()} docs sw.auth                 # topic summary when the whole topic is long\n`
       + `  ${cliInvocation()} docs sw.auth --full          # complete topic for a terminal, pipe or file\n`
       + `  ${cliInvocation()} docs sw.auth setRoles        # search within this topic\n`
-      + `  ${cliInvocation()} docs sw.auth --section <id>  # one section\n`
+      + `  ${cliInvocation()} docs sw.auth --section <id>  # one section; repeat --section for several\n`
       + `  ${cliInvocation()} docs example team-board      # one complete example\n`
       + `  ${cliInvocation()} docs example                 # list available examples\n`
       + `  ${cliInvocation()} docs --full                  # the whole manual (very large)\n`
@@ -537,7 +596,7 @@ export function registerDocs(program: Command) {
     .action(async (
       topic: string | undefined,
       terms: string[],
-      opts: { list?: boolean; full?: boolean; section?: string; search?: string; includeApi?: boolean; json?: boolean },
+      opts: { list?: boolean; full?: boolean; section?: string[]; search?: string; includeApi?: boolean; json?: boolean },
     ) => {
       if (opts.full && opts.section !== undefined) {
         error('Pass --full or --section <id>, not both.');
@@ -642,8 +701,9 @@ export function registerDocs(program: Command) {
         }
         return;
       }
-      const view: DocsView = opts.section !== undefined
-        ? { kind: 'section', id: opts.section }
+      const sectionIds = [...new Set(opts.section ?? [])];
+      const view: DocsView = sectionIds.length
+        ? { kind: 'section', id: sectionIds[0] }
         : opts.full ? { kind: 'full' } : { kind: 'default' };
       if (opts.list) {
         try {
@@ -699,67 +759,32 @@ export function registerDocs(program: Command) {
         // read; the generated public manifest carries each canonical page body
         // for anonymous reads. Never reconstruct a topic from cross-references
         // in another document.
-        let authenticatedFailure: string | null = null;
-        if (hasUsableCredential()) {
-          try {
-            let content = await callPlatformHelpTool('docs', {
-              topic: resolvedTopic,
-              ...(view.kind === 'full' ? { detail: 'full' } : {}),
-              ...(view.kind === 'section' ? { section: view.id } : {}),
-            });
-            const status = parseDocsStatusLine(content);
-            const first = content.split('\n', 1)[0];
-            const full = /\bfull=(\d+)/.exec(first)?.[1];
-            if (/^Topic "[^\n]*" not found\./.test(content)
-                || (view.kind === 'full' && status.complete === false)
-                || (status.view === 'summary' && status.complete === false && !full)
-                || (view.kind === 'section' && (status.view !== 'section' || /(?:^|\n)No section "/.test(content)))) {
-              throw new Error('Authenticated docs did not return the requested view; trying the public index.');
-            }
-            if (status.view === 'summary' && status.complete === false) {
-              content = topicSummary(content, resolvedTopic, Number(full));
-            }
-            await warnIfLocalDocsOlder();
-            if (opts.json) printJson({ topic: requestedTopic, ...status, content });
-            else process.stdout.write(displayDocs(content));
-            return;
-          } catch (e) {
-            authenticatedFailure = e instanceof Error ? e.message : String(e);
-          }
-        }
-
+        const failures: { value?: string } = {};
         try {
-          const published = await fetchPublishedDocsView(resolvedTopic, view).catch(() => null);
-          if (published) {
-            await warnIfLocalDocsOlder(published.version);
-            const { topic, content, view, complete } = published;
-            if (opts.json) printJson({ topic, url: DOCS_BASE + PUBLIC_MANIFEST_PATH, source: 'public', view, complete, content });
-            else process.stdout.write(displayDocs(content));
+          // Read once, however many sections fall back to it.
+          let manifestRead: ReturnType<typeof fetchPublicManifestWithGroups> | undefined;
+          const manifest = () => manifestRead ??= fetchPublicManifestWithGroups();
+          const views = sectionIds.length > 1 ? sectionIds.map((id): DocsView => ({ kind: 'section', id })) : [view];
+          const reads = await Promise.all(views.map((each) => readTopicView(resolvedTopic, requestedTopic, each, manifest, failures)));
+          const found = reads.filter((read): read is TopicRead => read !== undefined && !('failure' in read));
+          const missing = reads.filter((read): read is TopicMiss => read !== undefined && 'failure' in read);
+          await warnIfLocalDocsOlder(reads.includes(undefined) ? (await manifest()).version : reads.find((read) => read?.version)?.version);
+          if (missing.length) {
+            const { failure, topic } = missing[0];
+            const named = missing.map(({ section }) => `"${section}"`).join(', ');
+            reportDocsFailure(missing.length === 1 ? failure : {
+              ...failure, message: failure.message.replace(`No section "${missing[0].section}" in`, () => `No sections ${named} in`),
+            }, opts.json === true, topic);
+            // The report comes first, so cut output cannot hide it. JSON stays one document.
+            if (!opts.json && found.length) process.stdout.write(joinSections(found));
             return;
           }
-          const { pages, aliases, version } = await fetchPublicManifestWithGroups();
-          await warnIfLocalDocsOlder(version);
-          const page = findPublicDocsPage(pages, aliases, resolvedTopic);
-          if (page) {
-            const rendered = renderPublicDocsView(page, view);
-            if (rendered.failure) {
-              reportDocsFailure(rendered.failure, opts.json === true, page.id);
-              return;
-            }
-            if (opts.json) {
-              printJson({
-                topic: page.id,
-                url: DOCS_BASE + PUBLIC_MANIFEST_PATH,
-                source: 'public',
-                view: rendered.view,
-                complete: rendered.complete,
-                content: rendered.content,
-              });
-            } else {
-              process.stdout.write(displayDocs(rendered.content));
-            }
+          if (found.length) {
+            if (opts.json) printJson({ ...found[0].envelope, content: found.length > 1 ? joinSections(found) : found[0].content });
+            else process.stdout.write(found.length > 1 ? joinSections(found) : displayDocs(found[0].content));
             return;
           }
+          const { pages } = await manifest();
           const matches = closestMatches(requestedTopic, pages.map(({ id }) => id));
           const question = /\s|\?/.test(requestedTopic);
           const advisorQuestion = requestedTopic.replace(/[\\"$`]/g, '\\$&');
@@ -775,8 +800,8 @@ export function registerDocs(program: Command) {
         } catch (e) {
           const publicFailure = e instanceof Error ? e.message : String(e);
           error(
-            authenticatedFailure
-              ? `${publicFailure} Authenticated docs also failed: ${authenticatedFailure}`
+            failures.value
+              ? `${publicFailure} Authenticated docs also failed: ${failures.value}`
               : publicFailure,
             e,
           );

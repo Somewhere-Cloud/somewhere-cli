@@ -454,6 +454,49 @@ test('default docs summarize for terminals and captured stdout; --full returns t
   });
 });
 
+test('repeated --section prints every section in the order asked and names the ids that do not exist', async () => {
+  const env = (base) => ({ SOMEWHERE_CONFIG_DIR: emptyCredentialHome(), SOMEWHERE_DOCS_BASE: base, SOMEWHERE_NO_NOTIFICATIONS: '1', NO_COLOR: '1', CI: '1' });
+  const reads = SECTIONED_BODY.slice(readsStart, writesStart).trimEnd();
+  const writes = SECTIONED_BODY.slice(writesStart).trimEnd();
+  const both = ['docs', 'sw.data', '--section', 'writes', '--section', 'reads'];
+  await withManifest(async (base) => {
+    const ordered = await run([...both, '--section', 'writes'], env(base));
+    assert.equal(ordered.status, 0, ordered.stderr);
+    assert.equal(ordered.stdout, `${writes}\n\n${reads}\n`);
+    const json = JSON.parse((await run([...both, '--json'], env(base))).stdout);
+    assert.equal(json.view, 'section');
+    assert.equal(json.content, ordered.stdout);
+
+    const one = await run(['docs', 'sw.data', '--section', 'nope', '--section', 'reads'], env(base));
+    assert.equal(one.status, 1);
+    assert.match(one.stderr, /No section "nope" in sw\.data\. Valid sections: .*reads.*writes/);
+    assert.equal(one.stdout, `${reads}\n`, 'the sections that exist are still printed');
+    const two = await run(['docs', 'sw.data', '--section', 'nope', '--section', 'reads', '--section', 'nada'], env(base));
+    assert.equal(two.status, 1);
+    assert.match(two.stderr, /No sections "nope", "nada" in sw\.data\. Valid sections: .*reads.*writes/);
+    const failed = await run([...both, '--section', 'nope', '--json'], env(base));
+    assert.equal(failed.status, 1);
+    assert.equal(JSON.parse(failed.stdout).error, 'DOCS_SECTION_NOT_FOUND');
+  });
+
+  // The published text repeats the status line and the topic title in every section.
+  const server = createServer((req, res) => {
+    const id = new URL(req.url, 'http://localhost').searchParams.get('section');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const text = `[docs] topic=sw.data view=section complete=false shown=9 full=99\n\n# Data\n\n## ${id}\n\nAbout ${id}.\n`;
+    // The first section asked for answers last.
+    setTimeout(() => res.end(JSON.stringify({ topic: 'sw.data', text, complete: false, view: 'section', version: MANIFEST.sourceHash })), id === 'writes' ? 100 : 0);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const published = await run(both, env(`http://127.0.0.1:${server.address().port}`));
+    assert.equal(published.status, 0, published.stderr);
+    assert.equal(published.stdout, '# Data\n\n## writes\n\nAbout writes.\n\n## reads\n\nAbout reads.\n');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 
 function largePage(size = 14000) {
   const prefix = 'Opening page prose.\n\n';
@@ -578,6 +621,11 @@ test('authenticated sections stay on MCP; failures, old full responses and missi
     }
     assert.equal(publicRequests.length, 0);
     assert.deepEqual(calls[0], { topic: 'sw.data', section: 'reads' });
+    calls.length = 0;
+    const several = await run(['docs', 'sw.data', '--section', 'reads', '--section', 'writes'], env);
+    assert.equal(several.status, 0, several.stderr);
+    assert.deepEqual(calls.map(({ section }) => section).sort(), ['reads', 'writes']);
+    assert.equal(publicRequests.length, 0);
     for (const old of ['Whole old page.\n', '[docs] topic=sw.data view=full complete=true\nWhole page.\n']) {
       response = old;
       const result = await run(['docs', 'sw.data', '--section', 'reads', '--json'], env);

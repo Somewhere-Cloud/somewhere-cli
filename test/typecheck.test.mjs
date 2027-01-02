@@ -473,6 +473,7 @@ test('default CLI typecheck skips provider functions and --project checks them',
   });
   const normal = run([]);
   assert.equal(normal.status, 0, normal.stdout + normal.stderr);
+  assert.match(normal.stdout, /Typecheck clean \(via \w+ tsc\)\. `[^`]+ deploy` runs this same check before it uploads\./);
   const full = run(['--project']);
   assert.equal(full.status, 1, full.stdout + full.stderr);
   assert.match(full.stdout + full.stderr, /supabase\/functions\/hello\/index\.ts.*TS2304/);

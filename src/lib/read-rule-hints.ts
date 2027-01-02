@@ -120,7 +120,7 @@ export function explainReadRules(projectDir: string, declaration: string, errors
         action = 'Sort';
       }
       if (!column || !hidden.has(column)) continue;
-      error.message += `\nhint: The read rules for "${table}" hide "${column}" from some readers. ${action} by a column all readers can see, or check the caller's permission before reading with sw.db.server.`;
+      error.message += `\nhint: The read rules for "${table}" hide "${column}" from some readers. ${action} by a column all readers can see, or check the caller's permission, then call sw.db.server.${method === 'delete' ? 'remove' : method}.`;
     } catch { /* Keep the original diagnostic if the file changed during the check. */ }
   }
 }

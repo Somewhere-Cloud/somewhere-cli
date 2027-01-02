@@ -17,7 +17,8 @@ try {
   app.check('a signed-out visitor is nobody', !(await app.signedOut.get('/api/auth/me')).text.includes(owner.email));
 
   // Your routes, for example:
-  // const note = app.expect(await owner.post('/api/notes', { title: 'Draft' }), 200, 'owner adds a note');
+  // const title = \`Draft \${crypto.randomUUID()}\`; // test files run side by side: never name things by the clock
+  // const note = app.expect(await owner.post('/api/notes', { title }), 200, 'owner adds a note');
   // await app.refuse([outsider, app.signedOut], [['GET', \`/api/notes/\${note.id}\`], ['DELETE', \`/api/notes/\${note.id}\`]], { label: 'only the owner' });
   // Data endpoint: await app.refuse(outsider, [['DATA', 'notes', { operation: 'get', id: note.id }]], { control: owner });
   // Screen checks: const page = await app.page(owner, '/'); install Playwright first with

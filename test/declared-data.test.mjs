@@ -112,7 +112,9 @@ test('the project and deploy checks explain hidden filter and order keys only at
       assert.equal(hints.length, 1, message);
       assert.ok(hints[0].includes(`"${line >= 9 ? 'posts' : 'items'}" hide "${line === 9 ? 'feedback' : 'note'}"`), message);
       assert.match(hints[0], [2, 6, 9].includes(line) ? /Sort by/ : /Filter by/);
-      assert.match(hints[0], /check the caller's permission before reading with sw\.db\.server/);
+      // The hint names the server call that replaces the failing one; the server side has remove, not delete.
+      const call = { 3: 'count', 4: 'update', 5: 'tx', 8: 'remove', 10: 'count' }[line] ?? 'from';
+      assert.ok(hints[0].endsWith(`or check the caller's permission, then call sw.db.server.${call}.`), message);
     }
   }
 });

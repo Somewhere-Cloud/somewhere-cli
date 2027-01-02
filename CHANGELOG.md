@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.274
+
+- Test scripts can change a row they created with `await app.updateRow(table, id, values)`. Use it to test what happens after a deadline without waiting for it: set the row's time in the past. It works on the live app only, like `app.deleteRow`, and it says so when no row has that id.
+
 ## 0.38.273
 
 - `somewhere docs <topic> --section <id>` can be repeated to read several sections at once, printed in the order you ask. Before, only the last one was printed, with no warning. If a section does not exist, the command says so, lists the ones that do, and exits with an error.

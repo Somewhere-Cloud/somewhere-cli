@@ -1,4 +1,4 @@
-// app.deleteRow, app.deleteRows and cleanup after an uncaught error, against a stubbed platform (no network): POST /v1/db/query
+// app.deleteRow, app.deleteRows, app.updateRow and cleanup after an uncaught error, against a stubbed platform (no network): POST /v1/db/query
 // over an in-memory table, and the access map that says which tables declare a unique id.
 // Two builders (Dec 8) shipped delete routes to live apps only so their tests could clean up; one script died on
 // an uncaught error before its cleanup ran.
@@ -39,6 +39,7 @@ async function platform(rows, { declared = DECLARED, answers = [] } = {}) {
       if (next) return answer(next.status, next.data);
       assert.deepEqual(body.filters.map(({ column, op }) => [column, op]), [['id', 'in']]);
       const hit = table.filter((row) => row.name === body.table && body.filters[0].value.includes(row.id));
+      if (body.update) { for (const row of hit) Object.assign(row, body.update); return answer(200, { data: [], error: null, count: hit.length, changes: hit.length, database_created: false }); }
       if (!body.delete) return answer(200, { data: hit.slice(0, body.limit).map(({ id }) => ({ id })), error: null, count: hit.length });
       for (const row of hit) table.splice(table.indexOf(row), 1);
       return answer(200, { data: [], error: null, count: hit.length, changes: hit.length, database_created: false });
@@ -62,8 +63,8 @@ async function platform(rows, { declared = DECLARED, answers = [] } = {}) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, seen, live, table, runs: () => seen.filter((r) => r.path === '/run'),
-    /** Each data call in order: 'read' or 'delete', the table and the ids. */
-    calls: () => seen.filter((r) => r.path === '/v1/db/query').map(({ body }) => [body.delete ? 'delete' : 'read', body.table, body.filters[0].value]), close: () => new Promise((resolve) => server.close(resolve)) };
+    /** Each data call in order: 'read', 'update' or 'delete', the table and the ids. */
+    calls: () => seen.filter((r) => r.path === '/v1/db/query').map(({ body }) => [body.delete ? 'delete' : body.update ? 'update' : 'read', body.table, body.filters[0].value]), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 function run(base, script, extraEnv = {}) {
@@ -219,6 +220,46 @@ test('an id with no row says so plainly; an empty or missing id for deleteRow th
   } finally { await stub.close(); }
 });
 
+test('updateRow sets the given columns on exactly one row by id, in one call', async () => {
+  const stub = await platform([['orders', 'o1'], ['orders', 7], ['orders', 'keep']]);
+  try {
+    assert.deepEqual(await outcomes(stub, [`updateRow('orders', 'o1', { ends_at: '2026-08-07T12:00:00Z' })`, `updateRow('orders', 7, { ends_at: 5, done: true })`]), ['ok', 'ok']);
+    assert.deepEqual(stub.seen.filter((r) => r.path === '/v1/db/query').map((r) => r.body), [
+      { project_id: PROJECT, table: 'orders', filters: [{ column: 'id', op: 'in', value: ['o1'] }], update: { ends_at: '2026-08-07T12:00:00Z' } },
+      { project_id: PROJECT, table: 'orders', filters: [{ column: 'id', op: 'in', value: [7] }], update: { ends_at: 5, done: true } },
+    ]);
+    assert.deepEqual(stub.table, [{ name: 'orders', id: 'o1', ends_at: '2026-08-07T12:00:00Z' }, { name: 'orders', id: 7, ends_at: 5, done: true }, { name: 'orders', id: 'keep' }]);
+  } finally { await stub.close(); }
+});
+
+test('updateRow: no such row, a shared id and bad arguments each fail the step and change nothing', async () => {
+  const stub = await platform([['orders', 'o1'], ['loose', 'one'], ['loose', 'dup'], ['loose', 'dup']]);
+  try {
+    assert.deepEqual(await outcomes(stub, [`updateRow('orders', 'gone', { a: 1 })`, `updateRow('loose', 'dup', { a: 1 })`, `updateRow('loose', 'one', { a: 1 })`,
+      `updateRow('', 'o1', { a: 1 })`, `updateRow('orders', undefined, { a: 1 })`, `updateRow('orders', 'o1')`]), [
+      'app.updateRow: no row in orders has id gone.',
+      'app.updateRow: more than one row in loose has id dup. Nothing was changed.',
+      'ok',
+      'app.updateRow needs a table name.',
+      'app.updateRow needs the id of one row in orders.',
+      'app.updateRow needs the columns to set in orders, as { column: value }.',
+    ]);
+    assert.deepEqual(stub.calls().map(([kind, table]) => `${kind} ${table}`), ['update orders', 'read loose', 'read loose', 'update loose']);
+    assert.deepEqual(stub.table, [{ name: 'orders', id: 'o1' }, { name: 'loose', id: 'one', a: 1 }, { name: 'loose', id: 'dup' }, { name: 'loose', id: 'dup' }]);
+  } finally { await stub.close(); }
+});
+
+test('updateRow passes on what the platform refuses: an owner column, an unknown column, a wrong value, an undeclared table', async () => {
+  const refusals = [[409, 'OWNER_COLUMN_IMMUTABLE', 'This edit would change who owns rows of "orders".'], [400, 'UNKNOWN_COLUMN', 'unknown column "end_time" (in set).'],
+    [400, 'TYPE_MISMATCH', 'the value for "ends_at" must be an ISO-8601 timestamp string.'], [404, 'TABLE_NOT_FOUND', '"order" is not a table declared in db/schema.ts.']];
+  const stub = await platform([['orders', 'o1']], { answers: refusals.map(([status, error, message]) => ({ status, data: { error, message } })) });
+  try {
+    const said = await outcomes(stub, refusals.map(() => `updateRow('orders', 'o1', { a: 1 })`));
+    for (const [i, [status, error, message]] of refusals.entries()) assert.ok(said[i].startsWith(`app.updateRow: HTTP ${status} ${error}: ${message}`), said[i]);
+    assert.deepEqual(stub.table, [{ name: 'orders', id: 'o1' }]);
+  } finally { await stub.close(); }
+});
+
 test('a script that dies on an uncaught error still runs its cleanup and fails the run', async () => {
   const stub = await platform([['orders', 'o9']]);
   try {
@@ -244,11 +285,13 @@ test('a run started as a preview opens the preview even with a developer login p
     const pw = await run(stub.base, `
       const app = await openTestApp();
       try { await app.deleteRow('orders', 'o1'); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
+      try { await app.updateRow('orders', 'o1', { a: 1 }); console.log('NO THROW'); } catch (error) { console.log('THROW', error.message); }
       try { await openTestApp({ preview: false }); console.log('OPENED LIVE'); } catch (error) { console.log('THROW', error.message); }
       await app.done();
     `, { SW_TEST_TARGET: JSON.stringify(pinned) });
     assert.match(pw.out, /Testing the preview at https:\/\/swtest-stub-dev\.somewhere\.site/, pw.out);
     assert.match(pw.out, /THROW app\.deleteRow works on the live app only/);
+    assert.match(pw.out, /THROW app\.updateRow works on the live app only\. A preview's rows stay in the preview and go with it\./);
     assert.match(pw.out, /THROW This run was started with somewhere test --preview, so openTestApp\(\{ preview: false \}\) would test the live app/);
     // A script under somewhere test --preview: the marker alone, and the script asks for the live app.
     const script = await run(stub.base, `

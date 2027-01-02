@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.276
+
+- When a newer CLI than the one your app is pinned to is out, `somewhere` now says so at most once a day for each app, with the command that moves it. The line goes to stderr. Before, a new release such as 0.38.275 was never mentioned to an app pinned to 0.38.271, while the docs already described it. The pin still decides which CLI runs, and only `somewhere upgrade` moves it.
+- A newer CLI no longer prints a line about the pin on every command.
+- `somewhere upgrade` says when a newer release than the one it moved to is out. If the CLI installed in the app is not the pinned one, it also says to run `npm install`, which updates the installed CLI and its test kit.
+
 ## 0.38.275
 
 - `somewhere errors --exceptions` can no longer miss an exception. Before, it read the newest 20 rows and then left out the requests your app refused on purpose, so 20 refusals hid an exception just behind them. It now reads only exceptions, from the last 24 hours, and says so. `--since 7d` looks further back.

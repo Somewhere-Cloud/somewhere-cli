@@ -2,7 +2,9 @@ import { CLI_PACKAGE_ROOT } from '../package-root.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NoticeContext, NoticeProvider } from './types.js';
-import { getOutdatedWarning, updateProvider } from './providers/update.js';
+import { cachedLatestVersion, getOutdatedWarning, latestKnownVersion, updateProvider } from './providers/update.js';
+import { appCliNotice } from '../app-cli-notice.js';
+import { readProjectPin } from '../project-pin.js';
 
 /** Registered notice sources. Add a provider here to surface a new kind of notice;
  *  it inherits the gate + stderr emission below, so it can never reach stdout,
@@ -20,8 +22,16 @@ export function printExitNotices(notices: string[]): void {
   if (!exitNoticesSuppressed && notices.length) process.stderr.write('\n' + notices.join('\n') + '\n');
 }
 
+/** As the command exits, an app that records an older CLI than the newest release says so, once a day. Read from
+ *  the daily lookup's cache, so a command that fails at once still says it. `docs` says it before its text. */
+export function printAppCliNotice(argv: string[]): void {
+  if (exitNoticesSuppressed || argv[2] === 'docs' || subcommandSuppressesNotifications(argv)) return;
+  const line = appCliNotice(process.cwd(), currentVersion(), cachedLatestVersion());
+  if (line) process.stderr.write(line + '\n');
+}
+
 /** Updates own their output; offline lint must never trigger an update fetch. */
-const SKIP_SUBCOMMANDS = new Set(['update', 'lint']);
+const SKIP_SUBCOMMANDS = new Set(['update', 'upgrade', 'lint']);
 
 /** Commands that own their output stay silent. In particular, an `update`
  * process keeps its old in-memory
@@ -63,10 +73,11 @@ export interface CollectNoticesOptions {
  *  display. Print these to STDERR after the command (e.g. via process.on('exit'))
  *  so they never touch stdout and land as a parting line.
  *
- *  Non-interactive callers (agents, pipes) get no providers, only the
- *  once-a-day outdated warning (CI and the opt-out get nothing): a CLI a minor release or more behind is the
- *  one notice an agent must see, because current docs describe commands it
- *  does not have yet. */
+ *  Non-interactive callers (agents, pipes) get no providers, only one
+ *  once-a-day line (CI and the opt-out get nothing), because current docs
+ *  describe commands an older CLI does not have. In an app that records a CLI
+ *  version printAppCliNotice says it, and this refreshes the daily lookup it
+ *  reads; elsewhere it is that the running CLI is a minor release or more behind. */
 export async function collectNotices(argv: string[], options: CollectNoticesOptions = {}): Promise<string[]> {
   try {
     const isTTY = options.isTTY ?? Boolean(process.stderr.isTTY);
@@ -74,6 +85,10 @@ export async function collectNotices(argv: string[], options: CollectNoticesOpti
       // `somewhere docs` prints its own version line, so skip the duplicate.
       if (isTTY || process.env.CI || process.env.SOMEWHERE_NO_NOTIFICATIONS || subcommandSuppressesNotifications(argv)
         || argv[2] === 'docs') return [];
+      if (readProjectPin(process.cwd())) {
+        await latestKnownVersion();
+        return [];
+      }
       const warning = await (options.outdatedWarning ?? getOutdatedWarning)(currentVersion()).catch(() => null);
       return warning ? [warning] : [];
     }

@@ -1,5 +1,4 @@
 import { CLI_PACKAGE_ROOT } from './package-root.js';
-import { cliInvocation } from './cli-invocation.js';
 import { loadConfig } from './config.js';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -98,17 +97,22 @@ export function installedPinnedCli(dir: string, pin: ProjectPin, running: string
   return existsSync(bin) ? { version, bin } : null;
 }
 
-/** The one line a folder pinned to another CLI version prints, on stderr, or null when there is
- *  nothing to do: the command is handed to the project's own installed CLI and the running one is
- *  not newer (an older global CLI in a pinned project is the pin working as intended). */
-export function pinNotice(pin: ProjectPin, running: string, delegatedTo: string | null): string | null {
+/** True when package.json lists the CLI as a package, so `npm install` decides which one is installed. */
+export function declaresCliPackage(dir: string): boolean {
+  return packageJsonSpec(readJson(join(dir, 'package.json'))) !== null;
+}
+
+/** The CLI version in this folder's node_modules, or null. */
+export function installedCliVersion(dir: string): string | null {
+  const version = readJson(join(dir, 'node_modules', ...CLI_PACKAGE_NAME.split('/'), 'package.json'))?.version;
+  return typeof version === 'string' ? version : null;
+}
+
+/** The line for a CLI older than the pin with no pinned CLI to hand the command to. Null when the running
+ *  one is newer: lib/app-cli-notice.ts says that, once a day. */
+function olderCliNotice(pin: ProjectPin, running: string): string | null {
   const head = `This project is pinned to somewhere CLI ${pin.spec} (${pin.source})`;
-  const newer = semver.valid(running) !== null && semver.gtr(running, pin.spec, { includePrerelease: true });
-  const move = `Run \`${cliInvocation()} upgrade\` to move the project to ${running}.`;
-  if (delegatedTo) {
-    return newer ? `${head}; running its installed ${delegatedTo}, not ${running}. ${move}` : null;
-  }
-  if (newer) return `${head}; you are running ${running}. ${move}`;
+  if (semver.valid(running) !== null && semver.gtr(running, pin.spec, { includePrerelease: true })) return null;
   const exact = semver.valid(pin.spec) ? pin.spec : semver.minVersion(pin.spec)?.version ?? pin.spec;
   return `${head}; you are running ${running}, which is older. `
     + (pin.source === 'package.json' && !pin.versionOnly ? 'Run `npm install` here, or use ' : 'Use ')
@@ -138,12 +142,9 @@ export function decidePin(dir: string, running: string, argv: string[], env: Nod
   if (argv[2] === 'login' && loadConfig()?.temporary) return none;
   const installed = installedPinnedCli(dir, pin, running);
   if (pin.versionOnly) {
-    if (installed) return { notice: pinNotice(pin, running, installed.version), delegate: installed.bin };
+    if (installed) return { notice: null, delegate: installed.bin };
     const version = semver.valid(pin.spec);
-    if (version) {
-      return { notice: `This project is pinned to somewhere CLI ${version}. Running it through npm’s cache. Run \`${cliInvocation()} upgrade\` to move the pin.`,
-        delegate: null, delegateVersion: version };
-    }
+    if (version) return { notice: null, delegate: null, delegateVersion: version };
   }
   if (argv[2] === 'deploy' && installed && semver.valid(running) && semver.lt(installed.version, running)) {
     return {
@@ -151,7 +152,7 @@ export function decidePin(dir: string, running: string, argv: string[], env: Nod
       delegate: null,
     };
   }
-  return { notice: pinNotice(pin, running, installed?.version ?? null), delegate: installed?.bin ?? null };
+  return { notice: installed ? null : olderCliNotice(pin, running), delegate: installed?.bin ?? null };
 }
 
 /** The npx invocation for a pinned version. `logsDir` gives npm its own log folder for this run, so a failed

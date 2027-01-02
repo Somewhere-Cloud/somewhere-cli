@@ -6,6 +6,8 @@ import { Command } from 'commander';
 import { hasUsableCredential } from '../lib/config.js';
 import { dim, error, printJson, printJsonError } from '../lib/output.js';
 import { cachedLatestVersion, isMinorBehind, NPM_UPDATE_COMMAND } from '../lib/notify/providers/update.js';
+import { appCliNotice, versionNoticesOff } from '../lib/app-cli-notice.js';
+import { readProjectPin } from '../lib/project-pin.js';
 import { CLI_VERSION } from '../lib/version.js';
 import { callPlatformHelpTool } from './advisor.js';
 
@@ -431,14 +433,20 @@ async function fetchDocsSearch(query: string, topic?: string, includeApi?: boole
   };
 }
 
-/** Published docs describe the latest CLI. When this CLI is a minor release or
- *  more behind, say so before the agent concludes the docs are wrong
- *. Reads the cached latest version only, so docs never wait on
- *  the network; honors CI and the notifications opt-out; never fails the read. */
+/** Published docs describe the latest CLI. When the app records an older one, or
+ *  outside an app this CLI is a minor release or more behind, say so before the
+ *  agent concludes the docs are wrong. Reads the cached latest version only, so
+ *  docs never wait on the network; honors CI and the notifications opt-out;
+ *  never fails the read. */
 function warnIfDocsNewerThanCli(): void {
-  if (process.env.CI || process.env.SOMEWHERE_NO_NOTIFICATIONS) return;
+  if (versionNoticesOff()) return;
   try {
     const latest = cachedLatestVersion();
+    if (readProjectPin(process.cwd())) {
+      const line = appCliNotice(process.cwd(), CLI_VERSION, latest);
+      if (line) console.error(line);
+      return;
+    }
     if (latest && isMinorBehind(CLI_VERSION, latest)) {
       console.error(
         `! These docs describe somewhere CLI ${latest}; this CLI is ${CLI_VERSION}, so some commands or flags `

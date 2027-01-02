@@ -5,12 +5,15 @@ import { CLI_VERSION } from '../lib/version.js';
 import {
   CLI_PACKAGE_NAME,
   changelogBetween,
+  installedCliVersion,
   readBundledChangelog,
   readProjectPins,
   recordPinIfMissing,
   writeProjectPins,
   type ChangelogEntry,
 } from '../lib/project-pin.js';
+import { newerCliLine, versionNoticesOff } from '../lib/app-cli-notice.js';
+import { latestKnownVersion } from '../lib/notify/providers/update.js';
 import { bold, error, info, printJson, printJsonError, success, teal } from '../lib/output.js';
 
 interface UpgradeOptions {
@@ -48,7 +51,9 @@ export function upgradeProject(dir: string, running: string, changelog: () => st
   }
   const alreadyExact = pins.every((pin) => pin.spec === running);
   const { updated, repairedStarter } = alreadyExact ? { updated: [], repairedStarter: false } : writeProjectPins(dir, pins, running);
-  const next = repairedStarter || pins.some(pin => pin.source === 'package.json' && !pin.versionOnly && pin.spec !== running)
+  const installed = installedCliVersion(dir);
+  const next = repairedStarter || pins.some(pin => pin.source === 'package.json' && !pin.versionOnly
+    && (pin.spec !== running || (installed !== null && installed !== running)))
     ? ['npm install']
     : [];
   return { from, to: running, updated, changes: changelogBetween(changelog(), from, running), next, ...(repairedStarter ? { repairedStarter } : {}) };
@@ -68,7 +73,7 @@ export function registerUpgrade(program: Command) {
         + `  npx -y ${CLI_PACKAGE_NAME}@latest upgrade\n`
         + `Agent skills are not changed; \`${cliInvocation()} skills update\` refreshes them.\n`,
     )
-    .action((opts: UpgradeOptions) => {
+    .action(async (opts: UpgradeOptions) => {
       let result: UpgradeResult;
       try {
         result = upgradeProject(process.cwd(), CLI_VERSION);
@@ -79,7 +84,10 @@ export function registerUpgrade(program: Command) {
         process.exitCode = 1;
         return;
       }
+      // The CLI that runs this may be the recorded one, or any release before the newest.
+      const newer = versionNoticesOff() ? null : newerCliLine(process.cwd(), await latestKnownVersion());
       if (opts.json) {
+        if (newer) console.error(newer);
         printJson(result);
         return;
       }
@@ -95,7 +103,8 @@ export function registerUpgrade(program: Command) {
         }
       }
       if (result.repairedStarter) info(`Made React a required dependency for this starter. Run ${teal('npm install')} to refresh the lockfile before deploying.`);
-      else if (result.next.includes('npm install')) info(`Run ${teal('npm install')} to install ${result.to} in node_modules and update the lockfile.`);
+      else if (result.next.includes('npm install')) info(`Run ${teal('npm install')} to install ${result.to} and its test kit in node_modules and update the lockfile.`);
       info(`Agent skills were not changed; \`${cliInvocation()} skills status\` compares them with the latest pack.`);
+      if (newer) console.error(newer);
     });
 }

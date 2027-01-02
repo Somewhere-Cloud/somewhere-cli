@@ -60,7 +60,9 @@ import { registerSupport } from './commands/support.js';
 import { buildRecord, commandPath, writeLastError } from './lib/repro-packet.js';
 import { registerSkills } from './commands/skills.js';
 import { registerAi } from './commands/ai.js';
-import { collectNotices, printExitNotices } from './lib/notify/index.js';
+import { collectNotices, printAppCliNotice, printExitNotices } from './lib/notify/index.js';
+import { appCliNotice } from './lib/app-cli-notice.js';
+import { cachedLatestVersion } from './lib/notify/providers/update.js';
 import { startupNotice } from './lib/startup-notice.js';
 import { error, info, printJsonError, setFailureHook, setJsonOutputMode, stripAnsi } from './lib/output.js';
 import { loadProjectConfig } from './lib/config.js';
@@ -117,6 +119,9 @@ export async function runCli(): Promise<void> {
     return;
   }
   if (invocation) {
+    // The recorded CLI may be too old to say this itself.
+    const newer = appCliNotice(process.cwd(), CLI_VERSION, cachedLatestVersion());
+    if (newer) process.stderr.write(newer + '\n');
     const run = (call: { command: string; args: string[] }) => spawnSync(call.command, [...call.args, ...process.argv.slice(2)], {
       stdio: 'inherit',
       env: { ...process.env, [PINNED_CHILD_ENV]: '1' },
@@ -269,6 +274,7 @@ export async function runCli(): Promise<void> {
     if (err.code === 'EPIPE') process.exit(0);
     throw err;
   });
+  process.on('exit', () => printAppCliNotice(process.argv));
   collectNotices(process.argv)
     .then((notices) => {
       if (notices.length) process.on('exit', () => printExitNotices(notices));

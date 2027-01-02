@@ -35,7 +35,7 @@ and share cached results only among readers with the same access. See \`somewher
 
 ### Run and verify
 
-Prove the brief with the testing kit in \`tests/starter.mjs\`. Put each new feature's checks in their own \`tests/<feature>.mjs\`, written the same way, and run just that file with \`somewhere test tests/<feature>.mjs\` while you work. At the end, \`npm test\` (from the app folder, after deploy) runs every \`.mjs\` file in \`tests/\` once. The kit needs no sign-up form, session code or browser launch:
+Prove the brief with the testing kit in \`tests/starter.mjs\`. Put each new feature's checks in their own \`tests/<feature>.mjs\`, written the same way, and run just that file with \`somewhere test tests/<feature>.mjs\` while you work. At the end, \`npm test\` (from the app folder, after deploy) runs every \`.mjs\` file in \`tests/\` once. Files can run side by side, so a test that creates named things takes the unique part of each name from \`crypto.randomUUID()\`, never the clock. The kit needs no sign-up form, session code or browser launch:
 
 - \`app.users('owner', 'member', 'outsider')\` makes signed-in test users. \`app.users({ agent: { roles: ['moderator'] } })\` gives a role your schema declares; before a temporary app is claimed, only one declared \`assignedBy: 'server'\`.
 - Each user, and \`app.signedOut\`, has \`get\`, \`post\`, \`put\`, \`patch\`, \`delete\` and \`data(table, request)\`, each answering \`{ status, body, text, requestId }\`. \`data()\` is the app data endpoint (\`somewhere:data\` in the browser); there is no \`/api/data\` route.

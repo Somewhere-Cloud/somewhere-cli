@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.272
+
+- When a read rule blocks a filter or sort, the `somewhere typecheck` hint now names the server call to use, such as `sw.db.server.update` for an update. Before, it spoke only of reading.
+- The starter's guide and first test file say to take the unique part of a test's names from `crypto.randomUUID()`. Test files run side by side, so two that name things by the clock can pick the same name.
+
 ## 0.38.271
 
 - If you sort by a column the caller can’t read or a name the table doesn’t have, `somewhere typecheck` now lists the columns you can sort by. For a hidden column in a list of sort keys, it also explains the read rule.

@@ -140,6 +140,12 @@ export interface TestApp {
    *  matches no row, the other rows are deleted and it throws, saying how many of each. In a preview it refuses in the
    *  test's body and does nothing inside app.onCleanup(), like deleteRow. */
   deleteRows(table: string, ids: readonly (string | number)[]): Promise<void>;
+  /** Live only: changes the one row of a declared table with this id, with the app's own authority, so a test does not
+   *  wait for a deadline its routes will not set in the past. Row access rules do not apply and it does not check who
+   *  created the row: pass only the id of a row your test created. Value checks still apply, and a column that decides
+   *  who owns or reads the row cannot be changed. It throws when no row has that id, or when more than one has it and
+   *  the table does not declare id as unique; then nothing is changed. */
+  updateRow(table: string, id: string | number, values: Record<string, unknown>): Promise<void>;
   /** Production only: the app's scheduled jobs of this handler that are still ahead, made with the app's own authority or
    *  owned by this run's test users, start within seconds instead of at their time. Returns the IDs of the jobs made due;
    *  a row-bound job (one that reads a row when it runs) keeps its time. */
@@ -423,32 +429,35 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     },
   });
   const nameOf = (caller: Caller) => caller === signedOut ? 'signed out' : [...actors].find((actor) => actor === caller)?.name ?? 'caller';
+  const liveOnly = (label: string) => label + " works on the live app only. A preview's rows stay in the preview and go with it.";
   /** A preview's rows are never deleted one by one: clean-up leaves them to the preview; a test's body gets a refusal,
    *  so no test can believe a row was deleted. */
   const leftToPreview = (label: string): boolean => {
     if (!inPreview) return false;
-    if (!inCleanup) throw new Error(label + " works on the live app only. A preview's rows stay in the preview and go with it.");
+    if (!inCleanup) throw new Error(liveOnly(label));
     return rowsLeftToPreview = true;
   };
-  /** Deletes the rows with these ids and returns how many went. An `id` not declared unique is read first, and an id that
-   *  several rows share stops the call before any of these rows is deleted. `earlier`: how many rows the same call has
-   *  deleted already. */
-  const removeTestRows = async (label: string, table: string, ids: readonly (string | number)[], earlier = 0): Promise<number> => {
+  /** Deletes the rows with these ids, or sets `values` on them, and returns how many. An `id` not declared unique is read
+   *  first, and an id that several rows share stops the call before any of these rows is touched. `earlier`: how many
+   *  rows the same call has deleted already. */
+  const writeTestRows = async (label: string, table: string, ids: readonly (string | number)[], { earlier = 0, values }: { earlier?: number; values?: Record<string, unknown> } = {}): Promise<number> => {
+    const done = values ? 'changed' : 'deleted';
     const query = <T>(body: Record<string, unknown>) => client!.call<T>('POST', '/db/query',
       { project_id: projectId, table, filters: [{ column: 'id', op: 'in', value: ids }], ...body }, undefined, { timeoutMs: 60_000 });
-    const remove = async () => {
+    const write = async () => {
       if (!target.uniqueIds?.includes(table.toLowerCase())) {
         const { data } = await query<{ data: { id: unknown }[] }>({ select: 'id', limit: ids.length + 1 });
         const shared = data.length - new Set(data.map((row) => row.id)).size;
-        if (shared) throw new Error(`more than one row in ${table} has ${ids.length === 1 ? `id ${ids[0]}` : 'one of these ids'}. ${earlier ? `Only rows earlier in the list were deleted (${earlier}).` : 'Nothing was deleted.'}`);
+        if (shared) throw new Error(`more than one row in ${table} has ${ids.length === 1 ? `id ${ids[0]}` : 'one of these ids'}. ${earlier ? `Only rows earlier in the list were deleted (${earlier}).` : `Nothing was ${done}.`}`);
       }
-      return (await query<{ changes?: unknown }>({ delete: true })).changes;
+      return (await query<{ changes?: unknown }>(values ? { update: values } : { delete: true })).changes;
     };
-    if (inCleanup) watch.times.rowDeleteCalls = (watch.times.rowDeleteCalls ?? 0) + 1;
-    const changes = await (inCleanup ? watch.time('rowDeletes', remove) : remove())
+    const timed = inCleanup && !values;
+    if (timed) watch.times.rowDeleteCalls = (watch.times.rowDeleteCalls ?? 0) + 1;
+    const changes = await (timed ? watch.time('rowDeletes', write) : write())
       .catch((error: unknown) => { throw new Error(scrub(`${label}: ${error instanceof CliApiError ? describeCallError(error) : error instanceof Error ? error.message : String(error)}`)); });
-    if (typeof changes !== 'number') throw new Error(`${label}: the answer did not say how many rows were deleted. Check ${table} before retrying.`);
-    if (changes > ids.length) throw new Error(`${label}: ${changes} rows were deleted from ${table} for ${ids.length} id${ids.length === 1 ? '' : 's'}, because rows there share an id.`);
+    if (typeof changes !== 'number') throw new Error(`${label}: the answer did not say how many rows were ${done}. Check ${table} before retrying.`);
+    if (changes > ids.length) throw new Error(`${label}: ${changes} rows were ${done} ${values ? 'in' : 'from'} ${table} for ${ids.length} id${ids.length === 1 ? '' : 's'}, because rows there share an id.`);
     return changes;
   };
   const deleteRows = async (table: string, keys: readonly (string | number)[]) => {
@@ -461,7 +470,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     const usable = given.filter(id => typeof id === 'string' ? id.trim() : Number.isSafeInteger(id));
     const values = [...new Map(usable.map(id => [String(id), id])).values()];
     let deleted = 0;
-    for (let at = 0; at < values.length; at += 50) deleted += await removeTestRows('app.deleteRows', table, values.slice(at, at + 50), deleted);
+    for (let at = 0; at < values.length; at += 50) deleted += await writeTestRows('app.deleteRows', table, values.slice(at, at + 50), { earlier: deleted });
     const problems = [
       ...(usable.length < given.length ? [`${given.length - usable.length} of ${given.length} entries were not ids`] : []),
       ...(deleted < values.length ? [`${values.length - deleted} of ${values.length} ids matched no row in ${table}`] : []),
@@ -471,11 +480,20 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
         + (deleted ? `The other ${deleted === 1 ? 'row was' : `${deleted} rows were`} deleted.` : 'Nothing was deleted.'));
     }
   };
+  const needsOneRow = (label: string, table: string, id: string | number) => {
+    if (typeof table !== 'string' || !table.trim()) throw new Error(`${label} needs a table name.`);
+    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`${label} needs the id of one row in ${table}.`);
+  };
   const deleteRow = async (table: string, id: string | number) => {
-    if (typeof table !== 'string' || !table.trim()) throw new Error('app.deleteRow needs a table name.');
-    if (!(typeof id === 'string' && id.trim()) && !(typeof id === 'number' && Number.isFinite(id))) throw new Error(`app.deleteRow needs the id of one row in ${table}.`);
+    needsOneRow('app.deleteRow', table, id);
     if (leftToPreview('app.deleteRow')) return;
-    if (!await removeTestRows('app.deleteRow', table, [id])) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
+    if (!await writeTestRows('app.deleteRow', table, [id])) throw new Error(scrub(`app.deleteRow: no row in ${table} has id ${id}.`));
+  };
+  const updateRow = async (table: string, id: string | number, values: Record<string, unknown>) => {
+    needsOneRow('app.updateRow', table, id);
+    if (!values || typeof values !== 'object') throw new Error(`app.updateRow needs the columns to set in ${table}, as { column: value }.`);
+    if (inPreview) throw new Error(liveOnly('app.updateRow'));
+    if (!await writeTestRows('app.updateRow', table, [id], { values })) throw new Error(scrub(`app.updateRow: no row in ${table} has id ${id}.`));
   };
   const app: TestApp = {
     origin,
@@ -628,6 +646,7 @@ export async function openTestApp(options: { preview?: boolean; projectDir?: str
     onCleanup,
     deleteRow,
     deleteRows,
+    updateRow,
     runJob(job: TestJobTarget | { scheduled: string }, opts?: TestJobOptions): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
       open();
       if ('scheduled' in job) return runScheduledNow(job.scheduled);

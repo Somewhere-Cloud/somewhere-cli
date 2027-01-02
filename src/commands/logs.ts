@@ -9,6 +9,10 @@ import { unlinkedFolderHint } from '../lib/link-hint.js';
 import { parseSinceOption } from '../lib/since-option.js';
 import { terminalContinuation, terminalSafe } from '../lib/terminal-text.js';
 
+// What GET /v1/logs filters by; it ignores any other value, so a mistyped one would show every line.
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
+const LOG_SOURCES = ['server', 'client', 'job', 'cron', 'queue', 'system', 'function', 'oauth', 'platform_data', 'runtime_console'];
+
 export interface LogRow {
   id?: string;
   level: string;
@@ -23,8 +27,8 @@ export function registerLogs(program: Command) {
     .command('logs [project]')
     .description('Show recent logs')
     .option('--project <ref>', 'Project ID, name, slug, or subdomain — the same flag every other command takes. The positional form still works.')
-    .option('--level <level>', 'Filter by level (debug, info, warn, error)')
-    .option('--source <source>', 'Filter by source (server, client, job, cron, queue, function, …)')
+    .option('--level <level>', `Filter by level (${LOG_LEVELS.join(', ')})`)
+    .option('--source <source>', `Filter by source (${LOG_SOURCES.join(', ')})`)
     .option('--function <route>', 'Filter to one function route path (e.g. /api/checkout)')
     .option('--endpoint <path>', 'Filter to one endpoint path (e.g. /api/checkout)')
     .option('--since <duration>', 'Only show logs since a duration or timestamp (e.g. 15m, 1h, 24h)')
@@ -37,6 +41,12 @@ export function registerLogs(program: Command) {
       if (!/^\d+$/.test(String(opts.tail)) || !Number.isSafeInteger(Number(opts.tail)) || Number(opts.tail) < 1) {
         error(`--tail must be a whole number of lines, from 1 to ${Number.MAX_SAFE_INTEGER} (got "${String(opts.tail)}").`);
         process.exit(1);
+      }
+      for (const [flag, value, valid] of [['--level', opts.level, LOG_LEVELS], ['--source', opts.source, LOG_SOURCES]] as const) {
+        if (value !== undefined && !valid.includes(value)) {
+          error(`${flag} must be one of: ${valid.join(', ')} (got "${terminalSafe(value)}").`);
+          process.exit(1);
+        }
       }
       const token = getToken();
 

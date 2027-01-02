@@ -62,7 +62,7 @@ test('errors shows an exception behind 35 refusals, counts each refusal once, an
     assert.match(out.stdout, /2 exceptions since 20\d\d-/);
     out = await run();
     assert.match(out.stdout, /TypeError: old/);
-    assert.match(out.stdout, /1 exception in the last 24 hours, and 1 more among the newest rows\./);
+    assert.match(out.stdout, /1 exception in the last 24 hours, and 1 older one among the newest rows\./);
     out = await run('--exceptions', '--limit', '1', '--since', '7d');
     assert.match(out.stdout, /The list stops at the newest 1; more exist\./);
 

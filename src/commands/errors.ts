@@ -183,7 +183,7 @@ export function registerErrors(program: Command) {
       const window = exceptionList!.window;
       const looked = !window ? 'in the returned rows' : after ? `since ${window.after}`
         : `in the last ${Math.round((Date.parse(window.before) - Date.parse(window.after)) / 3_600_000)} hours`;
-      console.log(dim(`  ${exceptions ? plural(exceptions, 'exception') : 'No exceptions'} ${looked}${diagnostics ? `, and ${plural(diagnostics, 'platform diagnostic')}` : ''}${older ? `, and ${older} more among the newest rows` : ''}.`
+      console.log(dim(`  ${exceptions ? plural(exceptions, 'exception') : 'No exceptions'} ${looked}${diagnostics ? `, and ${plural(diagnostics, 'platform diagnostic')}` : ''}${older ? `, and ${older} older ${older === 1 ? 'one' : 'ones'} among the newest rows` : ''}.`
         + (exceptionList!.has_more ? ` The list stops at the newest ${exceptionList!.errors.length}; more exist.` : '')
         + (broke.length ? '' : ` ${RECENT_FAILURE_DELAY_NOTE}`)));
       if (newest) {

@@ -4,6 +4,8 @@
 
 - `somewhere errors --exceptions` can no longer miss an exception. Before, it read the newest 20 rows and then left out the requests your app refused on purpose, so 20 refusals hid an exception just behind them. It now reads only exceptions, from the last 24 hours, and says so. `--since 7d` looks further back.
 - `somewhere errors` lists every exception first, then one line with a count for each different refusal. It says how many rows it read and whether older ones exist. It reads the newest 100 rows unless you pass `--limit`; `--json` still prints 20, and says on stderr when older rows exist.
+- `somewhere logs` refuses a `--level` or `--source` it does not know and lists the valid ones. Before, a mistyped one was ignored and every line was shown.
+- `somewhere deploys` says that it lists the newest 150 deploys and the newest 20 that failed.
 - The note about a failure that has not appeared yet now says it can take up to about 7 seconds.
 - `somewhere pull` no longer tells you to run `somewhere typecheck` before a deploy. The deploy runs the same check once dependencies are installed.
 
